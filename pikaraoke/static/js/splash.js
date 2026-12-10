@@ -109,6 +109,10 @@ const handleConfirmation = () => {
   $('#permissions-modal').removeClass('is-active');
   autoplayConfirmed = true;
   updateBackgroundMediaState(true);
+  // A song the browser refused to start is already loaded; this click is the
+  // gesture that lets it play.
+  const video = getVideoPlayer();
+  if (currentVideoUrl && video.paused) video.play();
   loadNowPlaying();
 };
 
@@ -474,8 +478,14 @@ const handleNowPlayingUpdate = (np) => {
 
     video.play().catch(err => {
       console.error('Play failed:', err);
-      // Retry once if it was an autoplay block
-      setTimeout(() => video.play(), 1000);
+      // Some browsers (Brave) pass the autoplay probe yet refuse a song with sound,
+      // which left it frozen at 00:00; ask for the click that lets it play.
+      if (err.name === "NotAllowedError") {
+        $('#permissions-modal').addClass('is-active');
+        return;
+      }
+      // Anything else (a load interrupting the play) is retried once.
+      setTimeout(() => video.play().catch(e => console.error('Play failed again:', e)), 1000);
     });
 
     // Start-failure detection is server-side and progress-aware (the server ends
@@ -873,7 +883,7 @@ if (socket.connected) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     isMediaPlaying, formatTime, parsePreferenceValue,
-    handleNowPlayingUpdate, endSong, flashNotification,
+    handleNowPlayingUpdate, handleConfirmation, endSong, flashNotification,
     applyPreferenceUpdate, applyPreferencesReset,
     applyUIScale, effectiveUIScale,
     shouldBackgroundMediaPlay, getNextBgMusicSong,

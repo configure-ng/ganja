@@ -358,6 +358,35 @@ describe("handleNowPlayingUpdate", () => {
     expect(window.__hlsInstances[0].config.startPosition).toBe(15);
   });
 
+  it("asks for a click when the browser refuses to start the song", async () => {
+    const refusal = Object.assign(new Error("no gesture"), { name: "NotAllowedError" });
+    getVideoFake().play = function () {
+      this.playCalls += 1;
+      return Promise.reject(refusal);
+    };
+    splash.handleNowPlayingUpdate({
+      ...base,
+      now_playing_url: "http://stream/one",
+      playback_id: "PB1",
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.getElementById("permissions-modal").classList).toContain("is-active");
+
+    // The Confirm click is the gesture: the loaded song plays from it.
+    globalThis.PikaraokeConfig.disableBgMusic = true;
+    globalThis.PikaraokeConfig.disableBgVideo = true;
+    const calls = getVideoFake().playCalls;
+    getVideoFake().play = function () {
+      this.playCalls += 1;
+      this.paused = false;
+      return Promise.resolve();
+    };
+    splash.handleConfirmation();
+    expect(getVideoFake().playCalls).toBe(calls + 1);
+    expect(document.getElementById("permissions-modal").classList).not.toContain("is-active");
+  });
+
   it("stops the video when the server ended the song", () => {
     state().currentVideoUrl = "http://stream/old";
     state().currentPlaybackId = "PB1";
