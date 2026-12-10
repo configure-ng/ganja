@@ -28,12 +28,13 @@ from pikaraoke.pipeline.stages.lyric_source import (
     sheet_from_lines,
 )
 from pikaraoke.pipeline.stages.results import (
+    FitToSingingStage,
     NoteChartStage,
     SaveLyricsStage,
     lyrics_json,
 )
 from pikaraoke.pipeline.workers.calls import model_call
-from pikaraoke.pipeline.workers.protocol import WorkerCancelled
+from pikaraoke.pipeline.workers.protocol import WorkerCancelled, WorkerError
 
 SONG = "/songs/Fukai Mori - Do As Infinity---abcdefghijk.mp4"
 
@@ -366,6 +367,51 @@ def test_the_chart_is_shifted_by_an_offset_left_on_the_lyrics(db, tmp_path):
 
     notes = chart.from_json(db.get_chart(SONG)["chart"])
     assert notes[0].start == pytest.approx(-2.0)
+
+
+def _sung_lines():
+    # "b" is timed from where "a" ended, across the pause _pitch leaves at 1.0-1.3 s.
+    return [
+        {
+            "text": "a b",
+            "start": 0.0,
+            "end": 1.6,
+            "words": [
+                {"word": "a", "start": 0.0, "end": 0.5},
+                {"word": "b", "start": 0.5, "end": 1.6},
+            ],
+        }
+    ]
+
+
+def test_the_lyrics_are_fitted_to_the_notes_the_chart_is_made_from(db, tmp_path):
+    workers = _Workers(stem={"pitch": _pitch})
+    ctx = _ctx(tmp_path)
+    ctx.artifacts.update(vocals_wav=ctx.tmp_dir / "vocals.wav", line_objects=_sung_lines())
+
+    FitToSingingStage(workers).run(ctx)
+    NoteChartStage(db, workers).run(ctx)
+
+    words = ctx.artifacts["line_objects"][0]["words"]
+    assert [(w["start"], w["end"]) for w in words] == [
+        (0.0, pytest.approx(1.0)),
+        (pytest.approx(1.3), pytest.approx(1.8)),
+    ]
+    # The vocals are pitch-tracked once, for both.
+    assert [op for op, _ in workers.stem.calls] == ["pitch"]
+    assert db.get_chart(SONG)["status"] == "found"
+
+
+def test_the_lyrics_keep_their_timings_when_the_pitch_fails(tmp_path):
+    def fail(vocals, out):
+        raise WorkerError("no pitch")
+
+    ctx = _ctx(tmp_path)
+    ctx.artifacts.update(vocals_wav=ctx.tmp_dir / "vocals.wav", line_objects=_sung_lines())
+
+    FitToSingingStage(_Workers(stem={"pitch": fail})).run(ctx)
+
+    assert ctx.artifacts["line_objects"] == _sung_lines()
 
 
 def test_a_cancelled_worker_job_cancels_the_run():

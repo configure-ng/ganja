@@ -1,7 +1,8 @@
 """The last stages: the timed lyrics and the note chart, into the song's record.
 
 Both are timed to the video itself, unlike lyrics and charts made from an
-original recording found elsewhere, so they need no offset to line up.
+original recording found elsewhere, so they need no offset to line up. The
+lyrics are fitted to the same notes the chart is drawn from, so the two agree.
 """
 
 import json
@@ -11,9 +12,27 @@ from pikaraoke.lib import chart
 from pikaraoke.lib.chart_manager import notes_from_file
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
 from pikaraoke.lib.lyrics import build_lyrics
+from pikaraoke.lib.sung_timing import fit_to_singing
 from pikaraoke.pipeline.context import Phase, StageContext
 from pikaraoke.pipeline.stages.lyric_source import lrclib_lines
 from pikaraoke.pipeline.workers.calls import Workers, model_call
+from pikaraoke.pipeline.workers.protocol import WorkerDied, WorkerError
+
+
+def sung_notes(workers: Workers, ctx: StageContext) -> list[chart.Note]:
+    """The notes the vocals sing, pitch-tracked once a run for the lyrics and the chart."""
+    if "notes" not in ctx.artifacts:
+        out = ctx.tmp_dir / "pitch.json"
+        model_call(
+            ctx.cancel,
+            Phase.CHART,
+            workers.stem,
+            "pitch",
+            vocals=str(ctx.artifacts["vocals_wav"]),
+            out=str(out),
+        )
+        ctx.artifacts["notes"] = notes_from_file(str(out))
+    return ctx.artifacts["notes"]
 
 
 def lyrics_json(
@@ -38,6 +57,25 @@ def lyrics_json(
     lyrics["source"] = {"origin": origin, "method": method, "language": language}
     lyrics["lrclib"] = lrclib
     return json.dumps(lyrics, ensure_ascii=False)
+
+
+class FitToSingingStage:
+    """Whisper starts a word after a pause where the last one ended; move the
+    words onto when the vocals are sung (sung_timing.py)."""
+
+    name = "fit"
+
+    def __init__(self, workers: Workers) -> None:
+        self._workers = workers
+
+    def run(self, ctx: StageContext) -> None:
+        try:
+            notes = sung_notes(self._workers, ctx)
+        except (WorkerError, WorkerDied) as e:
+            logging.warning(f"Lyrics: kept Whisper's timings, the vocals' pitch failed: {e}")
+            return
+        fit_to_singing(ctx.artifacts["line_objects"], notes)
+        logging.info("Lyrics: fitted to the singing")
 
 
 class SaveLyricsStage:
@@ -76,17 +114,8 @@ class NoteChartStage:
         self._workers = workers
 
     def run(self, ctx: StageContext) -> None:
-        out = ctx.tmp_dir / "pitch.json"
-        model_call(
-            ctx.cancel,
-            Phase.CHART,
-            self._workers.stem,
-            "pitch",
-            vocals=str(ctx.artifacts["vocals_wav"]),
-            out=str(out),
-        )
         song = str(ctx.song_path)
-        notes = notes_from_file(str(out))
+        notes = sung_notes(self._workers, ctx)
         if not notes:
             self._db.set_chart(song, None, "missing")
             ctx.artifacts["chart"] = "missing"

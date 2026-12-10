@@ -40,7 +40,11 @@ from pikaraoke.pipeline.context import (
 from pikaraoke.pipeline.stages.audio import SeparateStage, stems
 from pikaraoke.pipeline.stages.lyric_align import LyricAlignStage, sung_language
 from pikaraoke.pipeline.stages.lyric_source import LyricSourceStage
-from pikaraoke.pipeline.stages.results import NoteChartStage, SaveLyricsStage
+from pikaraoke.pipeline.stages.results import (
+    FitToSingingStage,
+    NoteChartStage,
+    SaveLyricsStage,
+)
 from pikaraoke.pipeline.workers.calls import Workers
 from pikaraoke.pipeline.workers.calls import available as addon_available
 
@@ -147,6 +151,7 @@ class ProcessingManager:
                 db, genius, get_duration, language=lambda ctx: sung_language(workers, ctx)
             ),
             LyricAlignStage(workers, self._config, run=self._in_thread),
+            FitToSingingStage(workers),
             SaveLyricsStage(db),
         ]
         self._chart = NoteChartStage(db, workers)

@@ -1,0 +1,66 @@
+"""Lyric word timings fitted to when the vocals are actually sung.
+
+Whisper places words in the right order and ends them well, but a word after
+a pause starts where the previous word ended, across the silence, so the
+lyrics colour in while nothing is sung and run behind the note chart. The
+chart's notes say when the voice sounds; each word is moved onto them.
+"""
+
+from pikaraoke.lib.chart import Note
+
+# Notes closer than this belong to one sung stretch; a longer gap is a pause.
+# A breath between a held word and the next line is about this long.
+_PAUSE_S = 0.3
+
+
+def sung_stretches(notes: list[Note]) -> list[tuple[float, float]]:
+    """When the voice sounds: the notes, joined across gaps too short to be a pause."""
+    stretches: list[list[float]] = []
+    for note in sorted(notes, key=lambda n: n.start):
+        if stretches and note.start - stretches[-1][1] < _PAUSE_S:
+            stretches[-1][1] = max(stretches[-1][1], note.end)
+        else:
+            stretches.append([note.start, note.end])
+    return [(start, end) for start, end in stretches]
+
+
+def _containing(stretches: list[tuple[float, float]], t: float) -> tuple[float, float] | None:
+    return next(((a, b) for a, b in stretches if a <= t <= b), None)
+
+
+def _fit_word(
+    start: float, end: float, stretches: list[tuple[float, float]]
+) -> tuple[float, float]:
+    if _containing(stretches, end) is None:
+        # Ended in silence: it ended where the singing stopped.
+        stopped = [b for _, b in stretches if b <= end]
+        if stopped and stopped[-1] > start:
+            end = stopped[-1]
+    # Singing resumes inside the word: what came before the pause was the word before.
+    resumed = [a for a, _ in stretches if start < a < end]
+    if resumed:
+        start = resumed[-1]
+    return start, end
+
+
+def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
+    """Move each line's words onto the sung stretches, in place.
+
+    A word starting in a pause starts where the singing resumes; one ending in
+    a pause ends where it stopped; and a word stays lit until the next word
+    starts or the singing stops, so a held note is coloured while it is held.
+    """
+    stretches = sung_stretches(notes)
+    if not stretches:
+        return
+    words = [w for line in line_objects for w in line.get("words") or []]
+    for word in words:
+        word["start"], word["end"] = _fit_word(word["start"], word["end"], stretches)
+    for word, after in zip(words, words[1:] + [None]):
+        held = _containing(stretches, word["end"])
+        if held is not None:
+            word["end"] = held[1] if after is None else max(word["end"], min(held[1], after["start"]))
+    for line in line_objects:
+        if line.get("words"):
+            line["start"] = line["words"][0]["start"]
+            line["end"] = line["words"][-1]["end"]
