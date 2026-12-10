@@ -40,6 +40,10 @@
 		cancelled: {{ _('Cancelled') | tojson }},
 		// {# MSG: Status of a song waiting to be processed. #}
 		queued: {{ _('Waiting') | tojson }},
+		// {# MSG: Status of a song to be made karaoke that is downloading; {percent} is how much is done, like 42%. #}
+		downloading: {{ _('Downloading {percent}') | tojson }},
+		// {# MSG: Status of a song to be made karaoke that waits for its turn to download. #}
+		downloadWaiting: {{ _('Waiting to download') | tojson }},
 		// {# MSG: Status of the song being processed now. #}
 		processing: {{ _('Processing') | tojson }},
 		// {# MSG: Status of a song not yet processed. #}
@@ -131,7 +135,12 @@
 		}
 
 		var $queued = $("#queued").empty();
-		if (!s.queued.length) $queued.append($("<p class='has-text-grey'>").text(processingText.noQueue));
+		if (!s.downloading.length && !s.queued.length) $queued.append($("<p class='has-text-grey'>").text(processingText.noQueue));
+		s.downloading.forEach(function (d) {
+			var label = d.progress === null ? processingText.downloadWaiting
+				: processingText.downloading.replace("{percent}", Math.round(d.progress) + "%");
+			$queued.append(songRow(d.title, [$("<span class='tag is-rounded is-info is-light'>").text(label)], []));
+		});
 		s.queued.forEach(function (q) { $queued.append(songRow(q.title, [], [cancelButton(q.song)])); });
 
 		var $recent = $("#recent").empty();

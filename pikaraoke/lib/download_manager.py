@@ -181,6 +181,24 @@ class DownloadManager:
             "max_attempts": MAX_DOWNLOAD_ATTEMPTS,
         }
 
+    def karaoke_downloads(self) -> list[dict]:
+        """Songs still downloading that will be made karaoke, the one downloading first.
+
+        The processing page lists them as waiting from the moment they are picked,
+        not only once the download hands them over.
+        """
+        active = self.active_download
+        downloads = (
+            [{"title": active["title"], "progress": active["progress"]}]
+            if active and active["karaoke"]
+            else []
+        )
+        return downloads + [
+            {"title": d["display_title"], "progress": None}
+            for d in self.pending_downloads
+            if d["karaoke"]
+        ]
+
     def _active_download_status(self) -> dict | None:
         """The active download as the UI reads it, with an expired rate marked stale.
 
@@ -295,6 +313,8 @@ class DownloadManager:
         # Add to the download queue and shadow list
         self.download_queue.put(download_data)
         self.pending_downloads.append(download_data)
+        if karaoke:
+            self._events.emit("processing_update")
 
     def _process_queue(self) -> None:
         """Worker thread that processes downloads from the queue serially.
@@ -323,6 +343,7 @@ class DownloadManager:
                 "progress": 0.0,
                 "status": "retrying" if attempts else "starting",
                 "attempts": attempts,
+                "karaoke": download_request["karaoke"],
                 "eta": "--:--",
                 "speed": "---",
             }

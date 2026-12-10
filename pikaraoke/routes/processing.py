@@ -47,6 +47,7 @@ def status():
         if playing
         else None
     )
+    progress["downloading"] = k.download_manager.karaoke_downloads()
     progress["genius"] = bool(k.preferences.get_or_default("genius_token"))
     return jsonify(progress)
 

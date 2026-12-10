@@ -186,6 +186,38 @@ class TestDownloadManagerQueueDownload:
         assert download_manager.download_queue.empty()
         assert download_manager.pending_downloads == []
 
+    @patch("flask_babel._", side_effect=lambda x: x)
+    def test_a_karaoke_download_shows_as_waiting_to_process(
+        self, mock_gettext, download_manager, events
+    ):
+        """A song to be made karaoke is listed for processing as soon as it is picked."""
+        updates = []
+        events.on("processing_update", lambda: updates.append(True))
+
+        download_manager.queue_download(
+            "https://youtube.com/watch?v=dQw4w9WgXcQ", title="Karaoke", karaoke=True
+        )
+        download_manager.queue_download("https://youtube.com/watch?v=abcdefghijk", title="As is")
+
+        assert download_manager.karaoke_downloads() == [{"title": "Karaoke", "progress": None}]
+        assert updates == [True]
+
+    def test_the_karaoke_download_in_progress_comes_first(self, download_manager):
+        """The downloading song shows its progress, ahead of the ones waiting."""
+        download_manager.active_download = {"title": "Now", "progress": 42.0, "karaoke": True}
+        download_manager.pending_downloads = [make_request(title="Next", karaoke=True)]
+
+        assert download_manager.karaoke_downloads() == [
+            {"title": "Now", "progress": 42.0},
+            {"title": "Next", "progress": None},
+        ]
+
+    def test_a_download_played_as_is_is_not_listed(self, download_manager):
+        """Songs downloaded to play as is never reach the processing page."""
+        download_manager.active_download = {"title": "Now", "progress": 42.0, "karaoke": False}
+
+        assert download_manager.karaoke_downloads() == []
+
 
 class TestDownloadManagerExecuteDownload:
     """Tests for DownloadManager._execute_download method."""

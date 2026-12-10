@@ -23,6 +23,7 @@ def k():
         "log": [],
     }
     k.processing_manager.status.return_value = "ready"
+    k.download_manager.karaoke_downloads.return_value = [{"title": "Next", "progress": None}]
     k.preferences.get_or_default.return_value = ""
     with patch("pikaraoke.routes.processing.get_karaoke_instance", return_value=k):
         yield k
@@ -51,6 +52,12 @@ def test_the_status_names_the_playing_song(k, host):
 
     assert status["playing"] == {"song": SONG, "title": "Fukai Mori", "status": "ready"}
     assert status["genius"] is False
+
+
+def test_the_status_lists_songs_still_downloading_to_be_made_karaoke(k, host):
+    status = host.get("/api/processing/status").get_json()
+
+    assert status["downloading"] == [{"title": "Next", "progress": None}]
 
 
 def test_a_song_is_redone_with_the_lyrics_source_picked(k, host):
