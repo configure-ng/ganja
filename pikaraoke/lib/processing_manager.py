@@ -29,6 +29,7 @@ from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.genius import GeniusClient
 from pikaraoke.lib.get_platform import get_song_files_directory
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
+from pikaraoke.lib.karaoke_file import Stems, find_stems
 from pikaraoke.lib.lyrics import NO_VOCALS_TITLE, in_thread, next_in_line
 from pikaraoke.pipeline.config import PipelineConfig
 from pikaraoke.pipeline.context import (
@@ -37,7 +38,7 @@ from pikaraoke.pipeline.context import (
     PipelineCancelled,
     StageContext,
 )
-from pikaraoke.pipeline.stages.audio import SeparateStage, stems
+from pikaraoke.pipeline.stages.audio import SeparateStage
 from pikaraoke.pipeline.stages.lyric_align import LyricAlignStage, sung_language
 from pikaraoke.pipeline.stages.lyric_source import LyricSourceStage
 from pikaraoke.pipeline.stages.results import (
@@ -278,16 +279,17 @@ class ProcessingManager:
     def _stopped_status(self, song_path: str) -> str:
         """The status of a song whose processing was cancelled: once its vocals
         are separated out it plays as a karaoke track, whatever was stopped after."""
-        files = self._files_for(song_path)
-        return READY if files and stems(files) else CANCELLED
+        return READY if self._stems(song_path) else CANCELLED
 
-    def karaoke_track(self, song_path: str) -> tuple[str, str] | None:
-        """The (karaoke track, vocals) a song plays with, if it has them."""
+    def karaoke_track(self, song_path: str) -> Stems | None:
+        """The music and vocals a song plays with, if they were separated."""
         if self._db.get_processing_status(song_path) != READY:
             return None
+        return self._stems(song_path)
+
+    def _stems(self, song_path: str) -> Stems | None:
         files = self._files_for(song_path)
-        kept = stems(files) if files else None
-        return (str(kept[1]), str(kept[0])) if kept else None
+        return find_stems(song_path, files) if files else None
 
     def status(self, song_path: str) -> str | None:
         """'processing', 'queued', or the song's stored status."""

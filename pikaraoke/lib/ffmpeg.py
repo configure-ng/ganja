@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import ffmpeg
 
 from pikaraoke.lib.get_platform import is_running_in_docker
+from pikaraoke.lib.karaoke_file import Stems
 
 if TYPE_CHECKING:
     from pikaraoke.lib.file_resolver import FileResolver
@@ -43,8 +44,7 @@ class AudioTracks:
     """A song's audio made into a karaoke track: the music without the lead
     vocals, and the vocals, mixed back in this loud (0-1) as a guide."""
 
-    karaoke: str
-    vocals: str
+    stems: Stems
     vocals_volume: float = 0.0
 
 
@@ -56,6 +56,17 @@ class KaraokeVersion:
 
     background: str
     tracks: AudioTracks | None = None
+
+
+def _mix_stems(tracks: AudioTracks) -> Any:
+    """The music's stems, and the vocals if they guide, as one ffmpeg stream."""
+    parts = [ffmpeg.input(path)[stream] for path, stream in tracks.stems.music]
+    if tracks.vocals_volume > 0:
+        path, stream = tracks.stems.vocals
+        parts.append(ffmpeg.input(path)[stream].filter("volume", tracks.vocals_volume))
+    if len(parts) == 1:
+        return parts[0]
+    return ffmpeg.filter(parts, "amix", inputs=len(parts), normalize=0)
 
 
 def build_ffmpeg_cmd(
@@ -128,10 +139,7 @@ def build_ffmpeg_cmd(
         input = ffmpeg.input(fr.file_path)
     audio = input.audio
     if tracks is not None:
-        audio = ffmpeg.input(tracks.karaoke).audio
-        if tracks.vocals_volume > 0:
-            vocals = ffmpeg.input(tracks.vocals).audio.filter("volume", tracks.vocals_volume)
-            audio = ffmpeg.filter([audio, vocals], "amix", inputs=2, normalize=0)
+        audio = _mix_stems(tracks)
 
     # Audio sync adjustment: delay or trim
     if avsync > 0:

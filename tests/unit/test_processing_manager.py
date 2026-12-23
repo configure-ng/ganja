@@ -7,9 +7,9 @@ import pytest
 
 from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
+from pikaraoke.lib.karaoke_file import KARAOKE_FILE, VOCALS_FILE
 from pikaraoke.lib.processing_manager import ProcessingLog, ProcessingManager
 from pikaraoke.pipeline.context import PipelineCancelled
-from pikaraoke.pipeline.stages.audio import KARAOKE_FILE, VOCALS_FILE
 
 SONG = "/songs/Fukai Mori - Do As Infinity---abcdefghijk.mp4"
 OTHER = "/songs/Yoru ni Kakeru - YOASOBI---bcdefghijkl.mp4"
@@ -114,8 +114,8 @@ def test_a_song_with_vocals_becomes_a_karaoke_track(room):
 
     assert [r[0] for r in room.runs] == ["separate", "lyrics", "chart"]
     assert room.manager.status(SONG) == "ready"
-    track, vocals = room.manager.karaoke_track(SONG)
-    assert track.endswith(KARAOKE_FILE) and vocals.endswith(VOCALS_FILE)
+    stems = room.manager.karaoke_track(SONG)
+    assert stems.music[0][0].endswith(KARAOKE_FILE) and stems.vocals[0].endswith(VOCALS_FILE)
     assert room.processed == [SONG]
     assert room.manager.progress()["recent"][0]["status"] == "ready"
 

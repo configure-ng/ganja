@@ -3,7 +3,7 @@
 import logging
 import os
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
 from pikaraoke.lib.metadata_parser import youtube_id_suffix
@@ -73,6 +73,7 @@ class ScanResult:
     moved: int
     deleted: int
     circuit_tripped: bool
+    new_paths: list[str] = field(default_factory=list)
 
 
 class LibraryScanner:
@@ -178,6 +179,7 @@ class LibraryScanner:
             moved=len(moves),
             deleted=deleted,
             circuit_tripped=circuit_tripped,
+            new_paths=sorted(to_insert),
         )
 
     def _walk_disk(self, songs_dir: str) -> set[str]:

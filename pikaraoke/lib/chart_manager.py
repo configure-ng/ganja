@@ -113,6 +113,7 @@ class ChartManager:
         events.on("lyrics_looked_up", self.request)
         events.on("song_processed", self.request)
         events.on("playback_started", self._on_playback_started)
+        self._events = events
         events.on("song_path_changed", self._on_path_changed)
 
     def _on_path_changed(self, old_path: str, new_path: str) -> None:
@@ -166,6 +167,7 @@ class ChartManager:
                 finally:
                     self._making = None
                 self._changed(song)
+                self._events.emit("chart_made", song)
         finally:
             self._working = False
 

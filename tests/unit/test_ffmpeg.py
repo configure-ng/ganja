@@ -12,6 +12,7 @@ from pikaraoke.lib.ffmpeg import (
     is_transpose_enabled,
     supports_hardware_h264_encoding,
 )
+from pikaraoke.lib.karaoke_file import Stems
 
 
 class TestGetFfmpegVersion:
@@ -104,22 +105,32 @@ class TestBuildFfmpegCmdKaraokeVersion:
         fr.duration_exact = duration
         return fr
 
+    LOOSE = Stems((("/data/7/karaoke.m4a", "a:0"),), ("/data/7/vocals.m4a", "a:0"))
+
     def _args(self, karaoke, fr=None):
         return build_ffmpeg_cmd(fr or self._fr(), karaoke=karaoke).get_args()
 
     @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_the_karaoke_track_replaces_the_audio(self, mock_hw):
-        tracks = AudioTracks(karaoke="/data/7/karaoke.m4a", vocals="/data/7/vocals.m4a")
+        tracks = AudioTracks(self.LOOSE)
         args = self._args(KaraokeVersion("black", tracks))
         assert "/data/7/karaoke.m4a" in args and "/data/7/vocals.m4a" not in args
         assert args[args.index("-acodec") + 1] == "aac"
 
     @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_guide_vocals_are_mixed_back_in(self, mock_hw):
-        tracks = AudioTracks("/data/7/karaoke.m4a", "/data/7/vocals.m4a", vocals_volume=0.2)
+        tracks = AudioTracks(self.LOOSE, vocals_volume=0.2)
         args = self._args(KaraokeVersion("black", tracks))
         graph = args[args.index("-filter_complex") + 1]
         assert "/data/7/vocals.m4a" in args and "volume=0.2" in graph and "amix" in graph
+
+    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    def test_a_karaoke_files_stems_are_mixed_from_the_one_file(self, mock_hw):
+        song = "/songs/song.mp4"
+        stems = Stems(tuple((song, f"a:{i}") for i in (1, 2, 3)), (song, "a:4"))
+        args = self._args(KaraokeVersion("black", AudioTracks(stems, vocals_volume=0.2)))
+        graph = args[args.index("-filter_complex") + 1]
+        assert args.count(song) == 1 and "amix=inputs=4" in graph and "a:4]volume=0.2" in graph
 
     @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_a_plain_background_replaces_the_video_for_the_song_length(self, mock_hw):

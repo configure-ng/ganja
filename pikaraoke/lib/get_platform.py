@@ -181,8 +181,8 @@ def get_data_directory() -> str:
 
 
 def get_song_files_directory(song_id: int) -> str:
-    """Where what is made from a song (its karaoke track, separated vocals,
-    captions) is kept: by its library id, so a rename keeps them, and outside
+    """Where what is made from a song (its karaoke track and vocals until they
+    are put into its file, captions) is kept: by its library id, so a rename keeps them, and outside
     the song folder, so the library scan never takes them for songs."""
     return os.path.join(get_data_directory(), "songs", str(song_id))
 

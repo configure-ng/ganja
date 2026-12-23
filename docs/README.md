@@ -170,7 +170,15 @@ With the AI add-on, an ordinary music video becomes a karaoke track by itself. W
 - A song that is already a karaoke track (no lead vocals, or "karaoke" or "off vocal" in its title) is left as it is, and gets lyrics and a chart from its original recording as above.
 - **Guide vocals volume** in Settings mixes some of the singer back in, for those who want a guide.
 - The **Processing** page (in the menu, for the host) shows the song being processed and each step, the songs waiting, those done lately, and the add-on's log. A song whose lyrics came out wrong can be processed again with lyrics from another source: the captions, LRCLIB, speech recognition, or a song picked on [Genius](https://genius.com) (with a Genius API token set in Settings). The separated vocals are kept, so this only redoes the lyrics and the chart.
-- A song takes about a minute on a modern graphics card. The karaoke track and vocals are kept in PiKaraoke's data folder, about 10 MB a song, and are removed with the song.
+- A song takes about a minute on a modern graphics card. The result is one karaoke file (below), about 10 MB larger than the video was.
+
+### One file per song
+
+Once a song is processed, its MP4 in the song folder holds everything: the original audio and video, the music without the singer, the singer alone, the lyrics timed by word, and the note chart. Copy that file into the song folder of another PiKaraoke and it plays there with all of it, without processing and without the AI add-on, so a computer with a graphics card can make songs for a Raspberry Pi.
+
+It is an open format: a [Stems](https://www.native-instruments.com/en/specials/stems/) MP4, made for DJ software, with the [karaoke tags of Loukai](https://github.com/monteslu/loukai/blob/main/docs/m4a_format.md), an open source karaoke player. Any video player plays it as the original song. Loukai's own `.stem.mp4` files work in PiKaraoke too. Furigana and the exact notes are kept in a tag of PiKaraoke's own, `com.pikaraoke:song` (JSON), which other programs pass over.
+
+Only songs that are `.mp4` files, as downloads are, become one file. Others keep their karaoke track in PiKaraoke's data folder.
 
 The add-on is optional because it is large: PyTorch and the models take 3-6 GB with an NVIDIA card, about 15 GB with an AMD card on Linux. The installers ask whether to add it (or pass `--ai` to `install.sh`, `-AI` to `install.ps1`), and pick the PyTorch build for the graphics card: CUDA for NVIDIA, ROCm for AMD on Linux, otherwise the CPU.
 

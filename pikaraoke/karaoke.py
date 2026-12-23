@@ -32,6 +32,7 @@ from pikaraoke.lib.get_platform import (
     is_raspberry_pi,
 )
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
+from pikaraoke.lib.karaoke_files import KaraokeFiles
 from pikaraoke.lib.keep_awake import KeepAwake
 from pikaraoke.lib.library_scanner import LibraryScanner, ScanResult
 from pikaraoke.lib.lyrics import LyricsManager
@@ -437,6 +438,14 @@ class Karaoke:
             queue_position=self._queue_position,
             defer=self.processing_manager.owns,
         )
+        # Keeps each karaoke song, its tracks, lyrics and notes in one file.
+        self.karaoke_files = KaraokeFiles(
+            db=self.db,
+            events=self.events,
+            display_name=self.song_manager.display_name_from_path,
+            get_now_playing=lambda: playback.now_playing_filename,
+            is_busy=lambda song: self.processing_manager.status(song) in ("queued", "processing"),
+        )
         # Songs are got ready (lyrics, note chart) ahead of being sung: when
         # queued, and the whole library in the background once it is loaded.
         self.events.on("song_queued", self.prepare_song)
@@ -468,7 +477,8 @@ class Karaoke:
             self.prepare_library()
 
     def _apply_scan_result(self, result: ScanResult) -> None:
-        """Update SongList and emit notifications after a scan."""
+        """Take a scan's changes in: karaoke files, the SongList, notifications."""
+        self.karaoke_files.adopt(result.new_paths)
         if result.added or result.moved or result.deleted:
             self.song_manager.songs.update(self.db.get_all_song_paths())
             parts = [
@@ -1048,7 +1058,7 @@ class Karaoke:
         tracks = None
         if track is not None:
             guide = float(self.preferences.get_or_default("guide_vocals"))
-            tracks = AudioTracks(karaoke=track[0], vocals=track[1], vocals_volume=guide)
+            tracks = AudioTracks(stems=track, vocals_volume=guide)
         return KaraokeVersion(background=KARAOKE_BACKGROUND, tracks=tracks)
 
     def is_ready_to_sing(self, song_path: str) -> bool:
@@ -1069,6 +1079,7 @@ class Karaoke:
         """Finish getting the karaoke songs ready, a song at a time in the
         background; songs queued to sing are done first."""
         self.make_all_charts()
+        self.karaoke_files.request_all()
 
     def make_karaoke(self, song_path: str, lyrics_choice: dict | None = None) -> bool:
         """Make a song in the library karaoke, or make it again if it already is:

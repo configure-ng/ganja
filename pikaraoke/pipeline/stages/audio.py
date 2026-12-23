@@ -2,8 +2,9 @@
 
 The music without the vocals is the karaoke track the song plays with; the
 vocals are what the lyrics are lined up against and the note chart is made
-from. Both are kept as AAC in the song's files folder, so processing again
-(new lyrics, say) skips the separation.
+from. Both are kept as AAC, in the song's files folder until they are put into
+the song's own file (karaoke_files.py), so processing again (new lyrics, say)
+skips the separation.
 """
 
 import logging
@@ -12,13 +13,12 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from pikaraoke.lib.karaoke_file import KARAOKE_FILE, VOCALS_FILE, find_stems
 from pikaraoke.pipeline.config import PipelineConfig
 from pikaraoke.pipeline.context import CancelToken, KillProcess, Phase, StageContext
 from pikaraoke.pipeline.workers.calls import model_call
 from pikaraoke.pipeline.workers.protocol import Worker
 
-VOCALS_FILE = "vocals.m4a"
-KARAOKE_FILE = "karaoke.m4a"
 # A separated "vocals" stem this much quieter than the music is the
 # separator's leftovers: the song is already a karaoke track. Measured: a
 # music video's vocals sit 4 dB under its music, a karaoke track's 77 dB.
@@ -35,19 +35,27 @@ def run_ffmpeg(args: list[str], cancel: CancelToken, phase: Phase) -> None:
         raise RuntimeError(f"ffmpeg failed: {stderr.decode('utf-8', 'replace')[-500:]}")
 
 
-def to_wav(source: Path, wav: Path, cancel: CancelToken, phase: Phase = Phase.EXTRACT) -> None:
+def to_wav(
+    source: Path, wav: Path, cancel: CancelToken, phase: Phase = Phase.EXTRACT, stream: str = "a:0"
+) -> None:
     """Any audio or video as the 16-bit 44.1 kHz stereo WAV the models read."""
     run_ffmpeg(
-        ["-i", str(source), "-vn", "-ac", "2", "-ar", "44100", "-sample_fmt", "s16", str(wav)],
+        [
+            "-i",
+            str(source),
+            "-map",
+            f"0:{stream}",
+            "-ac",
+            "2",
+            "-ar",
+            "44100",
+            "-sample_fmt",
+            "s16",
+            str(wav),
+        ],
         cancel,
         phase,
     )
-
-
-def stems(files_dir: Path) -> tuple[Path, Path] | None:
-    """A song's kept (vocals, karaoke track), if it has them."""
-    vocals, karaoke = files_dir / VOCALS_FILE, files_dir / KARAOKE_FILE
-    return (vocals, karaoke) if vocals.is_file() and karaoke.is_file() else None
 
 
 class SeparateStage:
@@ -60,11 +68,12 @@ class SeparateStage:
         self._config = config
 
     def run(self, ctx: StageContext) -> None:
-        kept = stems(ctx.files_dir)
+        kept = find_stems(str(ctx.song_path), ctx.files_dir)
         if kept is not None:
             logging.info("Using the vocals separated before")
             ctx.artifacts["vocals_wav"] = ctx.tmp_dir / "vocals.wav"
-            to_wav(kept[0], ctx.artifacts["vocals_wav"], ctx.cancel)
+            path, stream = kept.vocals
+            to_wav(Path(path), ctx.artifacts["vocals_wav"], ctx.cancel, stream=stream)
             ctx.artifacts["has_vocals"] = True
             return
 

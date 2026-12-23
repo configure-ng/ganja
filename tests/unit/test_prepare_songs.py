@@ -115,13 +115,13 @@ def test_a_song_as_is_or_without_the_add_on_never_waits():
 def test_a_karaoke_song_plays_on_a_plain_background_with_its_karaoke_track():
     k = MagicMock()
     k.db.is_karaoke.return_value = True
-    k.processing_manager.karaoke_track.return_value = ("/d/karaoke.m4a", "/d/vocals.m4a")
+    stems = k.processing_manager.karaoke_track.return_value
     k.preferences.get_or_default.return_value = 0.25
 
     version = Karaoke._karaoke_version(k, "/songs/a.mp4")
 
     assert version.background
-    assert version.tracks.karaoke == "/d/karaoke.m4a" and version.tracks.vocals_volume == 0.25
+    assert version.tracks.stems is stems and version.tracks.vocals_volume == 0.25
 
 
 def test_a_karaoke_song_with_no_vocals_keeps_its_audio_and_one_as_is_its_video():

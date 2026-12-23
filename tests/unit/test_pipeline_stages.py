@@ -9,6 +9,7 @@ import pytest
 
 from pikaraoke.lib import chart
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
+from pikaraoke.lib.karaoke_file import loose_stems
 from pikaraoke.lib.lyrics import build_lyrics
 from pikaraoke.lib.youtube_dl import CaptionsUnavailable
 from pikaraoke.pipeline.config import PipelineConfig
@@ -588,7 +589,7 @@ def test_separated_stems_are_kept_and_used_next_time(tmp_path, ffmpeg):
         stage.run(ctx)
         assert ctx.artifacts["has_vocals"] and ctx.artifacts["vocals_wav"]
 
-    assert audio.stems(ctx.files_dir)
+    assert loose_stems(ctx.files_dir)
     assert len(workers.stem.calls) == 1
 
 
@@ -597,7 +598,7 @@ def test_a_track_with_no_vocals_keeps_no_stems(tmp_path, ffmpeg):
     audio.SeparateStage(_Workers(stem=_stems(-77.0)).stem, PipelineConfig()).run(ctx)
 
     assert ctx.artifacts["has_vocals"] is False
-    assert audio.stems(ctx.files_dir) is None
+    assert loose_stems(ctx.files_dir) is None
 
 
 def test_ffmpeg_failing_says_why(monkeypatch):
