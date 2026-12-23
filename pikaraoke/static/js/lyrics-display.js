@@ -25,6 +25,11 @@ const LYRICS_DEFAULT_PACE_S = 0.25;
 // one that is not there cannot match far along and skip the rest.
 const LYRICS_WORD_SEARCH = 12;
 
+// The dots over a line after a break go out one a second.
+const LYRICS_COUNTDOWN_S = 3;
+// No card for a break or an intro shorter than this.
+const LYRICS_CARD_MIN_S = 2;
+
 const lyricsInterpolate = (knots, x) => {
   if (x < knots[0][0]) return 0;
   for (let i = 1; i < knots.length; i += 1) {
@@ -105,6 +110,26 @@ const lyricsRows = (lines, time) => {
     if (follows(i + 2)) show(i + 2);
   }
   return rows;
+};
+
+// What to show while there is nothing to sing: the song's title before its first
+// line, or the seconds a break has left. Null while lines are up, or after the last.
+// `start` is when the video starts, in the lyrics' time.
+const lyricsCard = (lines, time, start = 0) => {
+  const next = lines.findIndex((line) => line.t > time);
+  if (next < 0 || !lines[next].opens) return null;
+  const opening = lines[next].t - LYRICS_PREVIEW_S;
+  const from = next ? lines[next - 1].hide : start;
+  if (opening - from < LYRICS_CARD_MIN_S || time < from || time >= opening) return null;
+  return next ? { left: Math.ceil(lines[next].t - time) } : { title: true };
+};
+
+// Seconds to a line after a break, as a number of dots; 0 for none.
+const lyricsCountdown = (lines, time) => {
+  const next = lines.find((line) => line.t > time);
+  if (!next || !next.opens) return 0;
+  const left = Math.ceil(next.t - time);
+  return left <= LYRICS_COUNTDOWN_S ? left : 0;
 };
 
 // When each letter of a line is reached: [time, letters sung] points.
@@ -197,6 +222,7 @@ const LyricsDisplay = (() => {
   let mode = "off";
   let offset = 0;
   let animating = false;
+  let singing = {};
   // What each row has drawn: {line, mode, units, edges, knots, swept}.
   const drawn = [null, null];
 
@@ -225,6 +251,7 @@ const LyricsDisplay = (() => {
       lines = null;
       fetched = null;
     }
+    singing = { title: np.now_playing, singer: np.now_playing_user };
     mode = state ? state.mode : "off";
     offset = state ? state.offset || 0 : 0;
     const version = state ? state.version ?? "found" : null;
@@ -288,15 +315,44 @@ const LyricsDisplay = (() => {
     sung.style.visibility = x > 0 ? "visible" : "hidden";
   };
 
+  const setText = (el, text) => {
+    if (el.textContent !== text) el.textContent = text;
+  };
+
+  // The title before the song, or the time left in a break, over the dark screen.
+  const renderCard = (time) => {
+    const el = document.getElementById("lyrics-card");
+    if (!el) return;
+    const card = time === null ? null : lyricsCard(lines, time, -offset);
+    el.style.display = card ? "" : "none";
+    if (!card) return;
+    if (el.children.length !== 2) {
+      el.append(document.createElement("div"), document.createElement("div"));
+      el.children[0].className = "title has-text-white mb-4";
+    }
+    const seconds = card.left % 60;
+    setText(el.children[0], card.title ? singing.title : PikaraokeConfig.translations.interlude);
+    setText(
+      el.children[1],
+      card.title
+        ? singing.singer
+        : `${Math.floor(card.left / 60)}:${String(seconds).padStart(2, "0")}`,
+    );
+  };
+
   const render = () => {
     const el = overlay();
     if (!el) return;
     const show = Boolean(mode !== "off" && lines && song);
     el.style.display = show ? "" : "none";
-    if (!show) return;
+    if (!show) return renderCard(null);
     const time = getTime();
+    renderCard(time - offset);
+    const dots = document.getElementById("lyrics-countdown");
+    if (dots) setText(dots, "\u25cf".repeat(lyricsCountdown(lines, time - offset)));
+    const rowEls = el.querySelectorAll(".lyrics-line");
     lyricsRows(lines, time - offset).forEach((index, row) => {
-      const rowEl = el.children[row];
+      const rowEl = rowEls[row];
       if (index === null) {
         if (drawn[row]) rowEl.replaceChildren();
         drawn[row] = null;
@@ -332,6 +388,8 @@ if (typeof module !== "undefined" && module.exports) {
     LyricsDisplay,
     lyricsLayout,
     lyricsRows,
+    lyricsCard,
+    lyricsCountdown,
     lyricsKnots,
     lyricsUnits,
     lyricsInterpolate,

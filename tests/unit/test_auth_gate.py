@@ -18,6 +18,7 @@ EXPECTED_PUBLIC_ENDPOINTS = {
     "auth_api.login",
     "bg_music.bg_music",
     "bg_music.bg_playlist",
+    "cheers.cheer",
     "files.browse",
     "home.home",
     "images.logo",

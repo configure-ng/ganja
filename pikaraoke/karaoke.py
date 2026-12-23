@@ -46,6 +46,7 @@ from pikaraoke.lib.singer_manager import SingerManager, normalize_name
 from pikaraoke.lib.song_manager import SongManager
 from pikaraoke.lib.sound_manager import SoundManager
 from pikaraoke.lib.url_prefix import append_base_path_to_url
+from pikaraoke.lib.vocal_range import chart_range, suggest_key
 from pikaraoke.lib.youtube_dl import get_youtubedl_version
 from pikaraoke.pipeline.workers.calls import Workers
 from pikaraoke.version import __version__ as VERSION
@@ -372,6 +373,7 @@ class Karaoke:
                 semitones=playback.now_playing_transpose or 0,
                 position=playback.now_playing_position,
                 is_paused=playback.is_paused,
+                tempo=playback.now_playing_tempo,
             ),
             # Mics are listened to for the note guide too, score or not; the
             # score screen itself checks disable_score.
@@ -830,6 +832,38 @@ class Karaoke:
             # MSG: Message shown after the song is transposed, first is the semitones and then the song name
             self.log_and_send(_("Transposing by %s semitones: %s") % (semitones, now_playing))
 
+    def set_guide_vocals(self, level: float) -> None:
+        """Set how loud the singer is mixed back into karaoke tracks (0-1).
+
+        Mixed in as a song is streamed, so one playing now starts over with it.
+        """
+        self.preferences.set("guide_vocals", level)
+        playing = self.playback_controller.now_playing_filename
+        if playing and self._has_guide_vocals(playing):
+            self._recue_current(self.playback_controller.now_playing_transpose, "restart")
+        self.update_now_playing_socket()
+
+    def _has_guide_vocals(self, song_path: str) -> bool:
+        """Whether a song's singer was separated out, to be mixed back in as a guide."""
+        return (
+            self.db.is_karaoke(song_path)
+            and self.processing_manager.karaoke_track(song_path) is not None
+        )
+
+    def _key_advice(self, song_path: str | None, singer: str | None) -> dict | None:
+        """The range a song's melody asks for, and the key change that suits its
+        singer, going by the notes they have sung before; None without a chart."""
+        melody = self.chart_manager.melody(song_path) if song_path else None
+        song = chart_range(melody.notes) if melody else None
+        if song is None:
+            return None
+        reached = self.play_history.get_vocal_range(singer) if singer else None
+        return {
+            "low": song[0],
+            "high": song[1],
+            "suggested": suggest_key(song, reached) if reached else None,
+        }
+
     def volume_change(self, vol_level: float) -> bool:
         """Set the volume level.
 
@@ -958,6 +992,21 @@ class Karaoke:
             # and whether the TV draws the note guide.
             "now_playing_chart": self.chart_manager.status(
                 self.playback_controller.now_playing_filename
+            ),
+            "now_playing_key_advice": self._key_advice(
+                self.playback_controller.now_playing_filename,
+                self.playback_controller.now_playing_user,
+            ),
+            "up_next_key_advice": (
+                self._key_advice(next_song["file"], next_song["user"]) if next_song else None
+            ),
+            # How loud the original singer guides the playing song (0-1); None
+            # when it has no vocals of its own to mix in.
+            "guide_vocals": (
+                float(self.preferences.get_or_default("guide_vocals"))
+                if self.playback_controller.now_playing_filename
+                and self._has_guide_vocals(self.playback_controller.now_playing_filename)
+                else None
             ),
             "note_guide": bool(self.preferences.get_or_default("note_guide")),
             "charts_available": self.chart_manager.available,

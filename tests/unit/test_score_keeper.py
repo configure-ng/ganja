@@ -352,3 +352,34 @@ def test_a_song_nobody_sang_has_no_score_to_keep(monkeypatch):
 
     song.play(mic=silence())
     assert song.keeper.final_result() is None
+
+
+def test_a_song_restarted_in_place_is_scored_from_the_top(monkeypatch):
+    """Singing it well once and then not at all is not a good performance."""
+    song = _Song(monkeypatch, melody=CHART)
+    song.play(mic=_sing(_melody_singer()))
+    for start in range(0, int(SONG_S * MIC_RATE), CHUNK):
+        song.state.position = (start + CHUNK) / MIC_RATE
+        chunk = silence()[start : start + CHUNK]
+        song.keeper.feed("mic", (chunk * 32767).astype(np.int16).tobytes(), MIC_RATE)
+
+    assert song.keeper.result("PB1")["mics"][0]["score"] == 0
+
+
+def test_a_slowed_down_song_is_scored_by_its_own_time(monkeypatch):
+    """At 80% tempo each note lasts longer to the ear, but not in the song."""
+    song = _Song(monkeypatch, melody=CHART)
+    song.state.tempo = 0.8
+    notes = [
+        part
+        for p in MELODY_NOTES
+        for part in (_tone(p, 0.4 / 0.8, MIC_RATE), np.zeros(int(0.1 / 0.8 * MIC_RATE)))
+    ]
+    voice = np.concatenate(notes) * 0.1
+    song.events.emit("playback_started")
+    for start in range(0, len(voice) - CHUNK, CHUNK):
+        song.state.position = (start + CHUNK) / MIC_RATE * 0.8
+        chunk = (voice[start : start + CHUNK] * 32767).astype(np.int16).tobytes()
+        song.keeper.feed("mic", chunk, MIC_RATE)
+
+    assert song.keeper.result("PB1")["mics"][0]["score"] >= 90

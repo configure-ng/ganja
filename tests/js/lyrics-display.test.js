@@ -11,7 +11,7 @@ const load = () => {
   return require(path);
 };
 
-const { lyricsLayout, lyricsRows, lyricsKnots, lyricsUnits, lyricsInterpolate, lyricsSweep } = load();
+const { lyricsLayout, lyricsRows, lyricsKnots, lyricsUnits, lyricsInterpolate, lyricsSweep, lyricsCard, lyricsCountdown } = load();
 
 // Timed by line only; the empty line starts a break.
 const LINES = [
@@ -155,15 +155,20 @@ describe("on the TV", () => {
   let requests;
   let result;
   const overlay = () => document.getElementById("lyrics-overlay");
-  const shown = () => [...overlay().children].map((row) => row.querySelector(".lyrics-waiting")?.textContent ?? "");
+  const shown = () => [...overlay().querySelectorAll(".lyrics-line")].map((row) => row.querySelector(".lyrics-waiting")?.textContent ?? "");
   const found = (mode, offset = 0, version = 1) => ({ status: "found", mode, offset, version });
   const playing = (state, url = "/stream/1.m3u8") =>
-    display.update({ now_playing_url: url, now_playing_lyrics: state });
+    display.update({ now_playing: "Song", now_playing_url: url, now_playing_lyrics: state });
 
   beforeEach(() => {
     document.body.innerHTML =
-      '<div id="lyrics-overlay" style="display: none"><div></div><div></div></div>';
-    globalThis.PikaraokeConfig = { lyricsUrl: "/api/lyrics" };
+      '<div id="lyrics-card"></div><div id="lyrics-overlay" style="display: none">' +
+      '<div id="lyrics-countdown"></div>' +
+      '<div class="lyrics-line"></div><div class="lyrics-line"></div></div>';
+    globalThis.PikaraokeConfig = {
+      lyricsUrl: "/api/lyrics",
+      translations: { interlude: "Interlude" },
+    };
     window.requestAnimationFrame = () => 0;
     requests = [];
     result = { japanese: false, lines: LINES };
@@ -214,8 +219,53 @@ describe("on the TV", () => {
     expect(overlay().style.display).toBe("none");
   });
 
+  it("shows the title before the song's first line, and nothing over the lines", async () => {
+    time = 1;
+    playing(found("on"));
+    const card = () => document.getElementById("lyrics-card");
+    await vi.waitFor(() => expect(card().textContent).toContain("Song"));
+    time = 11;
+    playing(found("on"));
+    expect(card().style.display).toBe("none");
+  });
+
   it("asks for nothing while a lookup is running", () => {
     playing({ status: "searching", mode: "off", offset: 0 });
     expect(requests).toEqual([]);
+  });
+});
+
+describe("between the lines", () => {
+  const lines = lyricsLayout([
+    { t: 10, text: "first", words: [[10, 12, "first"]] },
+    { t: 13, text: "second", words: [[13, 15, "second"]] },
+    { t: 40, text: "after a break", words: [[40, 43, "after a break"]] },
+  ]);
+
+  it("titles the song until its first lines show", () => {
+    expect(lyricsCard(lines, 0)).toEqual({ title: true });
+    expect(lyricsCard(lines, 6.5)).toBeNull();
+  });
+
+  it("titles a video that starts well before the recording its lyrics are timed to", () => {
+    const late = lyricsLayout([{ t: 1, text: "first" }]);
+    expect(lyricsCard(late, -11, -12)).toEqual({ title: true });
+    expect(lyricsCard(late, 0.5, 0)).toBeNull();
+  });
+
+  it("says how long a break lasts, once its last line has gone", () => {
+    expect(lyricsCard(lines, 15.5)).toBeNull();
+    expect(lyricsCard(lines, 20)).toEqual({ left: 20 });
+    expect(lyricsCard(lines, 37)).toBeNull();
+    expect(lyricsCard(lines, 44)).toBeNull();
+  });
+
+  it("has no card for a song that starts right away", () => {
+    expect(lyricsCard(lyricsLayout([{ t: 3, text: "now" }]), 0)).toBeNull();
+  });
+
+  it("counts down to the line after a break only", () => {
+    expect([36, 37.5, 38.5, 39.5, 40].map((t) => lyricsCountdown(lines, t))).toEqual([0, 3, 2, 1, 0]);
+    expect(lyricsCountdown(lines, 12.5)).toBe(0);
   });
 });

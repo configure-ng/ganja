@@ -17,6 +17,8 @@
 	// change (which must snap, not slide across the gap).
 	var lastBarPosition = 0;
 	var NP_SNAP_THRESHOLD = 2;
+	// The last state received, for controls that redraw between updates.
+	var nowPlayingState = {};
 	// Bar nodes, cached so the per-second ticks don't re-query them.
 	var npFill, npBar, npElapsed, npRemaining;
 
@@ -141,6 +143,50 @@
 		}
 	}
 
+	// Fast or slow, and how loud the original singer is: both for the playing song.
+	function renderPerformanceControls(np) {
+		var percent = Math.round((np.now_playing_tempo || 1) * 100);
+		$("#tempo").val(percent);
+		$("#tempo-label").text(percent + "%");
+		var guided = np.guide_vocals !== null && np.guide_vocals !== undefined;
+		$("#guide-vocals-control").toggle(guided);
+		$(".js-guide-vocals").each(function () {
+			var selected = guided && $(this).data("percent") === Math.round(np.guide_vocals * 100);
+			$(this).toggleClass("is-primary is-selected", selected);
+		});
+	}
+
+	var NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+	// A MIDI note as "C4", the way the score screen writes the range sung.
+	function noteName(midi) {
+		return NOTE_NAMES[midi % 12] + (Math.floor(midi / 12) - 1);
+	}
+
+	// The notes the melody spans in the key on the slider, and the key that suits
+	// its singer. Only for songs with a note chart, and singers scored before.
+	function renderKeyAdvice(prefix, advice, singer) {
+		var $advice = $("#" + prefix + "key-advice").empty();
+		if (!advice) return;
+		var shift = parseInt($("#" + prefix + "transpose").val(), 10) || 0;
+		// {# MSG: The lowest and highest notes of a song's melody. #}
+		$("<span>").text({{ _('Range: {low} - {high}') | tojson }}
+			.replace("{low}", noteName(advice.low + shift))
+			.replace("{high}", noteName(advice.high + shift))).appendTo($advice);
+		if (advice.suggested === null) return;
+		$("<a>").addClass("js-suggested-key ml-3").attr({ "data-prefix": prefix, "data-key": advice.suggested })
+			// {# MSG: Link that sets the key change that suits a singer, judged by the notes they have sung before. #}
+			.text({{ _('Suggested for {name}: {key}') | tojson }}
+				.replace("{key}", keyName(advice.suggested))
+				.replace("{name}", singer)).appendTo($advice);
+	}
+
+	function keyName(semitones) {
+		// {# MSG: A song's key left as it is, as opposed to a number of semitones up or down. #}
+		if (semitones === 0) return {{ _('original key') | tojson }};
+		return (semitones > 0 ? "+" : "") + semitones;
+	}
+
 	// Earlier/Later move the lyrics and the note bars together: both follow the
 	// original recording, lined up with the video by the same offset.
 	function renderTimingControl(np) {
@@ -155,6 +201,7 @@
 	// The focus slot is one song at one point in its life. Three states, each a
 	// test on the payload: a song playing, a song cued but not started, or nothing.
 	function handleNowPlaying(np) {
+		nowPlayingState = np;
 		var playing = !!np.now_playing;
 		var pending = !playing && !!np.up_next;
 		var idle = !playing && !np.up_next;
@@ -251,6 +298,10 @@
 		setTranspose("#transpose", "#semitones-label", np.now_playing_transpose);
 		setTranspose("#pending-transpose", "#pending-semitones-label", np.up_next_transpose);
 
+		showKeyAdvice();
+		if (playing) renderPerformanceControls(np);
+		$("#cheer-control").toggle(playing);
+
 		// set the volume slider to the current volume
 		if (np.volume != volume) {
 			volume = np.volume;
@@ -278,6 +329,12 @@
 		} else {
 			$(".js-advanced-panel").toggle(open);
 		}
+	}
+
+	function showKeyAdvice() {
+		var np = nowPlayingState;
+		renderKeyAdvice("", np.now_playing_key_advice, np.now_playing_user);
+		renderKeyAdvice("pending-", np.up_next_key_advice, np.next_user);
 	}
 
 	function setTranspose(sliderSel, labelSel, semitones) {
@@ -321,9 +378,41 @@
 
 		$("#transpose").on("input", function () {
 			$("#semitones-label").html(getSemitonesLabel(this.value));
+			showKeyAdvice();
 		});
 		$("#pending-transpose").on("input", function () {
 			$("#pending-semitones-label").html(getSemitonesLabel(this.value));
+			showKeyAdvice();
+		});
+		// Only moves the slider: Change (or Start) is still what applies a key.
+		$(document).off("click.suggestedKey").on("click.suggestedKey", ".js-suggested-key", function () {
+			$("#" + $(this).data("prefix") + "transpose").val($(this).data("key")).trigger("input");
+		});
+
+		$("#tempo").on("input", function () {
+			$("#tempo-label").text(this.value + "%");
+		}).on("change", function () {
+			$.post(window.pikaraokeConfig.basePath + "/api/tempo/" + this.value);
+		});
+
+		// Mixed in as the song is streamed, so it starts over with the change.
+		$(".js-guide-vocals").click(function () {
+			var url = window.pikaraokeConfig.basePath + "/api/guide_vocals/" + $(this).data("percent");
+			if ($(this).hasClass("is-selected")) return;
+			window.confirmAction({
+				// {# MSG: Title of the dialog confirming a change of how loud the original singer is. #}
+				title: {{ _('Guide vocals') | tojson }},
+				// {# MSG: Confirmation before changing how loud the original singer is, which starts the song over. #}
+				message: {{ _('The song will start over with the change. Go ahead?') | tojson }},
+				confirmLabel: window.translations.restartAction,
+				confirmIcon: "ph-user-sound"
+			}).done(function () {
+				$.post(url);
+			});
+		});
+
+		$(".js-cheer").click(function () {
+			$.post(window.pikaraokeConfig.basePath + "/api/cheer/" + $(this).data("cheer"));
 		});
 
 		$("#volume-slider").on(
@@ -533,8 +622,8 @@
 
 {# The faders icon that reveals advanced_panel, sitting inline with the transport
    rather than on its own line. Gated on the same features as the panel. #}
-{% macro advanced_toggle() %}
-{% if is_transpose_enabled or mic_available %}
+{% macro advanced_toggle(playing=false) %}
+{% if playing or is_transpose_enabled or mic_available %}
 {# MSG: Title text on the icon that reveals the key and microphone controls. #}
 <a class="js-show-advanced is-flex is-align-items-center ml-3" aria-expanded="false" title="{{ _('Audio settings') }}">
 	<span class="icon is-text-size"><i class="ph ph-faders-horizontal"></i></span>
@@ -545,7 +634,8 @@
 {# The key + mic controls, shared by both boxes. prefix namespaces the key
    control's ids per state; gated adds the owner-start seam. #}
 {% macro advanced_panel(prefix="", gated=false) %}
-{% if is_transpose_enabled or mic_available %}
+{% set playing = not gated %}
+{% if playing or is_transpose_enabled or mic_available %}
 <div class="js-advanced-panel" style="display: none">
 	<hr />
 	{% if is_transpose_enabled %}
@@ -564,7 +654,31 @@
 			{# MSG: Label on the button to confirm the change in key/pitch of the playing song. #} {% trans %}Change{% endtrans %}
 		</button>
 	</div>
+	<p id="{{ prefix }}key-advice" class="is-size-7 has-text-grey-light mt-1 mb-0"></p>
 	{% if gated %}</div>{% endif %}
+	{% endif %}
+
+	{% if playing %}
+	<div class="is-flex is-justify-content-space-between is-align-items-center mt-4">
+		{# MSG: Title of a control to play the song faster or slower. #}
+		<h5 class="mb-0">{% trans %}Tempo{% endtrans %}</h5>
+		<span id="tempo-label" class="is-size-6 has-text-weight-bold">100%</span>
+	</div>
+	<input type="range" min="{{ min_tempo }}" max="{{ max_tempo }}" step="5" value="100" class="mt-3" id="tempo"
+		aria-label="{{ _('Tempo') | forceescape }}" style="width: 100%" />
+	<div id="guide-vocals-control" class="mt-4" style="display: none">
+		<div class="is-flex is-justify-content-space-between is-align-items-center">
+			{# MSG: Title of a control for how loud the original singer is heard, to sing along to. #}
+			<h5 class="mb-0">{% trans %}Guide vocals{% endtrans %}</h5>
+			<div class="buttons has-addons mb-0">
+				<button class="button is-small js-guide-vocals" data-percent="0">{% trans %}Off{% endtrans %}</button>
+				{# MSG: Guide vocals setting: the original singer is heard quietly. #}
+				<button class="button is-small js-guide-vocals" data-percent="25">{% trans %}Quiet{% endtrans %}</button>
+				{# MSG: Guide vocals setting: the original singer is heard loudly. #}
+				<button class="button is-small js-guide-vocals" data-percent="70">{% trans %}Loud{% endtrans %}</button>
+			</div>
+		</div>
+	</div>
 	{% endif %}
 
 	{# Mic volume is state-independent; class not id so both panels share the handlers. #}
@@ -644,7 +758,7 @@
 						style="margin: 0 8px; width: 100px"
 					/>
 					<span class="icon is-text-size"><i id="vol-up" class="ph ph-speaker-high"></i></span>
-					{{ advanced_toggle() }}
+					{{ advanced_toggle(playing=true) }}
 				</span>
 			</div>
 
@@ -739,6 +853,25 @@
 		</a>
 		{# No Join in here: the newcomer welcome above owns joining, so a guest is
 		   never shown two Join buttons at once. #}
+	</div>
+
+	{# Everyone's: cheers for whoever is singing, floating up the TV. #}
+	<div id="cheer-control" class="mt-4" style="display: none">
+		<div class="is-flex is-align-items-center is-justify-content-space-between is-flex-wrap-wrap">
+			{# MSG: Label for the buttons that send applause and the like to the TV. #}
+			<span class="has-text-weight-semibold mr-2">{% trans %}Cheer{% endtrans %}</span>
+			<div class="buttons mb-0">
+				{% for cheer, icon, label in [
+					("applause", "ph-hands-clapping", _("Applause")),
+					("heart", "ph-heart", _("Heart")),
+					("fire", "ph-fire", _("Fire")),
+					("star", "ph-star", _("Star"))] %}
+				<button class="button js-cheer" data-cheer="{{ cheer }}" title="{{ label | forceescape }}" aria-label="{{ label | forceescape }}">
+					<span class="icon"><i class="ph {{ icon }}"></i></span>
+				</button>
+				{% endfor %}
+			</div>
+		</div>
 	</div>
 
 	<div id="next-song" style="display: none">

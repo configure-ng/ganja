@@ -92,6 +92,8 @@ _CAPTURE_DELAY_S = 0.05
 # Ahead of the last position report, playback is assumed to run on at most
 # this far; reports come each second, so a stall shows within a beat.
 _MAX_EXTRAPOLATION_S = 1.5
+# A report this far before the last is the song started over, not jitter.
+_STARTED_OVER_S = 3.0
 
 
 @dataclass
@@ -101,6 +103,8 @@ class PlaybackState:
     semitones: int
     position: float | None
     is_paused: bool
+    # Seconds of the song played per second.
+    tempo: float = 1.0
 
 
 @dataclass
@@ -112,6 +116,8 @@ class _MicTrack:
     positions: list[float] = field(default_factory=list)
     levels: list[float] = field(default_factory=list)
     notes: list[float | None] = field(default_factory=list)
+    # How much of the song each frame covers: its length, at the song's tempo.
+    spans: list[float] = field(default_factory=list)
     # What the TV is shown: the notes judged sung, frame by frame, followed
     # through soft stretches of a note already begun (see _follow).
     live: list[float | None] = field(default_factory=list)
@@ -167,6 +173,7 @@ class ScoreKeeper:
         self._melody: MelodyIndex | None = None
         self._mics: dict[str, _MicTrack] = {}
         self._anchor: tuple[float, float] | None = None
+        self._last_report = 0.0
         self._shown: dict | None = None
         # Set to a folder to keep each song's raw mic audio, for tuning.
         self._record_dir = os.environ.get("PIKARAOKE_RECORD_MICS")
@@ -180,6 +187,7 @@ class ScoreKeeper:
         self._melody = None
         self._mics = {}
         self._anchor = None
+        self._last_report = 0.0
         self._shown = None
         if not self._is_enabled():
             return
@@ -223,19 +231,21 @@ class ScoreKeeper:
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
         buffered = np.concatenate((track.pending, samples))
         # Frames end at the newest sample, sung a moment before `position`.
-        newest = position - _CAPTURE_DELAY_S
+        tempo = self._get_playback().tempo
+        newest = position - _CAPTURE_DELAY_S * tempo
         n_frames = max(0, 1 + (len(buffered) - frame_len) // hop)
         first = len(track.notes)
         live_gate = _gate(np.array(track.levels[-_LIVE_LEVELS:]), _LIVE_GATE_UNDER_LOUD)
         for i in range(n_frames):
             frame = buffered[i * hop : i * hop + frame_len]
-            at = newest - (len(buffered) - i * hop - frame_len) / samplerate
+            at = newest - (len(buffered) - i * hop - frame_len) / samplerate * tempo
             level = float(np.sqrt(np.mean(frame * frame)))
             frequency = pitch.detect_pitch(frame, samplerate)
             note = None if frequency is None else pitch.midi_note(frequency)
             track.positions.append(at)
             track.levels.append(level)
             track.notes.append(note)
+            track.spans.append(_FRAME_HOP_S * tempo)
             track.live.append(_follow(track, frame, samplerate, at, level, note, live_gate))
         track.pending = buffered[n_frames * hop :]
         if self._on_pitch is not None and n_frames:
@@ -273,10 +283,15 @@ class ScoreKeeper:
         if playback.is_paused or playback.position is None:
             self._anchor = None
             return None
+        if playback.position < self._last_report - _STARTED_OVER_S:
+            # Restarted in place: what was sung before no longer counts.
+            self._mics = {}
+        self._last_report = playback.position
         now = time.monotonic()
         if self._anchor is None or self._anchor[0] != playback.position:
             self._anchor = (playback.position, now)
-        return playback.position + min(now - self._anchor[1], _MAX_EXTRAPOLATION_S)
+        since = min(now - self._anchor[1], _MAX_EXTRAPOLATION_S)
+        return playback.position + since * playback.tempo
 
     def result(self, playback_id: str | None) -> dict | None:
         """Scores for the song with this playback id, or None if there is nothing to score.
@@ -349,18 +364,16 @@ class ScoreKeeper:
         gate = _gate(levels)
         sung = np.zeros(len(melody))
         sung_s = 0.0
-        for position, level, note in zip(track.positions, levels, track.notes):
+        for position, level, note, span in zip(track.positions, levels, track.notes, track.spans):
             if note is None or level < gate:
                 continue
-            sung_s += _FRAME_HOP_S
+            sung_s += span
             i = melody.at(position)
             if i is None:
                 continue
             target = melody.pitch(i)
             off = abs(fold_octave(note, target) - target)
-            sung[i] += _FRAME_HOP_S * np.exp(
-                -0.5 * (max(0.0, off - _NOTE_SLACK) / _NOTE_TOLERANCE) ** 2
-            )
+            sung[i] += span * np.exp(-0.5 * (max(0.0, off - _NOTE_SLACK) / _NOTE_TOLERANCE) ** 2)
 
         # Only the notes in the stretch the mic listened to count.
         start, end = min(track.positions), max(track.positions)
@@ -382,7 +395,8 @@ class ScoreKeeper:
         gate = _gate(levels)
 
         fits = []
-        for position, level, note in zip(track.positions, levels, track.notes):
+        sung_s = 0.0
+        for position, level, note, span in zip(track.positions, levels, track.notes, track.spans):
             if note is None or level < gate:
                 continue
             row = int(position / pitch.CHROMA_HOP_S)
@@ -391,11 +405,11 @@ class ScoreKeeper:
             local = backing.chroma[
                 max(0, row - _HARMONY_CONTEXT_ROWS) : row + _HARMONY_CONTEXT_ROWS + 1
             ].mean(axis=0)
+            sung_s += span
             fits.append(pitch.harmony_fit(note, pitch.harmony_profile(local, backing.song_profile)))
 
         if not fits:
             return 0.0, 0.0, 0.0
-        sung_s = len(fits) * _FRAME_HOP_S
         listened_s = max(track.positions) - min(track.positions)
         participation = min(1.0, sung_s / max(_FULL_PARTICIPATION * listened_s, _MIN_SUNG_S))
         span = _FIT_OF_FULL_SKILL - _FIT_OF_NO_SKILL

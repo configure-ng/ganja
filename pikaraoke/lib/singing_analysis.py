@@ -165,7 +165,7 @@ def _long_notes(voice: Voice, melody: MelodyIndex) -> int | None:
         ]
         target = melody.pitch(i)
         on = [not np.isnan(n) and abs(fold_octave(n, target) - target) <= 1 for n in frames]
-        shares.append(_longest_run(on, int(_REST_S / voice.hop)) * voice.hop / length)
+        shares.append(_longest_run(on, int(_REST_S / voice.hop)) / max(1, len(on)))
     if not shares:
         return None
     return _scale(float(np.mean(shares)), 0.0, _LONG_NOTE_FULL_SHARE)

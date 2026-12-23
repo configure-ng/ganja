@@ -8,6 +8,7 @@ let showMenu = false;
 let menuButtonVisible = false;
 let autoplayConfirmed = false;
 let volume = 0.85;
+let tempo = 1;
 const bgMediaResumeDelay = 2000;
 const bgVideoChoices = PikaraokeConfig.bgVideoChoices;
 let currentVideoUrl = null;
@@ -119,6 +120,41 @@ const handleConfirmation = () => {
 const hideVideo = () => {
   $("#video-container").hide();
 }
+
+// Fades run on the player's volume, which must come back to the one set: read off
+// the player mid-fade, the volume would settle wherever the fade had got to.
+const fadeOutVideo = (then) => {
+  const video = getVideoPlayer();
+  $(video).stop(true).animate({ volume: 0 }, 1000, () => {
+    video.pause();
+    video.volume = volume;
+    if (then) then();
+  });
+};
+
+const fadeInVideo = () => {
+  const video = getVideoPlayer();
+  $(video).stop(true);
+  if (video.paused) {
+    video.volume = 0;
+    video.play();
+  }
+  $(video).animate({ volume }, 1000);
+};
+
+const setVideoVolume = (value) => {
+  volume = value;
+  $(getVideoPlayer()).stop(true);
+  getVideoPlayer().volume = value;
+};
+
+// How fast the song plays, times a nudge a screen catching up with the master
+// plays at. Loading a song sets the rate back to the default one, so both are set.
+const setPlaybackRate = (nudge = 1) => {
+  const video = getVideoPlayer();
+  video.defaultPlaybackRate = tempo;
+  video.playbackRate = tempo * nudge;
+};
 
 const stopVideoPlayback = () => {
   currentVideoUrl = null;
@@ -401,6 +437,10 @@ const handleNowPlayingUpdate = (np) => {
         `<span class='is-size-6 has-text-success'><b>Key</b>: ${getSemitonesLabel(np.now_playing_transpose)} </span>`
       );
     }
+    if (np.now_playing_tempo !== undefined && np.now_playing_tempo !== 1) {
+      const percent = `${PikaraokeConfig.translations.tempo}: ${Math.round(np.now_playing_tempo * 100)}%`;
+      $nowPlayingSong.append($("<span>").addClass("is-size-6 has-text-success").text(percent));
+    }
     $("#now-playing-singer").text(np.now_playing_user);
     $("#now-playing").fadeIn();
   } else {
@@ -421,6 +461,10 @@ const handleNowPlayingUpdate = (np) => {
   updateBackgroundMediaState();
 
   const video = getVideoPlayer();
+  if ((np.now_playing_tempo ?? 1) !== tempo) {
+    tempo = np.now_playing_tempo ?? 1;
+    setPlaybackRate();
+  }
 
   updateSubtitles(np.now_playing_subtitle_url, video);
   if (typeof LyricsDisplay !== "undefined") LyricsDisplay.update(np);
@@ -461,10 +505,7 @@ const handleNowPlayingUpdate = (np) => {
     }
 
     video.load();
-    if (volume !== np.volume) {
-      volume = np.volume;
-      video.volume = volume;
-    }
+    setVideoVolume(np.volume ?? volume);
 
     const duration = $("#duration");
     if (np.now_playing_duration) {
@@ -702,7 +743,7 @@ const setupSocketEvents = () => {
   socket.on('splash_role', (role) => {
     isMaster = (role === "master");
     // A screen caught mid-catch-up must not set the pace for the others.
-    if (isMaster) getVideoPlayer().playbackRate = 1;
+    if (isMaster) setPlaybackRate();
     console.log("Splash role assigned:", role, isMaster ? "(Master active)" : "(Slave active - read-only)");
   });
   socket.on('connect_error', (error) => {
@@ -714,48 +755,24 @@ const setupSocketEvents = () => {
     flashNotification(PikaraokeConfig.translations.socketConnectionLost, "is-danger", { dedupeKey: "connection-lost" });
   });
   socket.on('pause', () => {
-    const video = getVideoPlayer();
-    const currVolume = video.volume;
-    if (!video.paused) {
-      $(video).animate({ volume: 0 }, 1000, () => {
-        video.pause();
-        video.volume = currVolume;
-      });
-    }
+    if (!getVideoPlayer().paused) fadeOutVideo();
   });
-  socket.on('play', () => {
-    const video = getVideoPlayer();
-    const currVolume = video.volume;
-    if (video.paused) {
-      video.play();
-      video.volume = 0;
-      $(video).animate({ volume: currVolume }, 1000);
-    }
-  });
+  // Also while a pause is still fading out, which this calls off.
+  socket.on('play', fadeInVideo);
   socket.on('skip', (reason) => {
     const video = getVideoPlayer();
     $("#now-playing").fadeOut();
-    const currVolume = video.volume;
     if (isMediaPlaying(video)) {
-      $(video).animate({ volume: 0 }, 1000, () => {
-        video.pause();
-        video.volume = currVolume;
-        hideVideo();
-      });
+      fadeOutVideo(hideVideo);
     } else {
       video.pause();
       hideVideo();
     }
   });
   socket.on('volume', (val) => {
-    const video = getVideoPlayer();
-    if (val === "up") {
-      video.volume = Math.min(1, video.volume + 0.1);
-    } else if (val === "down") {
-      video.volume = Math.max(0, video.volume - 0.1);
-    } else {
-      video.volume = val;
-    }
+    if (val === "up") setVideoVolume(Math.min(1, volume + 0.1));
+    else if (val === "down") setVideoVolume(Math.max(0, volume - 0.1));
+    else setVideoVolume(Number(val));
   });
   socket.on('restart', () => {
     const video = getVideoPlayer();
@@ -769,6 +786,7 @@ const setupSocketEvents = () => {
     flashNotification(message, categoryClass);
   });
   socket.on("now_playing", handleNowPlayingUpdate);
+  socket.on("cheer", (kind) => { if (typeof showCheer !== "undefined") showCheer(kind); });
   socket.on("pitch", (data) => { if (typeof NoteGuide !== "undefined") NoteGuide.onPitch(data); });
   socket.on("preferences_update", applyPreferenceUpdate);
   socket.on("preferences_reset", applyPreferencesReset);
@@ -786,7 +804,7 @@ const setupSocketEvents = () => {
         } else {
           // A seek lands a few tenths short, which is an audible echo beside the
           // master, so close a small gap by playing up to 10% fast or slow.
-          video.playbackRate = Math.abs(drift) < 0.05 ? 1 : 1 + Math.max(-0.1, Math.min(0.1, drift / 2));
+          setPlaybackRate(Math.abs(drift) < 0.05 ? 1 : 1 + Math.max(-0.1, Math.min(0.1, drift / 2)));
         }
       }
     }

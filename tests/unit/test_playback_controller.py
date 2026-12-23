@@ -6,6 +6,7 @@ import pytest
 
 from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.playback_controller import (
+    MAX_TEMPO,
     OVERRUN_MARGIN_S,
     START_WATCHDOG_HARD_S,
     START_WATCHDOG_STALL_S,
@@ -510,6 +511,46 @@ class TestPlaybackControllerDeadline:
         mock_monotonic.return_value = 1000 + self.DURATION + OVERRUN_MARGIN_S + 301
         pc.end_if_overran()
         assert pc.is_playing is False
+
+    def test_a_slower_song_is_given_longer(
+        self, mock_monotonic, mock_delete, mock_sleep, test_prefs
+    ):
+        """Halfway through at half the speed, what is left takes twice as long."""
+        pc = self._playing(test_prefs, mock_monotonic)
+        halfway = 1000 + self.DURATION / 2
+        mock_monotonic.return_value = halfway
+
+        assert pc.set_tempo(0.8)
+        assert pc._deadline == pytest.approx(halfway + self.DURATION / 2 / 0.8 + OVERRUN_MARGIN_S)
+
+        pc.set_tempo(1.0)
+        assert pc._deadline == pytest.approx(1000 + self.DURATION + OVERRUN_MARGIN_S)
+
+    def test_the_tempo_stays_within_what_sounds_right(
+        self, mock_monotonic, mock_delete, mock_sleep, test_prefs
+    ):
+        pc = self._playing(test_prefs, mock_monotonic)
+        pc.set_tempo(9)
+        assert pc.get_now_playing()["now_playing_tempo"] == MAX_TEMPO
+
+    def test_the_tempo_is_kept_through_a_key_change_but_not_into_the_next_song(
+        self, mock_monotonic, mock_delete, mock_sleep, test_prefs
+    ):
+        pc = self._playing(test_prefs, mock_monotonic)
+        pc.set_tempo(0.9)
+        pc.end_song("transpose", PLAYBACK_UID)
+        assert (pc.now_playing_tempo, pc._held_tempo) == (1.0, 0.9)
+
+        pc = self._playing(test_prefs, mock_monotonic)
+        pc.set_tempo(0.9)
+        pc.end_song("complete", PLAYBACK_UID)
+        assert (pc.now_playing_tempo, pc._held_tempo) == (1.0, 1.0)
+
+    def test_nothing_playing_has_no_tempo_to_change(
+        self, mock_monotonic, mock_delete, mock_sleep, test_prefs
+    ):
+        pc = PlaybackController(test_prefs, EventSystem(), lambda x, remove_youtube_id=True: x)
+        assert pc.set_tempo(0.9) is False and pc.now_playing_tempo == 1.0
 
     def test_a_restart_starts_the_deadline_over(
         self, mock_monotonic, mock_delete, mock_sleep, test_prefs

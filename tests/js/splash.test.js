@@ -696,7 +696,7 @@ describe("socket housekeeping", () => {
 
 describe("volume and transport controls", () => {
   it("steps the volume up and down", () => {
-    video.volume = 0.5;
+    socketStub.fire("volume", 0.5);
     socketStub.fire("volume", "up");
     expect(video.volume).toBeCloseTo(0.6);
     socketStub.fire("volume", "down");
@@ -705,10 +705,10 @@ describe("volume and transport controls", () => {
   });
 
   it("clamps the volume at the top and bottom", () => {
-    video.volume = 1;
+    socketStub.fire("volume", 1);
     socketStub.fire("volume", "up");
     expect(video.volume).toBe(1);
-    video.volume = 0;
+    socketStub.fire("volume", 0);
     socketStub.fire("volume", "down");
     expect(video.volume).toBe(0);
   });
@@ -720,9 +720,17 @@ describe("volume and transport controls", () => {
 
   it("pauses a playing song with the fade-out, restoring the volume", () => {
     setPlaying(true);
-    video.volume = 0.7;
+    socketStub.fire("volume", 0.7);
     socketStub.fire("pause");
     expect(video.paused).toBe(true);
+    expect(video.volume).toBe(0.7);
+  });
+
+  it("comes back to the volume set when paused halfway through a fade", () => {
+    setPlaying(true);
+    socketStub.fire("volume", 0.7);
+    video.volume = 0.2; // where a fade-in had got to
+    socketStub.fire("pause");
     expect(video.volume).toBe(0.7);
   });
 
@@ -749,6 +757,35 @@ describe("volume and transport controls", () => {
     socketStub.fire("restart");
     expect(video.currentTime).toBe(0);
     expect(getVideoFake().playCalls).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("tempo", () => {
+  const playAt = (tempo) =>
+    splash.handleNowPlayingUpdate({ now_playing: "Song", now_playing_tempo: tempo });
+
+  it("plays the song faster or slower and shows by how much", () => {
+    playAt(0.9);
+    // The default rate too: loading a song goes back to that.
+    expect(video.playbackRate).toBe(0.9);
+    expect(video.defaultPlaybackRate).toBe(0.9);
+    expect(document.getElementById("now-playing-song").textContent).toContain("90%");
+
+    playAt(1);
+    expect(video.playbackRate).toBe(1);
+    expect(document.getElementById("now-playing-song").textContent).not.toContain("%");
+  });
+
+  it("is what a screen catching up speeds up from", () => {
+    playAt(0.8);
+    state().isMaster = false;
+    setPlaying(true);
+    video.currentTime = 10;
+    socketStub.fire("playback_position", 10.1);
+    expect(video.playbackRate).toBeCloseTo(0.84);
+    socketStub.fire("splash_role", "master");
+    expect(video.playbackRate).toBeCloseTo(0.8);
+    playAt(1);
   });
 });
 

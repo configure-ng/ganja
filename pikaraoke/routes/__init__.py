@@ -9,6 +9,7 @@ from pikaraoke.routes.admin import admin_bp
 from pikaraoke.routes.auth_api import auth_api_bp
 from pikaraoke.routes.background_music import background_music_bp
 from pikaraoke.routes.batch_song_renamer import batch_song_renamer_bp
+from pikaraoke.routes.cheers import cheers_bp
 from pikaraoke.routes.controller import controller_bp
 from pikaraoke.routes.files import files_bp
 from pikaraoke.routes.home import home_bp
@@ -68,6 +69,7 @@ INTERNAL_BLUEPRINTS = [
     splash_bp,
     lyrics_bp,
     notes_bp,
+    cheers_bp,
     processing_bp,
     batch_song_renamer_bp,
 ]

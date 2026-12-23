@@ -10,6 +10,7 @@ PiKaraoke is a cross-platform karaoke server that brings the professional "KTV" 
 - 🎹 Live Pitch Shifting: Adjust the key of any song to match your vocal range.
 - 🛠️ Admin Control: Manage the queue and settings via a password-protected admin mode.
 - 📊 Session Management: Every night is recorded automatically—browse the play history, then see which songs and performers topped the charts.
+- 🎚 Key, tempo and guide vocals, with a suggested key for each singer's range
 - 🎯 Real singing scores: sing into a mic and see your score broken down into pitch, stability, long notes, vibrato and expression, and who holds the record on each song.
 - 🐧 Lightweight & Versatile: Runs anywhere from a basic Raspberry Pi to a high-end PC.
 
@@ -25,6 +26,7 @@ Love PiKaraoke? This project is independently maintained and free for everyone t
 - [Manual Installation](#manual-installation-advanced-users)
 - [Usage](#usage)
 - [Microphones](#microphones)
+- [Key, tempo and guide vocals](#key-tempo-and-guide-vocals)
 - [Lyrics](#lyrics-for-videos-without-them)
 - [Note guide](#note-guide-and-note-charts)
 - [Karaoke tracks](#karaoke-tracks-from-ordinary-songs)
@@ -126,6 +128,16 @@ The score screen also shows how the song was sung: pitch, stability (how steadil
 Scores are kept: the score screen tells you the record to beat on the song, **Play History** shows each performance's score (its menu has the breakdown), and **Rankings** lists the top scores, for one session or for all time.
 
 Linux needs `pactl`, which works with both PulseAudio and PipeWire. The installer adds it (`pulseaudio-utils` on Debian/Ubuntu/Raspberry Pi OS, `libpulse` on Arch). On macOS, mic passthrough is opt-in: run `pikaraoke --enable-mic-passthrough`.
+
+## Key, tempo and guide vocals
+
+The audio settings under the playback controls on the home page change how the song playing now sounds:
+
+- **Change key** shifts it by up to an octave, starting it over. For a song with a note chart you also see the lowest and highest notes of its melody in that key, and once a singer has been scored, the key that suits the notes they have sung before. The key is remembered per singer and song.
+- **Tempo** plays it at 70% to 130% speed without changing its key or starting over. Lyrics, notes and scores keep up. The next song is back at its own tempo.
+- **Guide vocals**, for songs made karaoke tracks, brings the original singer back quietly or loudly to sing along to, starting the song over. The choice stays for the songs after it.
+
+While a song plays, anyone in the room can send applause and other **cheers** to the TV from the home page.
 
 ## Lyrics for videos without them
 

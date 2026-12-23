@@ -1569,3 +1569,20 @@ class TestScores:
 
         history.record_play(None, None, "Dan", "New")
         assert history.best_score_to_beat() is None
+
+    def test_a_singers_range_is_of_their_songs_sung_in_tune(self, history, events, score):
+        def sing(performer, pitch, low, high, mics=1):
+            details = {"pitch": pitch, "low": low, "high": high}
+            result = [{"number": n + 1, "score": 80, "details": details} for n in range(mics)]
+            score["result"] = {"mics": result, "combined": 80 if mics > 1 else None}
+            history.record_play(None, None, performer, "Song")
+            events.emit("song_ended", "complete")
+
+        assert history.get_vocal_range("Alice") is None
+        sing("Alice", 90, 50, 65)
+        sing("Alice", 80, 52, 69)
+        sing("Alice", 10, 30, 90)  # out of tune
+        sing("Alice", 90, 40, 80, mics=2)  # a duet: whose notes were they?
+        sing("Bob", 90, 45, 60)
+
+        assert history.get_vocal_range("alice") == (50, 69)

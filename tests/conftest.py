@@ -237,6 +237,8 @@ class MockPlayHistory:
         self.turns_taken = turns_taken or {}
         # The performer of the play on screen, which a rename has to move.
         self._current_performer = None
+        # {name: (low, high)}, the notes each has sung before.
+        self.vocal_ranges = {}
         # The singer id passed to the last clear_singer_plays, for delete tests.
         self.cleared_singer_plays = None
 
@@ -254,6 +256,9 @@ class MockPlayHistory:
 
     def get_turns_taken(self) -> dict[str, int]:
         return self.turns_taken
+
+    def get_vocal_range(self, performer) -> tuple[int, int] | None:
+        return self.vocal_ranges.get(performer)
 
     def get_current_session_name(self) -> str | None:
         return self.session["name"] if self.session else None
@@ -304,6 +309,7 @@ class MockKaraoke:
         self.workers = MagicMock()
         self.chart_manager.status.return_value = None
         self.chart_manager.available = False
+        self.chart_manager.melody.return_value = None
         self.singer_manager.find.return_value = None
         self.volume = 0.85
         self.running = True
@@ -354,6 +360,9 @@ class MockKaraoke:
     reset_now_playing = Karaoke.reset_now_playing
     _recue_current = Karaoke._recue_current
     transpose_current = Karaoke.transpose_current
+    set_guide_vocals = Karaoke.set_guide_vocals
+    _has_guide_vocals = Karaoke._has_guide_vocals
+    _key_advice = Karaoke._key_advice
     send_notification = Karaoke.send_notification
     log_and_send = Karaoke.log_and_send
     update_now_playing_socket = Karaoke.update_now_playing_socket

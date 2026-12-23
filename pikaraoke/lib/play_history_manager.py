@@ -19,6 +19,11 @@ SESSION_NAME_MAX_LENGTH = 60
 # evening into two sessions; short enough that tonight is never yesterday's.
 STALE_SESSION_HOURS = 6
 
+# A singer's range is taken from this many of their latest scored songs, those
+# sung with at least this much pitch accuracy.
+_RANGE_PLAYS = 30
+_IN_TUNE = 50
+
 # What a reset is allowed to destroy: every play on record, or one session's.
 RESET_SCOPES = ["all", "session"]
 
@@ -757,6 +762,29 @@ class PlayHistoryManager:
             params + (limit,),
         )
         return [dict(row) for row in rows]
+
+    def get_vocal_range(self, performer: str) -> tuple[int, int] | None:
+        """The lowest and highest notes (MIDI) a singer has held in tune in their
+        recent scored songs, or None if nothing was scored.
+
+        Duets are left out: which mic was theirs is not on record.
+        """
+        where, params = _plays_filter(None, f"{_SUNG} AND p.score IS NOT NULL", performer)
+        rows = self.db.query(
+            f"SELECT p.score_details FROM plays p {where} ORDER BY p.id DESC LIMIT ?",
+            params + (_RANGE_PLAYS,),
+        )
+        sung = [json.loads(row["score_details"]) for row in rows]
+        in_tune = [
+            mics[0]["details"]
+            for mics in sung
+            if len(mics) == 1
+            and mics[0]["details"]["pitch"] >= _IN_TUNE
+            and mics[0]["details"]["low"] is not None
+        ]
+        if not in_tune:
+            return None
+        return min(d["low"] for d in in_tune), max(d["high"] for d in in_tune)
 
     def best_score_to_beat(self) -> dict | None:
         """The best score so far on the song being sung, and whose; None if it has none."""

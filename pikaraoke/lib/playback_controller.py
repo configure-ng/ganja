@@ -21,6 +21,12 @@ if TYPE_CHECKING:
 # start; late is harmless, early cuts a song.
 OVERRUN_MARGIN_S = 30
 
+# How far the tempo can be changed. Beyond, the stretched sound falls apart.
+MIN_TEMPO, MAX_TEMPO = 0.7, 1.3
+
+# Endings that restart the same performance rather than finish it.
+_RESTARTS = ("transpose", "restart")
+
 # Start watchdog: how long FFmpeg may go without producing a new segment before a
 # song that the client has not confirmed as started is ended as "failed to start".
 # Long enough to ride out a healthy 8x transcode of a long song, short enough to
@@ -44,7 +50,8 @@ class PlaybackController:
         now_playing_filename: File path of the currently playing song.
         now_playing_user: User who queued the current song.
         now_playing_transpose: Semitones to transpose current song.
-        now_playing_duration: Duration of current song in seconds.
+        now_playing_tempo: How fast the player plays the song, 1 being as recorded.
+        now_playing_duration: Duration of current song in seconds, at its own tempo.
         now_playing_url: Stream URL for current song.
         now_playing_subtitle_url: URL path for subtitles.
         now_playing_position: Current playback position in seconds.
@@ -58,6 +65,7 @@ class PlaybackController:
     now_playing_filename: str | None = None
     now_playing_user: str | None = None
     now_playing_transpose: int = 0
+    now_playing_tempo: float = 1.0
     now_playing_duration: int | None = None
     now_playing_url: str | None = None
     now_playing_subtitle_url: str | None = None
@@ -67,6 +75,8 @@ class PlaybackController:
     is_playing: bool = False
     # Cleared in reset_now_playing so a stale press never carries into the next song.
     start_requested: bool = False
+    # The tempo a restarted performance carries on in.
+    _held_tempo: float = 1.0
     _deadline: float | None = None
     _paused_at: float | None = None
     _last_progress_at: float | None = None
@@ -138,6 +148,7 @@ class PlaybackController:
         self.now_playing = self.filename_from_path(file_path, remove_youtube_id=True)
         self.now_playing_user = user
         self.now_playing_transpose = semitones
+        self.now_playing_tempo, self._held_tempo = self._held_tempo, 1.0
         self.now_playing_duration = result.duration
         self.now_playing_url = result.stream_url
         self.now_playing_subtitle_url = result.subtitle_url
@@ -240,7 +251,8 @@ class PlaybackController:
             logging.warning(f"No duration for {self.now_playing}, so no deadline to end it by")
             self._deadline = None
             return
-        self._deadline = time.monotonic() + self.now_playing_duration + OVERRUN_MARGIN_S
+        playing_time = self.now_playing_duration / self.now_playing_tempo
+        self._deadline = time.monotonic() + playing_time + OVERRUN_MARGIN_S
 
     def end_if_overran(self) -> None:
         """End the song if it has outlived its deadline with no player ending it."""
@@ -272,13 +284,15 @@ class PlaybackController:
         logging.info(f"Song ending: {self.now_playing}")
         # Read before reset_now_playing clears it; the scoped cleanup below needs it.
         stream_uid = self.playback_id
+        if reason in _RESTARTS:
+            self._held_tempo = self.now_playing_tempo
         # Claim the playback before anything that yields to another greenlet, so
         # a second caller arriving mid-cleanup is rejected by the guard above.
         self.reset_now_playing()
 
         if reason:
             logging.info(f"Reason: {reason}")
-            if reason not in ("complete", "skip", "transpose", "restart"):
+            if reason not in ("complete", "skip", *_RESTARTS):
                 # MSG: Message shown when the song ends abnormally
                 self.events.emit("notification", _("Song ended abnormally: %s") % reason, "danger")
 
@@ -335,6 +349,25 @@ class PlaybackController:
             logging.warning("Tried to pause, but no file is playing!")
             return False
 
+    def set_tempo(self, tempo: float) -> bool:
+        """Change how fast the playing song plays, for the rest of it.
+
+        The player does the stretching, so nothing restarts and positions stay
+        those of the song. Returns False if nothing is playing.
+        """
+        if not self.is_playing:
+            logging.warning("Tried to change the tempo, but no file is playing!")
+            return False
+        tempo = min(MAX_TEMPO, max(MIN_TEMPO, tempo))
+        if self._deadline is not None:
+            # What is left of the song takes longer, or less long.
+            now = self._paused_at if self._paused_at is not None else time.monotonic()
+            left = max(0.0, self._deadline - OVERRUN_MARGIN_S - now)
+            self._deadline = now + left * self.now_playing_tempo / tempo + OVERRUN_MARGIN_S
+        self.now_playing_tempo = tempo
+        self.events.emit("now_playing_update")
+        return True
+
     def request_start(self) -> None:
         """Arm the waiting song to start; the run loop pops it on the next tick."""
         self.start_requested = True
@@ -361,6 +394,7 @@ class PlaybackController:
             "now_playing_user": self.now_playing_user,
             "now_playing_duration": self.now_playing_duration,
             "now_playing_transpose": self.now_playing_transpose,
+            "now_playing_tempo": self.now_playing_tempo,
             "now_playing_url": self.now_playing_url,
             "now_playing_subtitle_url": self.now_playing_subtitle_url,
             "now_playing_position": self.now_playing_position,
@@ -379,6 +413,7 @@ class PlaybackController:
         self.is_playing = False
         self.start_requested = False
         self.now_playing_transpose = 0
+        self.now_playing_tempo = 1.0
         self.now_playing_duration = None
         self.now_playing_position = None
         self._deadline = None

@@ -4,6 +4,7 @@ from flask import jsonify
 from flask_smorest import Blueprint
 
 from pikaraoke.lib.current_app import broadcast_event, get_karaoke_instance
+from pikaraoke.lib.playback_controller import MAX_TEMPO, MIN_TEMPO
 
 controller_bp = Blueprint("controller", __name__)
 
@@ -51,6 +52,24 @@ def transpose(semitones):
     except ValueError:
         return jsonify({"success": False}), 400
     get_karaoke_instance().transpose_current(shift)
+    return jsonify({"success": True})
+
+
+@controller_bp.route("/api/tempo/<int:percent>", methods=["POST"])
+def tempo(percent):
+    """Play the current song slower or faster, as a percentage of its own tempo."""
+    if not round(MIN_TEMPO * 100) <= percent <= round(MAX_TEMPO * 100):
+        return jsonify({"success": False}), 400
+    changed = get_karaoke_instance().playback_controller.set_tempo(percent / 100)
+    return jsonify({"success": changed})
+
+
+@controller_bp.route("/api/guide_vocals/<int:percent>", methods=["POST"])
+def guide_vocals(percent):
+    """Set how loud the original singer is on karaoke tracks; a playing one starts over."""
+    if percent > 100:
+        return jsonify({"success": False}), 400
+    get_karaoke_instance().set_guide_vocals(percent / 100)
     return jsonify({"success": True})
 
 

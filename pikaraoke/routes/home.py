@@ -6,6 +6,7 @@ from flask_smorest import Blueprint
 
 from pikaraoke.lib.auth import public
 from pikaraoke.lib.current_app import get_karaoke_instance, get_site_name, is_admin
+from pikaraoke.lib.playback_controller import MAX_TEMPO, MIN_TEMPO
 
 _ = flask_babel.gettext
 
@@ -27,6 +28,8 @@ def home():
         transpose_value=k.playback_controller.now_playing_transpose,
         admin=is_admin(),
         is_transpose_enabled=k.is_transpose_enabled,
+        min_tempo=round(MIN_TEMPO * 100),
+        max_tempo=round(MAX_TEMPO * 100),
         volume=k.volume,
         mic_available=k.sound_manager.available,
         # Invites browsing on the idle screen: "Choose from N songs to sing".

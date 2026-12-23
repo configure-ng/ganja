@@ -98,3 +98,22 @@ def test_restarting_replays_in_place_with_autoplay(client, k, autoplay):
 def test_the_volume_steps(client, k, step):
     client.post(f"/api/vol_{step}")
     k.broadcast.assert_called_once_with("volume", step)
+
+
+def test_the_tempo_is_set_in_percent(client, k):
+    k.playback_controller.set_tempo.return_value = True
+
+    assert client.post("/api/tempo/85").get_json() == {"success": True}
+    k.playback_controller.set_tempo.assert_called_once_with(0.85)
+
+
+def test_guide_vocals_are_set_in_percent(client, k):
+    assert client.post("/api/guide_vocals/25").status_code == 200
+    k.set_guide_vocals.assert_called_once_with(0.25)
+
+
+@pytest.mark.parametrize("url", ["/api/tempo/20", "/api/tempo/200", "/api/guide_vocals/101"])
+def test_out_of_range_tempo_and_guide_vocals_are_refused(client, k, url):
+    assert client.post(url).status_code == 400
+    k.playback_controller.set_tempo.assert_not_called()
+    k.set_guide_vocals.assert_not_called()

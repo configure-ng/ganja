@@ -1,5 +1,8 @@
 """Unit tests for Karaoke utility methods."""
 
+from pikaraoke.lib.chart import Note
+from pikaraoke.lib.score_keeper import Melody
+
 
 class TestConvertPreferenceValue:
     """Tests for the convert_value method (now in PreferenceManager)."""
@@ -557,3 +560,57 @@ class TestRegisterDownloadedSong:
             {"youtube_id": "abc12345678", "path": "/songs/Song---abc12345678.mp4"},
             namespace="/",
         )
+
+
+class TestGuideVocals:
+    """The original singer mixed back in, which takes streaming the song again."""
+
+    PATH = "/songs/Artist - Song One---abc123.mp4"
+
+    def _playing(self, k, has_vocals):
+        k.playback_controller.now_playing = "Artist - Song One"
+        k.playback_controller.now_playing_filename = self.PATH
+        k.playback_controller.now_playing_user = "Alice"
+        k.playback_controller.now_playing_transpose = 3
+        k.playback_controller.is_playing = True
+        k.db.is_karaoke = lambda path: True
+        k.processing_manager.karaoke_track.return_value = ("k", "v") if has_vocals else None
+
+    def test_a_song_with_vocals_starts_over_in_its_key(self, mock_karaoke_with_songs):
+        k = mock_karaoke_with_songs
+        self._playing(k, has_vocals=True)
+
+        k.set_guide_vocals(0.25)
+
+        assert k.preferences.get("guide_vocals") == 0.25
+        assert k.queue_manager.queue[0]["semitones"] == 3
+        assert k.playback_controller.skipped_reasons == ["restart"]
+
+    def test_a_song_without_plays_on(self, mock_karaoke_with_songs):
+        k = mock_karaoke_with_songs
+        self._playing(k, has_vocals=False)
+
+        k.set_guide_vocals(0.25)
+
+        assert k.queue_manager.queue == [] and k.playback_controller.skipped_reasons == []
+        assert k.get_now_playing()["guide_vocals"] is None
+
+
+class TestKeyAdvice:
+    """The range of a song's melody, and the key that suits whoever sings it."""
+
+    def test_none_without_a_chart(self, mock_karaoke_with_songs):
+        assert mock_karaoke_with_songs._key_advice("/songs/a.mp4", "Alice") is None
+        assert mock_karaoke_with_songs._key_advice(None, None) is None
+
+    def test_suggests_a_key_to_a_singer_heard_before(self, mock_karaoke_with_songs):
+        k = mock_karaoke_with_songs
+        k.chart_manager.melody.return_value = Melody([Note(0, 1, 60), Note(1, 1, 72)], 0.0)
+        k.play_history.vocal_ranges["Alice"] = (55, 69)
+
+        assert k._key_advice("/songs/a.mp4", "Alice") == {
+            "low": 60,
+            "high": 72,
+            "suggested": -3,
+        }
+        assert k._key_advice("/songs/a.mp4", "Bob")["suggested"] is None
