@@ -37,7 +37,9 @@ def test_notes_close_together_are_one_sung_stretch():
 
 def test_a_word_timed_across_a_pause_starts_where_the_singing_resumes():
     # Whisper's timings: "しびれる" from 1.96 s, through the pause, as "さ" ended.
-    line = _line(("好き", 0.9, 1.54), ("さ", 1.65, 1.96), ("しびれる", 1.96, 5.78), ("ほど", 6.62, 6.74))
+    line = _line(
+        ("好き", 0.9, 1.54), ("さ", 1.65, 1.96), ("しびれる", 1.96, 5.78), ("ほど", 6.62, 6.74)
+    )
 
     fit_to_singing([line], NOTES)
 

@@ -10,7 +10,6 @@ how the server talks to it.
 """
 
 import gc
-import json
 import logging
 import os
 import subprocess
@@ -19,17 +18,28 @@ from pathlib import Path
 
 import numpy as np
 
+from pikaraoke.lib.chart import Note
+from pikaraoke.lib.note_cutting import (
+    HOP_S,
+    SAMPLERATE,
+    SungCurve,
+    cut_notes,
+    measure_attack,
+    measure_level,
+)
 from pikaraoke.pipeline.config import SEPARATION_MODEL
 from pikaraoke.pipeline.workers.protocol import Cancelled, serve
 
-PITCH_SAMPLERATE = 16000
-PITCH_HOP_S = 0.01
-# A singing voice: a low bass to a high soprano.
-MIN_HZ = 65.0
-MAX_HZ = 1100.0
-# Vocals quieter than this under the stem's loud parts are the separator's
-# leftovers from the music, not singing.
-_QUIET_DB = -35.0
+# A singing voice, a low bass to a high soprano, as MIDI notes.
+_LOWEST_NOTE = 35.5
+_HIGHEST_NOTE = 85.0
+# CREPE hears pitch as 360 bins, 20 cents apart, from this MIDI note up.
+_BIN_NOTES = 23.4606 + 0.2 * np.arange(360)
+# The pitch is averaged over the bins this close to the likeliest.
+_BIN_REACH = 4
+# Held pitches gather this much (0-1) around the semitones of a clear tuning.
+# Songs measured 0.35-0.8, one sung in constant wide vibrato 0.11.
+_GATHERED = 0.25
 # Frames pitch-tracked at once on the graphics card.
 _PITCH_BATCH = 512
 
@@ -116,7 +126,7 @@ def separate(state: _State, wav: str, out_dir: str, model: str, cancel: threadin
 def _loud_db(path: str) -> float:
     """How loud a recording's loud parts are (its 95th-percentile half second), in dB."""
     samples = load_mono(path)
-    block = PITCH_SAMPLERATE // 2
+    block = SAMPLERATE // 2
     n = max(1, len(samples) // block)
     rms = np.sqrt(np.mean(np.resize(samples, n * block).reshape(n, block) ** 2, axis=1) + 1e-12)
     return float(20 * np.log10(np.percentile(rms, 95)))
@@ -144,7 +154,7 @@ def _identify_stems(paths: list[str]) -> dict:
     return {"vocals": vocals, "rest": rest}
 
 
-def load_mono(path: str, samplerate: int = PITCH_SAMPLERATE) -> np.ndarray:
+def load_mono(path: str, samplerate: int = SAMPLERATE) -> np.ndarray:
     """Any audio file as mono float samples, decoded by ffmpeg."""
     result = subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-ac", "1", "-ar", str(samplerate)]
@@ -156,59 +166,81 @@ def load_mono(path: str, samplerate: int = PITCH_SAMPLERATE) -> np.ndarray:
 
 
 def track_pitch(vocals: np.ndarray, device) -> tuple[np.ndarray, np.ndarray]:
-    """(MIDI note or NaN, confidence 0-1) every PITCH_HOP_S of the vocals."""
+    """(MIDI note, confidence 0-1) every HOP_S of the vocals."""
     import torch
     import torchcrepe
 
-    hop = int(PITCH_SAMPLERATE * PITCH_HOP_S)
-    # Every batch the same size: AMD cards tune their kernels for each input
-    # shape they meet (minutes, once), so a last batch sized by the song's
-    # length would be tuned afresh for every song.
-    frames = 1 + len(vocals) // hop
-    whole_batches = -(-frames // _PITCH_BATCH) * _PITCH_BATCH
-    padded_audio = np.pad(vocals, (0, max(0, (whole_batches - 1) * hop - len(vocals) + 1)))
-    audio = torch.from_numpy(padded_audio).unsqueeze(0)
-    frequency, periodicity = torchcrepe.predict(
-        audio,
-        PITCH_SAMPLERATE,
-        hop_length=hop,
-        fmin=MIN_HZ,
-        fmax=MAX_HZ,
-        model="full",
-        # Viterbi smoothing runs on the CPU and takes minutes; chart.py smooths instead.
-        decoder=torchcrepe.decode.weighted_argmax,
-        return_periodicity=True,
-        batch_size=_PITCH_BATCH,
-        device=device,
-        pad=True,
+    hop = int(SAMPLERATE * HOP_S)
+    audio = torch.from_numpy(np.array(vocals)).unsqueeze(0)
+    likelihoods = []
+    with torch.no_grad():
+        for batch in torchcrepe.preprocess(audio, SAMPLERATE, hop, _PITCH_BATCH, device):
+            # Every batch the same size: AMD cards tune their kernels for each
+            # input shape they meet (minutes, once), so a last batch sized by
+            # the song's length would be tuned afresh for every song.
+            frames = len(batch)
+            batch = torch.nn.functional.pad(batch, (0, 0, 0, _PITCH_BATCH - frames))
+            out = torchcrepe.infer(batch, "full", device)
+            likelihoods.append(out[:frames].cpu().numpy())
+    return pitch_from_likelihoods(np.concatenate(likelihoods))
+
+
+def pitch_from_likelihoods(likelihoods: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Pitch and confidence from CREPE's (frames, 360) bins.
+
+    torchcrepe's own decoders add random noise to every pitch, up to 20 cents,
+    to hide the bins; a chart wants the pitch itself.
+    """
+    voice = (_BIN_NOTES >= _LOWEST_NOTE) & (_BIN_NOTES <= _HIGHEST_NOTE)
+    peak = np.where(voice, likelihoods, 0).argmax(axis=1)
+    bins = peak[:, None] + np.arange(-_BIN_REACH, _BIN_REACH + 1)
+    inside = (bins >= 0) & (bins < len(_BIN_NOTES))
+    bins = np.clip(bins, 0, len(_BIN_NOTES) - 1)
+    weights = np.take_along_axis(likelihoods, bins, axis=1) * inside
+    midi = (weights * _BIN_NOTES[bins]).sum(axis=1) / np.maximum(weights.sum(axis=1), 1e-9)
+    return midi, likelihoods[np.arange(len(peak)), peak]
+
+
+def estimate_tuning(midi: np.ndarray, confidence: np.ndarray, vocals: np.ndarray) -> float:
+    """How far a recording sits from A = 440 Hz, in semitones, -0.5 to 0.5.
+
+    Old records and videos run fast or slow by up to half a semitone, where
+    notes rounded to A = 440 Hz would land on either side at random. It is
+    where the steadily held pitches gather between semitones; a singer with
+    too much vibrato to hold any is judged by the spectrum instead, which is
+    a little less exact.
+    """
+    steady = (confidence > 0.6) & (np.abs(np.gradient(midi)) < 0.08)
+    if steady.any():
+        gathered = np.exp(2j * np.pi * midi[steady]).mean()
+        if abs(gathered) >= _GATHERED:
+            return float(np.angle(gathered) / (2 * np.pi))
+
+    import librosa
+
+    return float(librosa.estimate_tuning(y=vocals, sr=SAMPLERATE, n_fft=8192))
+
+
+def sung_notes(vocals: np.ndarray, device) -> list[Note]:
+    """The notes the vocals sing."""
+    midi, confidence = track_pitch(vocals, device)
+    if not np.any(vocals):
+        return []
+    curve = SungCurve(
+        midi=midi,
+        confidence=confidence,
+        level=measure_level(vocals, len(midi)),
+        attack=measure_attack(vocals, len(midi)),
+        tuning=estimate_tuning(midi, confidence, vocals),
     )
-    periodicity = torchcrepe.filter.median(periodicity, 3)
-    frequency = frequency.squeeze(0).cpu().numpy()[:frames]
-    confidence = periodicity.squeeze(0).cpu().numpy()[:frames]
-
-    # Loudness per frame: separation leaves faint traces of the music behind.
-    padded = np.pad(vocals, (0, max(0, frames * hop - len(vocals))))[: frames * hop]
-    rms = np.sqrt(np.mean(padded.reshape(frames, hop) ** 2, axis=1) + 1e-12)
-    loud = 20 * np.log10(rms / (np.percentile(rms, 95) + 1e-12))
-    confidence = np.where(loud > _QUIET_DB, confidence, 0.0)
-
-    midi = 69 + 12 * np.log2(np.maximum(frequency, 1e-6) / 440)
-    return np.where(confidence > 0, midi, np.nan), confidence
+    return cut_notes(curve)
 
 
-def write_pitch(state: _State, vocals_path: str, out_path: str) -> None:
-    """The pitch curve a note chart is cut from (see chart.py), as JSON."""
-    midi, confidence = track_pitch(load_mono(vocals_path), state.device)
+def _notes(state: _State, vocals_path: str) -> list[list[float]]:
+    """A note chart's [start, length, pitch] rows, from separated vocals."""
+    notes = sung_notes(load_mono(vocals_path), state.device)
     _free(state.device)
-    with open(out_path, "w") as f:
-        json.dump(
-            {
-                "hop": PITCH_HOP_S,
-                "midi": [None if np.isnan(m) else round(float(m), 2) for m in midi],
-                "confidence": [round(float(c), 2) for c in confidence],
-            },
-            f,
-        )
+    return [[round(n.start, 3), round(n.length, 3), round(n.pitch, 2)] for n in notes]
 
 
 def _handle(state: _State, job: dict, cancel: threading.Event):
@@ -216,8 +248,8 @@ def _handle(state: _State, job: dict, cancel: threading.Event):
         return separate(
             state, job["wav"], job["out_dir"], job.get("model") or SEPARATION_MODEL, cancel
         )
-    if job["op"] == "pitch":
-        return write_pitch(state, job["vocals"], job["out"])
+    if job["op"] == "notes":
+        return _notes(state, job["vocals"])
     raise ValueError(f"unknown job {job['op']}")
 
 

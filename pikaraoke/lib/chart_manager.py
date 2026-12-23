@@ -15,7 +15,6 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
-import numpy as np
 from gevent import sleep, spawn
 
 from pikaraoke.lib import chart
@@ -34,22 +33,21 @@ _DOWNLOAD_ATTEMPTS = 3
 _DOWNLOAD_RETRY_WAIT_S = 5
 
 
-def pitch_maker(stem_worker: Worker) -> Callable[[str, str], bool]:
-    """Make a recording's pitch curve with the stem worker: its vocals
-    separated out, then pitch-tracked; whether it worked."""
+def note_maker(stem_worker: Worker) -> Callable[[str], list[chart.Note] | None]:
+    """Hear a recording's notes with the stem worker: its vocals separated
+    out, then pitch-tracked and cut into notes; None if it failed."""
 
-    def make(audio_path: str, out_path: str) -> bool:
+    def make(audio_path: str) -> list[chart.Note] | None:
         try:
             with tempfile.TemporaryDirectory(prefix="pikaraoke-chart-") as tmp:
                 wav = Path(tmp) / "original.wav"
                 # The separator reads WAV reliably; YouTube audio comes as Opus or AAC.
                 to_wav(Path(audio_path), wav, CancelToken())
                 stems = stem_worker.call("separate", wav=str(wav), out_dir=tmp)
-                stem_worker.call("pitch", vocals=stems["vocals"], out=out_path)
+                return chart.from_rows(stem_worker.call("notes", vocals=stems["vocals"]))
         except (WorkerDied, WorkerError, RuntimeError) as e:
             logging.warning(f"Chart: making failed: {e}")
-            return False
-        return True
+            return None
 
     return make
 
@@ -70,16 +68,6 @@ def _download_original(
     return None
 
 
-def notes_from_file(path: str) -> list[chart.Note]:
-    """The notes in a pitch curve the stem worker wrote."""
-    with open(path) as f:
-        data = json.load(f)
-    midi = np.array([np.nan if m is None else m for m in data["midi"]], dtype=float)
-    confidence = np.array(data["confidence"], dtype=float)
-    times = np.arange(len(midi)) * data["hop"]
-    return chart.notes_from_pitch(times, midi, confidence)
-
-
 class ChartManager:
     """Makes note charts for songs, one at a time, and serves them."""
 
@@ -87,7 +75,7 @@ class ChartManager:
         self,
         db: KaraokeDatabase,
         events: EventSystem,
-        make_pitch: Callable[[str, str], bool],
+        make_notes: Callable[[str], list[chart.Note] | None],
         get_now_playing: Callable[[], str | None],
         get_query: Callable[[str, dict], str],
         get_duration: Callable[[str], float | None],
@@ -114,7 +102,7 @@ class ChartManager:
         self._available = available
         self._locate = locate
         self._download = download
-        self._make_pitch = make_pitch
+        self._make_notes = make_notes
         self._spawn = spawn
         self._pending: list[str] = []
         self._making: str | None = None
@@ -202,11 +190,10 @@ class ChartManager:
             if audio is None:
                 self._db.set_chart(song_path, None, "failed")
                 return
-            out = os.path.join(tmp, "pitch.json")
-            if not self._make_pitch(audio, out):
-                self._db.set_chart(song_path, None, "failed")
-                return
-            notes = notes_from_file(out)
+            notes = self._make_notes(audio)
+        if notes is None:
+            self._db.set_chart(song_path, None, "failed")
+            return
         if not notes:
             self._db.set_chart(song_path, None, "missing")
             return

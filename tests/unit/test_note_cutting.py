@@ -1,0 +1,133 @@
+"""Tests for cutting sung vocals into the notes of a chart."""
+
+import numpy as np
+import pytest
+
+from pikaraoke.lib import note_cutting
+from pikaraoke.lib.note_cutting import HOP_S, SAMPLERATE, SungCurve, cut_notes
+
+SCALE = [60, 62, 64, 65, 67, 69, 71]
+
+
+def _curve(*segments, vibrato=0.0, tuning=0.0):
+    """A curve from (seconds, MIDI note or None) segments; None is silence.
+    Attacks are placed where singing starts out of silence."""
+    midi, sung, starts = [], [], []
+    for seconds, note in segments:
+        n = round(seconds / HOP_S)
+        if note is not None and not (sung and sung[-1]):
+            starts.append(len(midi))
+        midi += (
+            list(note + vibrato * np.sin(2 * np.pi * 5.5 * np.arange(n) * HOP_S))
+            if (note is not None)
+            else [np.nan] * n
+        )
+        sung += [note is not None] * n
+    sung = np.array(sung)
+    attack = np.full(len(sung), 0.01)
+    attack[starts] = 1.0
+    return SungCurve(
+        midi=np.array(midi) + tuning,
+        confidence=np.where(sung, 0.9, 0.0),
+        level=np.where(sung, 0.0, -60.0),
+        attack=attack,
+        tuning=tuning,
+    )
+
+
+def _pitches(curve):
+    return [round(n.pitch, 2) for n in cut_notes(curve)]
+
+
+def test_held_notes_become_notes():
+    notes = cut_notes(_curve((0.5, None), (0.5, 60), (0.5, 64), (0.3, None)))
+
+    assert [n.pitch for n in notes] == [60, 64]
+    assert notes[0].start == pytest.approx(0.5, abs=0.03)
+    assert notes[1].start == pytest.approx(1.0, abs=0.05)
+    assert notes[1].end == pytest.approx(1.5, abs=0.03)
+
+
+def test_wide_vibrato_stays_one_note():
+    assert _pitches(_curve((2.0, 67), (0.5, None), vibrato=1.0)) == [67]
+
+
+def test_notes_keep_the_recordings_tuning():
+    """A record half a semitone flat: rounded to A = 440 Hz, its notes would
+    land a semitone apart at random."""
+    assert _pitches(_curve((0.5, 60), (0.5, 64), tuning=-0.46)) == [59.54, 63.54]
+
+
+def test_sliding_up_into_a_note_is_part_of_it():
+    slide = [(0.01, 60 + 4 * i / 10) for i in range(10)]
+
+    notes = cut_notes(_curve((0.3, None), *slide, (0.6, 64), (0.3, None)))
+
+    assert [n.pitch for n in notes] == [64]
+    assert notes[0].start == pytest.approx(0.3, abs=0.03)
+
+
+def test_syllables_on_one_pitch_are_notes_of_their_own():
+    notes = cut_notes(_curve((0.3, None), (0.6, 62), (0.05, None), (0.6, 62), (0.3, None)))
+
+    assert [n.pitch for n in notes] == [62, 62]
+    assert notes[1].start == pytest.approx(0.95, abs=0.04)
+
+
+def test_a_tracking_error_is_not_a_note():
+    assert _pitches(_curve((0.5, 60), (0.05, 72), (0.5, 60), (0.2, None))) == [60]
+
+
+def test_reverb_after_a_note_is_not_sung():
+    curve = _curve((0.6, 60), (0.8, 60), (0.2, None))
+    curve.level[60:] -= 20
+
+    (note,) = cut_notes(curve)
+
+    assert note.end == pytest.approx(0.6, abs=0.03)
+
+
+def test_unsure_or_silent_vocals_have_no_notes():
+    curve = _curve((1.0, 60))
+    curve.confidence[:] = 0.2
+
+    assert cut_notes(curve) == []
+
+
+def test_notes_never_overlap():
+    rng = np.random.default_rng(3)
+    song = [(rng.uniform(0.12, 0.6), int(rng.choice(SCALE))) for _ in range(60)]
+    curve = _curve(*song)
+    curve.attack = rng.uniform(0, 1, len(curve.midi))
+
+    notes = cut_notes(curve)
+
+    assert len(notes) > 20
+    assert all(a.end <= b.start + 1e-9 and a.length > 0 for a, b in zip(notes, notes[1:]))
+
+
+def _tone(frequency, seconds, vibrato=0.0):
+    at = np.arange(int(seconds * SAMPLERATE)) / SAMPLERATE
+    bend = 2 ** (vibrato * np.sin(2 * np.pi * 5.5 * at) / 12)
+    phase = 2 * np.pi * np.cumsum(frequency * bend) / SAMPLERATE
+    return sum(np.sin(k * phase) / k for k in range(1, 8)).astype(np.float32) * 0.2
+
+
+def test_an_attack_is_heard_where_singing_starts_and_not_in_vibrato():
+    vocals = np.concatenate([np.zeros(SAMPLERATE // 2, np.float32), _tone(220, 1.5, vibrato=1.0)])
+    frames = 1 + len(vocals) // 160
+
+    attack = note_cutting.measure_attack(vocals, frames)
+
+    assert len(attack) == frames
+    assert np.argmax(attack) == pytest.approx(50, abs=3)
+    assert attack[70:190].max() < 0.25 * attack.max()
+
+
+@pytest.mark.parametrize("samples", [0, 1, 159, 1000])
+def test_very_short_vocals_are_measured(samples):
+    vocals = np.zeros(samples, np.float32)
+    frames = 1 + samples // 160
+
+    assert len(note_cutting.measure_level(vocals, frames)) == frames
+    assert len(note_cutting.measure_attack(vocals, frames)) == frames

@@ -384,16 +384,18 @@ const NoteGuide = (() => {
     fadeEdges(ctx, width, height);
   };
 
-  // Faint lines across the lane, a stronger one at each C, like a stave.
+  // Faint lines across the lane, a stronger one at each C, like a stave. Bars
+  // sit on the recording's own tuning, so the lines are shifted to match.
   const drawStaff = (ctx, width, y) => {
     ctx.lineWidth = 1;
-    for (let pitch = Math.ceil(range.low); pitch <= range.high; pitch += 1) {
+    const tuning = notes.length ? notes[0][2] - Math.round(notes[0][2]) : 0;
+    for (let pitch = Math.ceil(range.low - tuning); pitch + tuning <= range.high; pitch += 1) {
       const isC = pitch % 12 === 0;
       if (!isC && pitch % 2 !== 0) continue;
       ctx.strokeStyle = rgba(colors.bar, isC ? 0.12 : 0.05);
       ctx.beginPath();
-      ctx.moveTo(0, Math.round(y(pitch)) + 0.5);
-      ctx.lineTo(width, Math.round(y(pitch)) + 0.5);
+      ctx.moveTo(0, Math.round(y(pitch + tuning)) + 0.5);
+      ctx.lineTo(width, Math.round(y(pitch + tuning)) + 0.5);
       ctx.stroke();
     }
   };

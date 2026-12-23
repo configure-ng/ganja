@@ -1,8 +1,6 @@
 """Tests for the model workers' own code, with the models (the AI add-on) faked."""
 
 import json
-import math
-import sys
 import threading
 import wave
 from dataclasses import asdict
@@ -134,67 +132,67 @@ class _Tensor(np.ndarray):
         return np.asarray(self)
 
 
-@pytest.fixture
-def crepe(monkeypatch):
-    """A pitch tracker that hears A4 throughout; the frames each call made."""
-    made = []
+def _heard(notes, sure=0.9):
+    """CREPE's answer: each frame's likelihoods, a peak at the note sung."""
+    distance = stem_worker._BIN_NOTES[None] - np.array(notes, dtype=float)[:, None]
+    return (sure * np.exp(-0.5 * (distance / 0.3) ** 2)).astype(np.float32)
 
-    def predict(audio, rate, hop_length, **kwargs):
-        frames = 1 + audio.shape[1] // hop_length
-        made.append(frames)
-        return (np.full((1, frames), 440.0).view(_Tensor), np.full((1, frames), 0.9).view(_Tensor))
 
-    fake = SimpleNamespace(
-        predict=predict,
-        decode=SimpleNamespace(weighted_argmax=None),
-        filter=SimpleNamespace(median=lambda x, n: x),
+def test_pitch_is_read_between_crepes_bins():
+    midi, confidence = stem_worker.pitch_from_likelihoods(_heard([69.0, 57.54, 80.33]))
+
+    assert midi == pytest.approx([69.0, 57.54, 80.33], abs=0.02)
+    assert confidence == pytest.approx([0.9] * 3, abs=0.05)
+
+
+def test_pitches_no_voice_sings_are_not_heard():
+    likelihoods = _heard([92.0]) + _heard([60.0], sure=0.5)
+
+    midi, confidence = stem_worker.pitch_from_likelihoods(likelihoods)
+
+    assert midi[0] == pytest.approx(60.0, abs=0.05) and confidence[0] < 0.6
+
+
+@pytest.mark.parametrize("tuning", [0.0, 0.3, -0.45])
+def test_the_recordings_tuning_is_heard_from_held_notes(tuning):
+    rng = np.random.default_rng(0)
+    midi = np.repeat([60, 62, 64, 60, 67], 50) + tuning + rng.normal(0, 0.02, 250)
+
+    heard = stem_worker.estimate_tuning(midi, np.full(250, 0.9), np.zeros(1))
+
+    assert heard == pytest.approx(tuning, abs=0.03)
+
+
+def test_vocals_become_the_notes_sung(monkeypatch, audio):
+    fade = np.minimum(1, np.arange(32000, 0, -1) / 1600).astype(np.float32)
+    audio["v.wav"] = np.concatenate(
+        [_sine(440) * fade, np.zeros(8000, np.float32), _sine(523.25) * fade]
     )
-    torch = SimpleNamespace(from_numpy=lambda a: a.view(_Tensor))
-    monkeypatch.setitem(sys.modules, "torchcrepe", fake)
-    monkeypatch.setitem(sys.modules, "torch", torch)
-    return made
-
-
-@pytest.mark.parametrize("extra", [0, 1, 2, 159])
-def test_pitch_is_tracked_whatever_the_length(crepe, extra):
-    """Frames filling their batches exactly, samples left over, once failed."""
     hop = 160
-    vocals = _sine(440, seconds=10)[: 511 * hop + extra]
 
-    midi, confidence = stem_worker.track_pitch(vocals, None)
+    def track(vocals, device):
+        at = np.arange(1 + len(vocals) // hop) * hop / 16000
+        sung = (at < 2.0) | (at >= 2.5)
+        return np.where(at < 2.25, 69.0, 72.0), np.where(sung, 0.9, 0.0)
 
-    assert len(midi) == len(confidence) == 512
-    assert crepe[0] % stem_worker._PITCH_BATCH == 0
-    assert midi[100] == pytest.approx(69)
+    monkeypatch.setattr(stem_worker, "track_pitch", track)
+
+    rows = stem_worker._handle(
+        SimpleNamespace(device=SimpleNamespace(type="cpu")),
+        {"op": "notes", "vocals": "v.wav"},
+        None,
+    )
+
+    assert [pitch for _, _, pitch in rows] == [69.0, 72.0]
+    assert rows[1][0] == pytest.approx(2.5, abs=0.05)
 
 
-def test_quiet_leftovers_of_the_music_are_not_singing(crepe):
-    vocals = np.concatenate([_sine(440, level=0.5), _sine(440, level=0.001)])
-
-    midi, confidence = stem_worker.track_pitch(vocals, None)
-
-    assert confidence[50] > 0 and confidence[-50] == 0
-    assert math.isnan(midi[-50])
-
-
-def test_the_pitch_curve_is_written_as_json(monkeypatch, audio, tmp_path):
-    audio["v.wav"] = _sine(440)
+def test_silent_vocals_have_no_notes(monkeypatch):
     monkeypatch.setattr(
-        stem_worker,
-        "track_pitch",
-        lambda vocals, device: (np.array([69.004, np.nan]), np.array([0.91, 0.0])),
-    )
-    out = tmp_path / "pitch.json"
-
-    stem_worker._handle(
-        SimpleNamespace(device=None), {"op": "pitch", "vocals": "v.wav", "out": str(out)}, None
+        stem_worker, "track_pitch", lambda v, d: (np.full(101, 60.0), np.zeros(101))
     )
 
-    assert json.loads(out.read_text()) == {
-        "hop": 0.01,
-        "midi": [69.0, None],
-        "confidence": [0.91, 0.0],
-    }
+    assert stem_worker.sung_notes(np.zeros(16000, np.float32), None) == []
 
 
 # --- The Whisper worker ---

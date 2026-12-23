@@ -109,7 +109,7 @@ class TestInit:
 
     def test_user_version(self, db):
         ver = db._conn.execute("PRAGMA user_version").fetchone()[0]
-        assert ver == 7
+        assert ver == 8
 
     def test_fresh_schema_has_the_new_v2_columns(self, db):
         assert _NEW_IN_V2 <= _song_columns(db._conn)
@@ -196,7 +196,7 @@ class TestSchemaV2Migration:
         db = KaraokeDatabase(legacy_db_path)
         ver = db._conn.execute("PRAGMA user_version").fetchone()[0]
         db.close()
-        assert ver == 7
+        assert ver == 8
 
     def test_existing_row_survives_with_nulls_in_the_new_columns(self, legacy_db_path):
         db = KaraokeDatabase(legacy_db_path)
@@ -345,7 +345,7 @@ class TestSchemaV3Migration:
         songs = {r[1] for r in db._conn.execute("PRAGMA table_info(songs)").fetchall()}
         version = db._conn.execute("PRAGMA user_version").fetchone()[0]
         db.close()
-        assert {"lyrics", "chart", "processing_status"} <= songs and version == 7
+        assert {"lyrics", "chart", "processing_status"} <= songs and version == 8
 
     def test_merged_into_references_a_singer(self, v2_db_path):
         db = KaraokeDatabase(v2_db_path)
@@ -829,3 +829,20 @@ class TestSchemaV7Migration:
         db.set_karaoke("/songs/a.mp4")
         assert db.is_karaoke("/songs/a.mp4")
         db.close()
+
+
+def test_charts_made_the_old_way_are_made_again(tmp_path):
+    path = str(tmp_path / "v7.db")
+    db = KaraokeDatabase(path)
+    db.insert_songs(
+        [{"file_path": f"/{n}.mp4", "youtube_id": None, "format": "mp4"} for n in ("made", "none")]
+    )
+    db.set_chart("/made.mp4", '{"notes": [[0, 1, 60]]}', "found")
+    db.set_chart("/none.mp4", None, "missing")
+    db._conn.execute("PRAGMA user_version = 7")
+    db.close()
+
+    db = KaraokeDatabase(path)
+
+    assert db.get_chart("/made.mp4")["status"] is None
+    assert db.get_chart("/none.mp4")["status"] == "missing"

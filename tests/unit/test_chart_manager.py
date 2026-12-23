@@ -1,10 +1,9 @@
 """Tests for ChartManager: making each song's note chart once, in the background."""
 
-import json
-
 import pytest
 
 from pikaraoke.lib import chart_manager as cm
+from pikaraoke.lib.chart import Note
 from pikaraoke.lib.chart_manager import ChartManager
 from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
@@ -13,12 +12,7 @@ from pikaraoke.lib.lyrics import Aligned
 SONG = "/songs/夜に駆ける - YOASOBI---abc.mp4"
 
 
-def _pitch_curve(path):
-    """What the stem worker writes: a second at C4, a breath, half a second at E4."""
-    midi = [60.0] * 100 + [None] * 30 + [64.0] * 50
-    confidence = [0.9] * 100 + [0.0] * 30 + [0.9] * 50
-    with open(path, "w") as f:
-        json.dump({"hop": 0.01, "midi": midi, "confidence": confidence}, f)
+NOTES = [Note(0.0, 1.0, 60), Note(1.3, 0.5, 64)]
 
 
 class _Room:
@@ -45,16 +39,14 @@ class _Room:
             open(path, "w").close()
             return path
 
-        def make_pitch(audio, out):
+        def make_notes(audio):
             self.made.append(audio.rsplit("/", 1)[-1])
-            if makes:
-                _pitch_curve(out)
-            return makes
+            return NOTES if makes else None
 
         self.manager = ChartManager(
             db=self.db,
             events=self.events,
-            make_pitch=make_pitch,
+            make_notes=make_notes,
             get_now_playing=lambda: self.playing,
             get_query=lambda path, row: "夜に駆ける YOASOBI",
             get_duration=lambda path: 270,
@@ -168,15 +160,6 @@ def test_the_add_on_check_is_cheap_and_cached(tmp_path):
 
     assert room.manager.available and room.manager.available
     assert calls == [1]
-
-
-def test_reading_a_pitch_curve(tmp_path):
-    path = tmp_path / "pitch.json"
-    _pitch_curve(path)
-
-    notes = cm.notes_from_file(str(path))
-
-    assert [(n.pitch, round(n.length, 1)) for n in notes] == [(60, 1.0), (64, 0.5)]
 
 
 def test_a_refused_download_is_tried_again(monkeypatch):

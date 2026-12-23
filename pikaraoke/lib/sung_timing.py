@@ -59,7 +59,9 @@ def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
     for word, after in zip(words, words[1:] + [None]):
         held = _containing(stretches, word["end"])
         if held is not None:
-            word["end"] = held[1] if after is None else max(word["end"], min(held[1], after["start"]))
+            word["end"] = (
+                held[1] if after is None else max(word["end"], min(held[1], after["start"]))
+            )
     for line in line_objects:
         if line.get("words"):
             line["start"] = line["words"][0]["start"]

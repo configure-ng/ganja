@@ -13,7 +13,7 @@ import qrcode
 from flask_babel import _
 from qrcode.image.pure import PyPNGImage
 
-from pikaraoke.lib.chart_manager import ChartManager, pitch_maker
+from pikaraoke.lib.chart_manager import ChartManager, note_maker
 from pikaraoke.lib.download_manager import DownloadManager
 from pikaraoke.lib.duration_populator import DurationPopulator
 from pikaraoke.lib.events import EventSystem
@@ -420,7 +420,7 @@ class Karaoke:
         self.chart_manager = ChartManager(
             db=self.db,
             events=self.events,
-            make_pitch=pitch_maker(self.workers.stem),
+            make_notes=note_maker(self.workers.stem),
             get_now_playing=lambda: playback.now_playing_filename,
             get_query=self._lyrics_query,
             get_duration=self.db.get_duration,
@@ -1001,7 +1001,7 @@ class Karaoke:
         its processing, and the songs behind it go first."""
         if not self.db.is_karaoke(song_path) or not self.processing_manager.available:
             return True
-        return self.processing_manager.status(song_path) not in (None, "queued", "processing")
+        return self.processing_manager.is_ready_to_sing(song_path)
 
     def genius_client(self) -> GeniusClient:
         """A Genius client for the token set now (it can change in settings)."""

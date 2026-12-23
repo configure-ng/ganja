@@ -94,25 +94,22 @@ def test_a_song_not_in_the_library_or_without_the_add_on_is_not_made_karaoke():
     k.db.set_karaoke.assert_not_called()
 
 
-def _ready(karaoke, status, available=True):
+def _ready(karaoke, processed, available=True):
     k = MagicMock()
     k.db.is_karaoke.return_value = karaoke
     k.processing_manager.available = available
-    k.processing_manager.status.return_value = status
+    k.processing_manager.is_ready_to_sing.return_value = processed
     return Karaoke.is_ready_to_sing(k, "/songs/a.mp4")
 
 
 def test_a_karaoke_song_waits_until_processed():
-    assert not _ready(True, None)
-    assert not _ready(True, "queued")
-    assert not _ready(True, "processing")
-    for status in ("ready", "instrumental", "failed", "cancelled"):
-        assert _ready(True, status)
+    assert not _ready(True, processed=False)
+    assert _ready(True, processed=True)
 
 
 def test_a_song_as_is_or_without_the_add_on_never_waits():
-    assert _ready(False, None)
-    assert _ready(True, None, available=False)
+    assert _ready(False, processed=False)
+    assert _ready(True, processed=False, available=False)
 
 
 def test_a_karaoke_song_plays_on_a_plain_background_with_its_karaoke_track():

@@ -86,10 +86,10 @@ def test_a_cancel_reaches_only_the_job_running():
         job.started(job_id)
         job.cancel()
 
-    worker.call("pitch", on_started=cancel_while_running)
+    worker.call("notes", on_started=cancel_while_running)
     job.cancel()  # finished: nothing to stop
 
-    assert [m["op"] for m in process.sent()] == ["pitch", "cancel"]
+    assert [m["op"] for m in process.sent()] == ["notes", "cancel"]
 
 
 def test_shutting_down_kills_a_job_running():
@@ -98,7 +98,7 @@ def test_shutting_down_kills_a_job_running():
     process.kill = lambda: killed.append(True)
 
     with pytest.raises(WorkerDied):
-        worker.call("pitch", on_started=lambda job_id: worker.stop(wait=False))
+        worker.call("notes", on_started=lambda job_id: worker.stop(wait=False))
 
     assert killed == [True] and not worker.is_alive()
 

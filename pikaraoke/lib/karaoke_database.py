@@ -7,7 +7,7 @@ import threading
 from pikaraoke.lib.get_platform import get_data_directory
 
 # Bump when the schema changes and add a branch to _migrate().
-_SCHEMA_VERSION = 7
+_SCHEMA_VERSION = 8
 
 # Columns added since 1.20.0: (the version that added it, table, column, type).
 _MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
@@ -35,6 +35,8 @@ _MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
     (5, "songs", "chart_status", "TEXT"),
     (6, "songs", "processing_status", "TEXT"),
     (7, "songs", "karaoke", "INTEGER NOT NULL DEFAULT 0"),
+    (8, "plays", "score", "INTEGER"),
+    (8, "plays", "score_details", "TEXT"),
 )
 
 _SCHEMA = """
@@ -172,6 +174,10 @@ CREATE TABLE IF NOT EXISTS plays (
     played_at TEXT DEFAULT CURRENT_TIMESTAMP,
     ended_at TEXT,
     completed INTEGER DEFAULT 0,
+    -- The singing score, 0-99, and how it was reached as JSON (see
+    -- score_keeper.py); NULL when no mic was sung into.
+    score INTEGER,
+    score_details TEXT,
     FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
     FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE SET NULL,
     -- No ON DELETE: a singer with plays cannot be deleted.
@@ -295,6 +301,12 @@ class KaraokeDatabase:
                 if column in self._columns(table):
                     continue
                 self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {coltype}")
+            if from_version < 8:
+                # Charts made before note_cutting.py rounded notes to A = 440 Hz
+                # and drew slides as notes: made again, in the background.
+                self._conn.execute(
+                    "UPDATE songs SET chart_status = NULL WHERE chart_status = 'found'"
+                )
 
     def _columns(self, table: str) -> set[str]:
         return {row[1] for row in self._conn.execute(f"PRAGMA table_info({table})")}

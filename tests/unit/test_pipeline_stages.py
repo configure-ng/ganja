@@ -338,15 +338,12 @@ def test_saved_lyrics_play_in_video_time_and_show_by_default(db, tmp_path):
     assert ctx.artifacts["lyrics_saved"]
 
 
-def _pitch(vocals, out):
-    midi = [60.0] * 100 + [None] * 30 + [64.0] * 50
-    confidence = [0.9] * 100 + [0.0] * 30 + [0.9] * 50
-    with open(out, "w") as f:
-        json.dump({"hop": 0.01, "midi": midi, "confidence": confidence}, f)
+def _notes(vocals):
+    return [[0.0, 1.0, 60.0], [1.3, 0.5, 64.0]]
 
 
 def test_the_chart_is_made_from_the_separated_vocals(db, tmp_path):
-    workers = _Workers(stem={"pitch": _pitch})
+    workers = _Workers(stem={"notes": _notes})
     ctx = _ctx(tmp_path)
     ctx.artifacts["vocals_wav"] = ctx.tmp_dir / "vocals.wav"
 
@@ -363,14 +360,14 @@ def test_the_chart_is_shifted_by_an_offset_left_on_the_lyrics(db, tmp_path):
     ctx = _ctx(tmp_path)
     ctx.artifacts["vocals_wav"] = ctx.tmp_dir / "vocals.wav"
 
-    NoteChartStage(db, _Workers(stem={"pitch": _pitch})).run(ctx)
+    NoteChartStage(db, _Workers(stem={"notes": _notes})).run(ctx)
 
     notes = chart.from_json(db.get_chart(SONG)["chart"])
     assert notes[0].start == pytest.approx(-2.0)
 
 
 def _sung_lines():
-    # "b" is timed from where "a" ended, across the pause _pitch leaves at 1.0-1.3 s.
+    # "b" is timed from where "a" ended, across the pause _notes leaves at 1.0-1.3 s.
     return [
         {
             "text": "a b",
@@ -385,7 +382,7 @@ def _sung_lines():
 
 
 def test_the_lyrics_are_fitted_to_the_notes_the_chart_is_made_from(db, tmp_path):
-    workers = _Workers(stem={"pitch": _pitch})
+    workers = _Workers(stem={"notes": _notes})
     ctx = _ctx(tmp_path)
     ctx.artifacts.update(vocals_wav=ctx.tmp_dir / "vocals.wav", line_objects=_sung_lines())
 
@@ -398,18 +395,18 @@ def test_the_lyrics_are_fitted_to_the_notes_the_chart_is_made_from(db, tmp_path)
         (pytest.approx(1.3), pytest.approx(1.8)),
     ]
     # The vocals are pitch-tracked once, for both.
-    assert [op for op, _ in workers.stem.calls] == ["pitch"]
+    assert [op for op, _ in workers.stem.calls] == ["notes"]
     assert db.get_chart(SONG)["status"] == "found"
 
 
 def test_the_lyrics_keep_their_timings_when_the_pitch_fails(tmp_path):
-    def fail(vocals, out):
+    def fail(vocals):
         raise WorkerError("no pitch")
 
     ctx = _ctx(tmp_path)
     ctx.artifacts.update(vocals_wav=ctx.tmp_dir / "vocals.wav", line_objects=_sung_lines())
 
-    FitToSingingStage(_Workers(stem={"pitch": fail})).run(ctx)
+    FitToSingingStage(_Workers(stem={"notes": fail})).run(ctx)
 
     assert ctx.artifacts["line_objects"] == _sung_lines()
 
@@ -420,7 +417,7 @@ def test_a_cancelled_worker_job_cancels_the_run():
             raise WorkerCancelled()
 
     with pytest.raises(PipelineCancelled):
-        model_call(CancelToken(), Phase.CHART, Cancelling(), "pitch")
+        model_call(CancelToken(), Phase.CHART, Cancelling(), "notes")
 
 
 def test_captions_that_could_not_be_fetched_are_asked_for_again(db, tmp_path):

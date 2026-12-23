@@ -384,3 +384,34 @@ def test_a_song_renamed_while_being_processed_starts_again(room):
     ]
     assert room.runs[-1][2] == {"source": "captions"}
     assert room.manager.status(RENAMED) == "ready"
+
+
+def test_a_song_is_ready_to_sing_once_processed(tmp_path):
+    room = _Room(tmp_path)
+    assert not room.manager.is_ready_to_sing(SONG)
+
+    room.manager.request(SONG)
+    assert not room.manager.is_ready_to_sing(SONG)
+
+    during = []
+    room.manager._lyric_stages[0].effect = lambda ctx: during.append(
+        room.manager.is_ready_to_sing(SONG)
+    )
+    room.work()
+    assert during == [False]
+    assert room.manager.is_ready_to_sing(SONG)
+
+
+def test_a_song_only_waiting_for_its_chart_is_ready_to_sing(tmp_path):
+    room = _Room(tmp_path, charts=False)
+    room.manager.request(SONG)
+    room.work()
+
+    room.charts = True
+    room.manager.request(SONG)
+    assert room.manager.is_ready_to_sing(SONG)
+
+    during = []
+    room.manager._chart.effect = lambda ctx: during.append(room.manager.is_ready_to_sing(SONG))
+    room.work()
+    assert during == [True]

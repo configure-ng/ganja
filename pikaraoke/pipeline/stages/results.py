@@ -9,7 +9,6 @@ import json
 import logging
 
 from pikaraoke.lib import chart
-from pikaraoke.lib.chart_manager import notes_from_file
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
 from pikaraoke.lib.lyrics import build_lyrics
 from pikaraoke.lib.sung_timing import fit_to_singing
@@ -22,16 +21,14 @@ from pikaraoke.pipeline.workers.protocol import WorkerDied, WorkerError
 def sung_notes(workers: Workers, ctx: StageContext) -> list[chart.Note]:
     """The notes the vocals sing, pitch-tracked once a run for the lyrics and the chart."""
     if "notes" not in ctx.artifacts:
-        out = ctx.tmp_dir / "pitch.json"
-        model_call(
+        rows = model_call(
             ctx.cancel,
             Phase.CHART,
             workers.stem,
-            "pitch",
+            "notes",
             vocals=str(ctx.artifacts["vocals_wav"]),
-            out=str(out),
         )
-        ctx.artifacts["notes"] = notes_from_file(str(out))
+        ctx.artifacts["notes"] = chart.from_rows(rows)
     return ctx.artifacts["notes"]
 
 

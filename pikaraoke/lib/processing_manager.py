@@ -297,6 +297,15 @@ class ProcessingManager:
             return "queued"
         return self._db.get_processing_status(song_path)
 
+    def is_ready_to_sing(self, song_path: str) -> bool:
+        """Whether a song's processing is over, or only its chart is still to
+        be made: it plays, and its chart comes up once done."""
+        if song_path in self._chart_only or (
+            self._is_active(song_path) and self._active.chart_only
+        ):
+            return True
+        return self.status(song_path) not in (None, "queued", "processing")
+
     def progress(self) -> dict:
         """What the processing page shows."""
         active = None
