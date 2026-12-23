@@ -48,7 +48,14 @@ def k():
 
 
 @pytest.mark.parametrize(
-    "url", ["/api/volume/loud", "/api/volume/nan", "/api/volume/2", "/api/transpose/high"]
+    "url",
+    [
+        "/api/volume/loud",
+        "/api/volume/nan",
+        "/api/volume/2",
+        "/api/transpose/high",
+        "/api/transpose/99",
+    ],
 )
 def test_a_value_that_makes_no_sense_reaches_no_player(client, k, url):
     assert client.post(url).status_code == 400

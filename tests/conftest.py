@@ -372,6 +372,9 @@ class MockKaraoke:
     skip = Karaoke.skip
     restart = Karaoke.restart
     stop = Karaoke.stop
+    run = Karaoke.run
+    _play_next = Karaoke._play_next
+    _abandon_song = Karaoke._abandon_song
 
 
 class MockSongList:

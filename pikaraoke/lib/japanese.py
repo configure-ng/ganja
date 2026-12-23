@@ -58,6 +58,19 @@ _INFLECTING = {"動詞", "形容詞", "助動詞"}
 _ROMAJI_PUNCTUATION = str.maketrans(
     {"、": ", ", "。": ". ", "「": "", "」": "", "『": "", "』": "", "・": " ", "〜": "~"}
 )
+# Words the dictionary reads the formal way, as songs sing them.
+_SUNG_READINGS = {
+    "私": "ワタシ",
+    "貴女": "アナタ",
+    "貴男": "アナタ",
+    "身体": "カラダ",
+    "明日": "アシタ",
+    "日本": "ニホン",
+    "言う": "イウ",
+    "いう": "イウ",
+}
+# What follows 何 where it is read nani; before anything else it is mostly nan.
+_AFTER_NANI = {"", "を", "が", "も", "か", "に", "は", "より", "から", "しか", "ひとつ", "一つ"}
 # Marks a group already in romaji (a particle), so it is not converted twice.
 _DONE = "\0"
 
@@ -81,9 +94,33 @@ def _get_tagger():
 
 def _words(japanese: str) -> list[tuple[str, str | None, str, str]]:
     """(surface, katakana reading or None, part of speech, its subtype) per word."""
+    tokens = list(_get_tagger()(japanese))
+    surfaces = ["", "", *(w.surface for w in tokens), ""]
     return [
-        (w.surface, w.feature.kana, w.feature.pos1, w.feature.pos2) for w in _get_tagger()(japanese)
+        (
+            w.surface,
+            _sung_reading(w.surface, w.feature.kana, surfaces[i : i + 2], surfaces[i + 3]),
+            w.feature.pos1,
+            w.feature.pos2,
+        )
+        for i, w in enumerate(tokens)
     ]
+
+
+def _sung_reading(
+    surface: str, reading: str | None, before: list[str], following: str
+) -> str | None:
+    """A word's reading as a song sings it, by the two words before and the one after."""
+    if surface == "何" and following in _AFTER_NANI:
+        return "ナニ"
+    if surface == "側" and before[1] == "の":
+        return "ソバ"
+    if reading and surface.startswith("入") and before == ["気", "に"]:
+        return reading.replace("ハイ", "イ", 1)
+    if reading and surface.startswith("抱") and before[1] != "を":
+        # What is held in the heart is idaku; arms, with nothing named, daku.
+        return reading.replace("イダ", "ダ", 1)
+    return _SUNG_READINGS.get(surface, reading)
 
 
 def split_words(line: str) -> list[str]:

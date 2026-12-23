@@ -83,3 +83,23 @@ def test_segments_carry_furigana(line, pieces):
 def test_segments_join_back_into_the_line():
     line = "「さよなら」だけだった　Ｌｏｖｅ 夜に"
     assert "".join(text for text, _, _ in japanese.segments(line)) == line
+
+
+@pytest.mark.parametrize(
+    ("line", "kana"),
+    [
+        ("私たちの明日", "わたしたちのあした"),
+        ("貴女の身体", "あなたのからだ"),
+        ("何を言う", "なにをいう"),
+        ("何も何が", "なにもなにが"),
+        ("何度でも何で", "なんどでもなんで"),
+        ("君の側に", "きみのそばに"),
+        ("向こう側", "むこうがわ"),
+        ("気に入った", "きにいった"),
+        ("部屋に入った", "へやにはいった"),
+        ("ぎゅっと抱いて", "ぎゅっとだいて"),
+        ("夢を抱いて", "ゆめをいだいて"),
+    ],
+)
+def test_words_are_read_as_songs_sing_them(line, kana):
+    assert japanese.to_kana(line) == kana

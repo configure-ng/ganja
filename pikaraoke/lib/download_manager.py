@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import subprocess
 import uuid
+from collections.abc import Callable
 from queue import Queue
 from time import monotonic
 
@@ -30,6 +31,10 @@ from pikaraoke.lib.youtube_dl import (
 # regardless of the format selected, and re-extracting from scratch is the only known
 # remedy. At that rate three attempts would still leave one download in eight failing.
 MAX_DOWNLOAD_ATTEMPTS = 5
+
+# YouTube changes often enough to break an old yt-dlp for every video. Checking for a new
+# one costs seconds, so a link that is simply dead does not get to ask each time.
+YTDL_UPDATE_INTERVAL_SECONDS = 3600
 
 # The bar is one 0-100 scale of downloaded bytes; the video and audio passes are bands
 # on it. Seam between them until the real sizes arrive.
@@ -131,6 +136,7 @@ class DownloadManager:
         download_path: str,
         youtubedl_proxy: str | None = None,
         additional_ytdl_args: str | None = None,
+        update_ytdl: Callable[[], bool] = lambda: False,
     ) -> None:
         """Initialize the download manager.
 
@@ -142,6 +148,7 @@ class DownloadManager:
             download_path: Directory where downloads are saved.
             youtubedl_proxy: Optional proxy URL for yt-dlp.
             additional_ytdl_args: Optional additional arguments for yt-dlp.
+            update_ytdl: Updates yt-dlp, and tells whether that changed its version.
         """
         self._events = events
         self._preferences = preferences
@@ -150,6 +157,8 @@ class DownloadManager:
         self._download_path = download_path
         self._youtubedl_proxy = youtubedl_proxy
         self._additional_ytdl_args = additional_ytdl_args
+        self._update_ytdl = update_ytdl
+        self._ytdl_checked_at: float | None = None
         self.download_queue: Queue = Queue()
         self.pending_downloads: list[dict] = []  # Shadow queue for visibility
         self.download_errors: list[dict] = []  # Track failed downloads
@@ -472,6 +481,21 @@ class DownloadManager:
         )
         return True
 
+    def _requeue_with_new_ytdl(self, request: dict) -> bool:
+        """Start a download that ran out of attempts over, if yt-dlp was out of date."""
+        now = monotonic()
+        if (
+            self._ytdl_checked_at is not None
+            and now - self._ytdl_checked_at < YTDL_UPDATE_INTERVAL_SECONDS
+        ):
+            return False
+        self._ytdl_checked_at = now
+        logging.info("Download keeps failing, checking for a newer yt-dlp")
+        if not self._update_ytdl():
+            return False
+        request["attempts"] = 0
+        return self._requeue(request)
+
     def _execute_download(self, request: dict) -> int:
         """Execute a video download, re-queueing it if it fails with attempts to spare.
 
@@ -513,7 +537,7 @@ class DownloadManager:
 
         if rc != 0:
             logging.error(f"yt-dlp stderr: {output}")
-            if self._requeue(request):
+            if self._requeue(request) or self._requeue_with_new_ytdl(request):
                 return rc
 
             # MSG: Message shown after the download process is completed but the song is not found

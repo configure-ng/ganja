@@ -36,7 +36,6 @@ from pikaraoke.lib.get_platform import get_platform, has_js_runtime
 from pikaraoke.lib.login_throttle import LoginThrottle
 from pikaraoke.lib.singer_manager import SINGER_NAME_MAX_LENGTH
 from pikaraoke.lib.url_prefix import BasePathMiddleware
-from pikaraoke.lib.youtube_dl import upgrade_youtubedl
 from pikaraoke.routes import API_BLUEPRINTS, INTERNAL_BLUEPRINTS
 from pikaraoke.routes.socket_events import setup_socket_events
 
@@ -333,7 +332,7 @@ def main() -> None:
     )
 
     if not args.skip_youtubedl_upgrade:
-        spawn(upgrade_youtubedl)
+        spawn(k.update_ytdl)
     else:
         logging.info("Skipping yt-dlp upgrade on startup")
 

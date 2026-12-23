@@ -456,6 +456,25 @@ class TestDownloadManagerRetry:
         # Without this the Retry button silently drops "add to the playback queue"
         assert download_manager.download_errors[0]["enqueue"] is True
 
+    @pytest.mark.parametrize(("updated", "more"), [(True, MAX_DOWNLOAD_ATTEMPTS - 1), (False, 0)])
+    @patch("flask_babel._", side_effect=lambda x: x)
+    @patch("subprocess.Popen")
+    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command", return_value=["yt-dlp"])
+    def test_an_outdated_ytdl_is_updated_and_tried_again(
+        self, mock_build_cmd, mock_popen, mock_gettext, download_manager, updated, more
+    ):
+        """Once an hour at most, so a dead link behind it does not check again."""
+        self._failing_popen(mock_popen)
+        download_manager._update_ytdl = MagicMock(return_value=updated)
+
+        download_manager.queue_download("https://youtube.com/watch?v=dQw4w9WgXcQ", title="Broken")
+        assert self._drain(download_manager) == MAX_DOWNLOAD_ATTEMPTS + more
+        download_manager.queue_download("https://youtube.com/watch?v=dQw4w9WgXcY", title="Dead")
+        assert self._drain(download_manager) == MAX_DOWNLOAD_ATTEMPTS
+
+        download_manager._update_ytdl.assert_called_once_with()
+        assert len(download_manager.download_errors) == 2
+
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen", side_effect=OSError("cannot spawn"))
     @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")

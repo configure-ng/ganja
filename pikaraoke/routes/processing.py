@@ -21,6 +21,12 @@ _SOURCES = ("captions", "lrclib", "transcribe")
 _LIBRARY_HITS = 10
 
 
+def _body() -> dict:
+    """The JSON object sent; empty if there was none, or something else."""
+    body = request.get_json(silent=True)
+    return body if isinstance(body, dict) else {}
+
+
 @processing_bp.route("/processing")
 def processing():
     """The processing dashboard. Admin-only by omission, as Settings is."""
@@ -55,7 +61,7 @@ def status():
 @processing_bp.route("/api/processing/cancel", methods=["POST"])
 def cancel():
     """Stop processing a song, or take it out of the queue."""
-    song = (request.get_json(silent=True) or {}).get("song", "")
+    song = _body().get("song", "")
     return jsonify({"success": get_karaoke_instance().processing_manager.cancel(song)})
 
 
@@ -63,7 +69,7 @@ def cancel():
 def reprocess():
     """Process a song again, its lyrics from a source picked here: one of
     _SOURCES, or a Genius song by id."""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     choice: dict = {}
     if body.get("genius"):
         try:
@@ -109,7 +115,7 @@ def library_search():
 def make_karaoke():
     """Make a song in the library karaoke, or make it again, with its lyrics
     from a source picked as for a download (search_api)."""
-    body = request.get_json(silent=True) or {}
+    body = _body()
     choice: dict | None = None
     if body.get("lyrics_source") == "captions":
         choice = {"source": "captions"}

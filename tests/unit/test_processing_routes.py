@@ -141,3 +141,17 @@ def test_a_malformed_lyrics_pick_is_refused(k, host, picked):
 
     assert reply.status_code == 400
     k.make_karaoke.assert_not_called()
+
+
+@pytest.mark.parametrize("action", ["cancel", "reprocess", "make_karaoke"])
+@pytest.mark.parametrize("body", ["[1, 2]", '"x"', "{"])
+def test_a_body_that_is_no_object_names_no_song(k, host, action, body):
+    k.processing_manager.cancel.return_value = False
+    k.processing_manager.reprocess.return_value = False
+    k.make_karaoke.return_value = False
+
+    reply = host.post(
+        f"/api/processing/{action}", data=body, headers={"Content-Type": "application/json"}
+    )
+
+    assert reply.get_json() == {"success": False}

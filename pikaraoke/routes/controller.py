@@ -4,7 +4,7 @@ from flask import jsonify
 from flask_smorest import Blueprint
 
 from pikaraoke.lib.current_app import broadcast_event, get_karaoke_instance
-from pikaraoke.lib.playback_controller import MAX_TEMPO, MIN_TEMPO
+from pikaraoke.lib.playback_controller import MAX_TEMPO, MAX_TRANSPOSE, MIN_TEMPO
 
 controller_bp = Blueprint("controller", __name__)
 
@@ -50,6 +50,8 @@ def transpose(semitones):
     try:
         shift = int(semitones)
     except ValueError:
+        return jsonify({"success": False}), 400
+    if abs(shift) > MAX_TRANSPOSE:
         return jsonify({"success": False}), 400
     get_karaoke_instance().transpose_current(shift)
     return jsonify({"success": True})

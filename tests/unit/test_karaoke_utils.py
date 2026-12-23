@@ -1,6 +1,7 @@
 """Unit tests for Karaoke utility methods."""
 
 from pikaraoke.lib.chart import Note
+from pikaraoke.lib.playback_controller import PlaybackController
 from pikaraoke.lib.score_keeper import Melody
 
 
@@ -614,3 +615,46 @@ class TestKeyAdvice:
             "suggested": -3,
         }
         assert k._key_advice("/songs/a.mp4", "Bob")["suggested"] is None
+
+
+class TestRunLoop:
+    """One song going wrong must not end the party."""
+
+    def _run(self, k, monkeypatch, songs):
+        """Run the loop until every song queued has been tried."""
+        played = []
+        turns = iter(range(100))  # a loop that never got anywhere would hang the tests
+
+        def play_file(path, user, semitones):
+            played.append(path)
+            raise OSError("disk trouble")
+
+        def turn():
+            k.running = next(turns, None) is not None and len(played) < len(songs)
+
+        k.url, k.loop_interval = "http://test", 1
+        k.preferences.set("splash_delay", 0)
+        k.playback_controller = PlaybackController(k.preferences, k.events, lambda *a, **kw: "")
+        monkeypatch.setattr(k.playback_controller, "play_file", play_file)
+        monkeypatch.setattr(k, "handle_run_loop", turn, raising=False)
+        for song in songs:
+            k.queue_manager.enqueue(song, "Alice")
+        k.run()
+        return played
+
+    def test_an_unexpected_error_moves_on_to_the_next_song(
+        self, mock_karaoke_with_songs, monkeypatch
+    ):
+        songs = ["/songs/a.mp4", "/songs/b.mp4"]
+        assert self._run(mock_karaoke_with_songs, monkeypatch, songs) == songs
+
+    def test_even_when_the_song_cannot_be_ended_cleanly(self, mock_karaoke_with_songs, monkeypatch):
+        k = mock_karaoke_with_songs
+
+        def fail(*args):
+            raise OSError("still trouble")
+
+        monkeypatch.setattr(k, "log_and_send", fail)
+        k.queue_manager._events = type(k.events)()  # its notices would fail too
+        songs = ["/songs/a.mp4", "/songs/b.mp4"]
+        assert self._run(k, monkeypatch, songs) == songs

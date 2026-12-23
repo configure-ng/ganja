@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 # start; late is harmless, early cuts a song.
 OVERRUN_MARGIN_S = 30
 
+# How far the key can be changed, in semitones either way.
+MAX_TRANSPOSE = 12
+
 # How far the tempo can be changed. Beyond, the stretched sound falls apart.
 MIN_TEMPO, MAX_TEMPO = 0.7, 1.3
 

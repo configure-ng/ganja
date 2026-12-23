@@ -21,6 +21,8 @@ sessions_api_bp = Blueprint("sessions_api", __name__)
 # queries run on a Pi that is transcoding video at the same time, and SQLite reads
 # a negative LIMIT as no limit at all, so an unvalidated one loads the whole table.
 _MAX_PAGE_SIZE = 500
+# The largest number SQLite can be asked about.
+_MAX_ID = 2**63 - 1
 
 
 def _page_size(default: int | None) -> fields.Integer:
@@ -34,7 +36,7 @@ def _page_size(default: int | None) -> fields.Integer:
 
 def _page_offset() -> fields.Integer:
     """A row offset that cannot be negative."""
-    return fields.Integer(load_default=0, validate=validate.Range(min=0))
+    return fields.Integer(load_default=0, validate=validate.Range(min=0, max=_MAX_ID))
 
 
 class PlaysQuery(Schema):
@@ -193,7 +195,7 @@ def get_plays(query):
     return jsonify({"plays": plays, "total": total})
 
 
-@sessions_api_bp.route("/api/history/plays/<int:play_id>", methods=["DELETE"])
+@sessions_api_bp.route(f"/api/history/plays/<int(max={_MAX_ID}):play_id>", methods=["DELETE"])
 def delete_play(play_id):
     """Delete a single play from the log."""
     k = get_karaoke_instance()

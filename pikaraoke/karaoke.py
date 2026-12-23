@@ -47,7 +47,7 @@ from pikaraoke.lib.song_manager import SongManager
 from pikaraoke.lib.sound_manager import SoundManager
 from pikaraoke.lib.url_prefix import append_base_path_to_url
 from pikaraoke.lib.vocal_range import chart_range, suggest_key
-from pikaraoke.lib.youtube_dl import get_youtubedl_version
+from pikaraoke.lib.youtube_dl import get_youtubedl_version, upgrade_youtubedl
 from pikaraoke.pipeline.workers.calls import Workers
 from pikaraoke.version import __version__ as VERSION
 
@@ -450,6 +450,7 @@ class Karaoke:
             download_path=self.download_path,
             youtubedl_proxy=self.youtubedl_proxy,
             additional_ytdl_args=self.additional_ytdl_args,
+            update_ytdl=self.update_ytdl,
         )
         self.download_manager.start()
 
@@ -1162,45 +1163,15 @@ class Karaoke:
 
                 # Start next song from queue if not currently playing. With
                 # autoplay off, the head of the queue waits for a manual start.
-                autoplay = self.preferences.get_or_default("autoplay")
                 if (
                     self.queue_manager.ready_songs()
                     and not self.playback_controller.is_playing
-                    and (autoplay or self.playback_controller.start_requested)
-                ):
-                    self.reset_now_playing()
-                    # Splash delay between songs, skipped for the human-driven manual wait
-                    if autoplay:
-                        splash_delay = self.preferences.get_or_default("splash_delay")
-                        i = 0
-                        while i < (splash_delay * 1000):
-                            self.handle_run_loop()
-                            i += self.loop_interval
-
-                    # Pop song before playback to avoid UI flicker. Released
-                    # before play_file, which sleeps for seconds while transcoding.
-                    with self._playback_lock:
-                        song = self.queue_manager.pop_next()
-                        if song:
-                            self.playback_controller.claim(song["file"])
-                    if not song:
-                        continue
-                    result = self.playback_controller.play_file(
-                        song["file"], song["user"], song["semitones"]
+                    and (
+                        self.preferences.get_or_default("autoplay")
+                        or self.playback_controller.start_requested
                     )
-
-                    # play_file() blocks only until the client connects, so this
-                    # always lands before the song_ended that completes it.
-                    if result.success:
-                        song_id, youtube_id = self.db.get_song_identity(song["file"])
-                        self.play_history.record_play(
-                            song_id,
-                            youtube_id,
-                            song["user"],
-                            self.song_manager.display_name_from_path(song["file"]),
-                        )
-                    elif result.error:
-                        self.log_and_send(result.error, "danger")
+                ):
+                    self._play_next()
 
                 self.playback_controller.end_if_overran()
                 self.playback_controller.log_output()
@@ -1208,3 +1179,60 @@ class Karaoke:
             except KeyboardInterrupt:
                 logging.warning("Keyboard interrupt: Exiting pikaraoke...")
                 self.running = False
+            except Exception:
+                # Whatever went wrong with one song, the party goes on with the next.
+                logging.exception("Unexpected error in the run loop")
+                self._abandon_song()
+
+    def update_ytdl(self) -> bool:
+        """Update yt-dlp, and tell whether that changed its version."""
+        before = get_youtubedl_version()
+        self.youtubedl_version = upgrade_youtubedl()
+        return self.youtubedl_version != before
+
+    def _abandon_song(self) -> None:
+        """Drop the playing song after an unexpected error, so the next can start."""
+        try:
+            # MSG: Message shown when a song had to be stopped because something went wrong.
+            self.log_and_send(_("Something went wrong, moving on to the next song"), "danger")
+            if self.playback_controller.playback_id is not None:
+                self.playback_controller.end_song("error", self.playback_controller.playback_id)
+            self.reset_now_playing()
+        except Exception:
+            logging.exception("The song could not be ended cleanly")
+            self.playback_controller.reset_now_playing()
+        self.handle_run_loop()
+
+    def _play_next(self) -> None:
+        """Play the next song ready, and return once a screen is playing it."""
+        self.reset_now_playing()
+        # Splash delay between songs, skipped for the human-driven manual wait
+        if self.preferences.get_or_default("autoplay"):
+            splash_delay = self.preferences.get_or_default("splash_delay")
+            i = 0
+            while i < (splash_delay * 1000):
+                self.handle_run_loop()
+                i += self.loop_interval
+
+        # Pop song before playback to avoid UI flicker. Released
+        # before play_file, which sleeps for seconds while transcoding.
+        with self._playback_lock:
+            song = self.queue_manager.pop_next()
+            if song:
+                self.playback_controller.claim(song["file"])
+        if not song:
+            return
+        result = self.playback_controller.play_file(song["file"], song["user"], song["semitones"])
+
+        # play_file() blocks only until the client connects, so this
+        # always lands before the song_ended that completes it.
+        if result.success:
+            song_id, youtube_id = self.db.get_song_identity(song["file"])
+            self.play_history.record_play(
+                song_id,
+                youtube_id,
+                song["user"],
+                self.song_manager.display_name_from_path(song["file"]),
+            )
+        elif result.error:
+            self.log_and_send(result.error, "danger")

@@ -5,10 +5,11 @@ from urllib.parse import unquote
 import flask_babel
 from flask import Response, jsonify
 from flask_smorest import Blueprint
-from marshmallow import Schema, fields, post_load
+from marshmallow import Schema, fields, post_load, validate
 
 from pikaraoke.lib.auth import public
 from pikaraoke.lib.current_app import broadcast_event, get_karaoke_instance
+from pikaraoke.lib.playback_controller import MAX_TRANSPOSE
 from pikaraoke.routes.singers_api import clean_singer_name
 
 _ = flask_babel.gettext
@@ -50,7 +51,10 @@ class QueueEditQuery(Schema):
 class QueuePitchQuery(Schema):
     song = fields.String(required=True, metadata={"description": "Path to the song file"})
     semitones = fields.Integer(
-        required=True, metadata={"description": "Key the song will transcode in when it starts"}
+        required=True,
+        # Remembered for the singer, so a bad one would spoil the song every time.
+        validate=validate.Range(min=-MAX_TRANSPOSE, max=MAX_TRANSPOSE),
+        metadata={"description": "Key the song will transcode in when it starts"},
     )
 
 
