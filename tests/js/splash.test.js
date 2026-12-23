@@ -13,6 +13,7 @@ import {
   splash,
   socketStub,
   startScoreCalls,
+  dismissScoreCalls,
   scoreEndpoint,
   octopusInstances,
   getVideoElement,
@@ -212,6 +213,12 @@ describe("endSong", () => {
     await splash.endSong("complete", true);
     expect(scoreEndpoint.requests).toEqual(["/api/splash/score?playback_id=PB1"]);
     expect(startScoreCalls).toEqual([["/static/", result]]);
+  });
+
+  it("takes the score screen down when the server moves on", () => {
+    state().currentVideoUrl = "http://stream/1";
+    splash.handleNowPlayingUpdate({ now_playing: null, now_playing_url: null });
+    expect(dismissScoreCalls.length).toBe(1);
   });
 
   it("skips the score screen when there is no score (no mic was on)", async () => {

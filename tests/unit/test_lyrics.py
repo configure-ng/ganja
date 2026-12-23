@@ -317,7 +317,8 @@ def test_mode_and_timing_are_remembered_per_song(tmp_path):
 
     assert room.manager.state(SONG)["mode"] == "kana"
     assert room.manager.state(SONG)["offset"] == 7.0
-    assert room.manager.lines(SONG) == {"japanese": True, "lines": [{"t": 1, "text": "夜"}]}
+    (line,) = room.manager.lines(SONG)["lines"]
+    assert (line["t"], line["text"]) == (1, "夜")
 
 
 def test_the_version_changes_with_the_lyrics(tmp_path):
@@ -336,6 +337,21 @@ def test_a_song_without_lyrics_serves_none(tmp_path):
 
     assert room.manager.lines(SONG) is None
     assert room.manager.state("/not/in/library.mp4") is None
+
+
+def test_readings_saved_by_an_older_version_are_read_again_once(tmp_path):
+    room = _Room(tmp_path)
+    old = {"t": 1, "text": "私", "kana": "わたくし", "words": [[1, 2, "私"]]}
+    room.db.set_lyrics(SONG, json.dumps({"japanese": True, "lines": [old]}), 2.5)
+
+    (line,) = room.manager.lines(SONG)["lines"]
+
+    assert (line["kana"], line["words"]) == ("わたし", [[1, 2, "私"]])
+    row = room.db.get_lyrics(SONG)
+    assert "わたくし" not in row["lyrics"] and row["offset"] == 2.5
+    version = room.manager.state(SONG)["version"]
+    room.manager.lines(SONG)
+    assert room.manager.state(SONG)["version"] == version
 
 
 def test_one_failing_lookup_does_not_stop_the_rest(tmp_path):

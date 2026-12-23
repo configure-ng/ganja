@@ -175,6 +175,8 @@ class ScoreKeeper:
         self._anchor: tuple[float, float] | None = None
         self._last_report = 0.0
         self._shown: dict | None = None
+        # A screen asks for the scores once the song has played to its end.
+        self.is_song_over = False
         # Set to a folder to keep each song's raw mic audio, for tuning.
         self._record_dir = os.environ.get("PIKARAOKE_RECORD_MICS")
         events.on("playback_started", self._on_playback_started)
@@ -189,6 +191,7 @@ class ScoreKeeper:
         self._anchor = None
         self._last_report = 0.0
         self._shown = None
+        self.is_song_over = False
         if not self._is_enabled():
             return
         melody = self._get_melody(playback.file_path) if playback.file_path else None
@@ -286,6 +289,8 @@ class ScoreKeeper:
         if playback.position < self._last_report - _STARTED_OVER_S:
             # Restarted in place: what was sung before no longer counts.
             self._mics = {}
+            self._shown = None
+            self.is_song_over = False
         self._last_report = playback.position
         now = time.monotonic()
         if self._anchor is None or self._anchor[0] != playback.position:
@@ -302,6 +307,7 @@ class ScoreKeeper:
         """
         if playback_id is None or playback_id != self._playback_id:
             return None
+        self.is_song_over = True
         if (self._backing is None and self._melody is None) or not self._mics:
             return None
 

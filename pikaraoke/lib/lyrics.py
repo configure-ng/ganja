@@ -75,16 +75,23 @@ class Aligned:
 def build_lyrics(lines: list[tuple[float, str]]) -> dict:
     """The stored form: each line with its romaji, kana and furigana when the
     song is Japanese, so playing it works nothing out."""
-    is_japanese = any(japanese.is_japanese(text) for _, text in lines)
-    out = []
-    for start, text in lines:
-        line = {"t": start, "text": text}
-        if is_japanese:
-            line["romaji"] = japanese.to_romaji(text) if text else ""
-            line["kana"] = japanese.to_kana(text) if text else ""
-            line["segments"] = japanese.segments(text)
-        out.append(line)
-    return {"japanese": is_japanese, "lines": out}
+    lyrics = {
+        "japanese": any(japanese.is_japanese(text) for _, text in lines),
+        "lines": [{"t": start, "text": text} for start, text in lines],
+    }
+    if lyrics["japanese"]:
+        add_readings(lyrics)
+    return lyrics
+
+
+def add_readings(lyrics: dict) -> None:
+    """Give each line of Japanese lyrics its romaji, kana and furigana."""
+    for line in lyrics["lines"]:
+        text = line["text"]
+        line["romaji"] = japanese.to_romaji(text) if text else ""
+        line["kana"] = japanese.to_kana(text) if text else ""
+        line["segments"] = japanese.segments(text)
+    lyrics["readings"] = japanese.READINGS_VERSION
 
 
 def pick_entry(results: list[dict], query: str, duration: float | None) -> dict | None:
@@ -444,6 +451,10 @@ class LyricsManager:
         if not row or not row["lyrics"]:
             return None
         lyrics = json.loads(row["lyrics"])
+        if lyrics.get("japanese") and lyrics.get("readings") != japanese.READINGS_VERSION:
+            self._run(add_readings, lyrics)
+            stored = json.dumps(lyrics, ensure_ascii=False)
+            self._db.set_lyrics(song_path, stored, row["offset"])
         return {"japanese": lyrics.get("japanese", False), "lines": lyrics["lines"]}
 
     def set_mode(self, song_path: str, mode: str) -> bool:

@@ -1496,7 +1496,13 @@ class TestScores:
     @pytest.fixture
     def history(self, db, events, score):
         singers = SingerManager(db, events, lambda p: p)
-        return PlayHistoryManager(db, events, singers, get_score=lambda: score["result"])
+        return PlayHistoryManager(
+            db,
+            events,
+            singers,
+            get_score=lambda: score["result"],
+            is_song_over=lambda: score.get("over", False),
+        )
 
     @pytest.fixture
     def sing_for(self, history, events, score):
@@ -1514,6 +1520,16 @@ class TestScores:
         (play,) = history.get_plays()
         assert play["score"] == 82
         assert play["score_details"] == [{"number": 1, "score": 82, "details": {"pitch": 82}}]
+
+    @pytest.mark.parametrize(("over", "kept"), [(True, 82), (False, None)])
+    def test_skipping_only_the_score_screen_keeps_the_score(
+        self, history, sing_for, score, over, kept
+    ):
+        score["over"] = over
+        sing_for("Alice", 82, reason="skip")
+
+        (play,) = history.get_plays()
+        assert (play["completed"], play["score"]) == (int(over), kept)
 
     def test_a_duet_keeps_the_combined_score(self, history, events, score):
         mics = [{"number": n, "score": s, "details": {}} for n, s in ((1, 90), (2, 70))]

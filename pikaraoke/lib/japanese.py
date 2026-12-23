@@ -58,6 +58,10 @@ _INFLECTING = {"動詞", "形容詞", "助動詞"}
 _ROMAJI_PUNCTUATION = str.maketrans(
     {"、": ", ", "。": ". ", "「": "", "」": "", "『": "", "』": "", "・": " ", "〜": "~"}
 )
+# Bump when words are read differently: songs keep the readings they were saved
+# with, and are read again when this has moved on.
+READINGS_VERSION = 1
+
 # Words the dictionary reads the formal way, as songs sing them.
 _SUNG_READINGS = {
     "私": "ワタシ",

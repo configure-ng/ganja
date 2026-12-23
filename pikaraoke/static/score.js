@@ -76,35 +76,50 @@ async function rotateScore(scoreTextElement, duration) {
   }
 }
 
+// Takes the score screen down before its time; does nothing when it is not up.
+let dismissScore = () => {};
+
 // result: the server's scores, {mics: [{name, score, qualities, facts}], combined,
 // record}. A duet shows the combined score, with each mic's own beneath it.
 async function startScore(staticPath, result) {
-  try {
-    const r = await fetch(PikaraokeConfig.scorePhrasesUrl);
-    scoreReviews = await r.json();
-  } catch (_e) {
-    // Network failure: keep the last successfully fetched phrases
-  }
-
-  const scoreElement = $("#score");
-  const scoreTextElement = $("#score-number-text");
-
+  let isDismissed = false;
+  const dismissed = new Promise((resolve) => {
+    dismissScore = () => {
+      isDismissed = true;
+      resolve();
+    };
+  });
   const scoreValue = result.combined ?? result.mics[0].score;
-  const scoreData = getScoreData(scoreValue);
-
   const drums = new Audio(staticPath + "sounds/score-drums.mp3");
-  // Pre-create applause audio NOW to capture the user activation window
-  // Mobile Safari only allows audio.play() within a brief window after user events
-  const applause = new Audio(staticPath + "sounds/" + scoreData.applause);
+  let applause = null;
 
-  scoreElement.show();
-  drums.volume = 0.3;
-  drums.play();
-  const drumDuration = 4100;
+  const show = async () => {
+    try {
+      const r = await fetch(PikaraokeConfig.scorePhrasesUrl);
+      scoreReviews = await r.json();
+    } catch (_e) {
+      // Network failure: keep the last successfully fetched phrases
+    }
+    if (isDismissed) return;
+    const scoreData = getScoreData(scoreValue);
+    // Pre-create applause audio NOW to capture the user activation window
+    // Mobile Safari only allows audio.play() within a brief window after user events
+    applause = new Audio(staticPath + "sounds/" + scoreData.applause);
 
-  await rotateScore(scoreTextElement, drumDuration);
-  await showFinalScoreWithAudio(result, scoreValue, scoreData, applause);
+    $("#score").show();
+    drums.volume = 0.3;
+    drums.play().catch((e) => console.log("Drums blocked", e));
+    const drumDuration = 4100;
+
+    await rotateScore($("#score-number-text"), drumDuration);
+    if (isDismissed) return;
+    await showFinalScoreWithAudio(result, scoreValue, scoreData, applause);
+  };
+
+  await Promise.race([show(), dismissed]);
+  drums.pause();
+  applause?.pause();
   $("#score-review-text, #score-record-text").text("");
   $("#score-mics").empty();
-  scoreElement.hide();
+  $("#score").hide();
 }

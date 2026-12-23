@@ -146,10 +146,13 @@ class PlayHistoryManager:
         events: EventSystem,
         singers: SingerManager,
         get_score: Callable[[], dict | None] = lambda: None,
+        is_song_over: Callable[[], bool] = lambda: False,
     ) -> None:
         self.db = db
         # The singing scores of the song that just ended (see score_keeper.py).
         self._get_score = get_score
+        # Whether the song has played out and only its score is still on screen.
+        self._is_song_over = is_song_over
         self.events = events
         self.singers = singers
         # The play still in flight, or None when nothing is playing. Only the
@@ -465,7 +468,8 @@ class PlayHistoryManager:
         """Close the pending play, recording whether it was sung through.
 
         end_song() fires on every ending path, so only reason == "complete"
-        marks the song as sung through; "skip" and "timeout" do not. Stamping
+        marks the song as sung through; "skip" and "timeout" do not, unless it
+        was just the score screen that was cut short. Stamping
         ended_at is what takes the row out of the "playing right now" state.
         """
         # A transpose or re-cue restart ends the stream but not the performance:
@@ -477,7 +481,7 @@ class PlayHistoryManager:
         self._resuming = False
         if self._current_play_id is None:
             return
-        completed = reason == "complete"
+        completed = reason == "complete" or self._is_song_over()
         result = self._get_score() if completed else None
         self.db.execute(
             "UPDATE plays SET ended_at = CURRENT_TIMESTAMP, completed = ?, score = ?, "

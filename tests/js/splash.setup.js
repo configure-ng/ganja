@@ -48,6 +48,9 @@ export const socketStub = makeSocketStub();
 
 // Call records for the stubs the tests assert on.
 export const startScoreCalls = [];
+// Each time the score screen was taken down early.
+export const dismissScoreCalls = [];
+
 // What the stubbed score endpoint answers, and the URLs it was asked.
 export const scoreEndpoint = { result: null, requests: [] };
 export const screensaverCalls = { start: 0, stop: 0 };
@@ -233,6 +236,9 @@ beforeAll(async () => {
   window.startScore = async (staticPath, result) => {
     startScoreCalls.push([staticPath, result]);
   };
+  window.dismissScore = () => {
+    dismissScoreCalls.push(true);
+  };
   // fetch: splash.js itself fetches only the score.
   window.fetch = async (url) => {
     scoreEndpoint.requests.push(url);
@@ -371,6 +377,7 @@ beforeEach(() => {
   // resume delay) now that the state says nothing may play.
   socketStub.emitted = [];
   startScoreCalls.length = 0;
+  dismissScoreCalls.length = 0;
   scoreEndpoint.result = null;
   scoreEndpoint.requests = [];
   screensaverCalls.start = 0;

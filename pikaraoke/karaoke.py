@@ -350,6 +350,7 @@ class Karaoke:
             singers=self.singer_manager,
             # Bound late: the score keeper is built below.
             get_score=lambda: self.score_keeper.final_result(),
+            is_song_over=lambda: self.score_keeper.is_song_over,
         )
 
         # Fills songs.duration as songs are played and queued (subscribes itself).

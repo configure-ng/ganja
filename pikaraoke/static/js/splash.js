@@ -423,6 +423,7 @@ const handleNowPlayingUpdate = (np) => {
   // The server ended the song (skip, clear queue, transpose): stop rather than
   // play on from the buffer, whose stream files have already been deleted.
   if (!np.now_playing_url && currentVideoUrl) {
+    dismissScore();
     stopVideoPlayback();
   }
 

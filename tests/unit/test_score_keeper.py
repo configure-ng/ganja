@@ -346,6 +346,13 @@ def test_without_a_score_screen_the_score_is_still_kept(monkeypatch):
     assert song.keeper.final_result()["mics"][0]["score"] >= 90
 
 
+def test_a_song_is_over_once_its_score_is_asked_for(monkeypatch):
+    song = _Song(monkeypatch, melody=CHART)
+    assert not song.keeper.is_song_over
+    song.play(mic=_sing(_melody_singer()))
+    assert song.keeper.is_song_over
+
+
 def test_a_song_nobody_sang_has_no_score_to_keep(monkeypatch):
     song = _Song(monkeypatch, melody=CHART)
     assert song.keeper.final_result() is None
