@@ -128,15 +128,14 @@
 </div>
 
 <div id="score" style="display: none">
-	<div id="your-score-text">
-    {# MSG: The title of the score screen, telling the user their singing score #}
-		{% trans %}Your Score{% endtrans %}
-	</div>
-	<div id="score-number-text">
-	</div>
-	<div id="score-review-text">
-	</div>
-	<div id="score-mics-text">
+	<div id="score-content" class="is-flex is-flex-direction-column is-align-items-center is-justify-content-center has-text-centered has-text-white">
+		{# MSG: The title of the score screen, telling the user their singing score #}
+		<div id="your-score-text">{% trans %}Your Score{% endtrans %}</div>
+		<div id="score-number-text"></div>
+		<div id="score-review-text"></div>
+		<div id="score-record-text"></div>
+		{# A column per mic with the qualities behind its score, filled by score.js. #}
+		<div id="score-mics" class="is-flex is-justify-content-center mt-5"></div>
 	</div>
 	<canvas id="fireworks"></canvas>
 </div>

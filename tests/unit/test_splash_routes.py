@@ -145,17 +145,25 @@ class TestScoreEndpoint:
     def test_names_each_mic_by_its_number(self, mock_get_instance, client):
         k = MagicMock()
         k.score_keeper.result.return_value = {
-            "mics": [{"number": 1, "score": 82}, {"number": 2, "score": 64}],
+            "mics": [
+                {"number": 1, "score": 82, "details": None},
+                {"number": 2, "score": 64, "details": None},
+            ],
             "combined": 73,
         }
+        k.play_history.best_score_to_beat.return_value = {"score": 70, "performer": "Alice"}
         mock_get_instance.return_value = k
 
         response = client.get("/api/splash/score?playback_id=PB1")
 
         k.score_keeper.result.assert_called_once_with("PB1")
         assert response.get_json() == {
-            "mics": [{"name": "Mic 1", "score": 82}, {"name": "Mic 2", "score": 64}],
+            "mics": [
+                {"name": "Mic 1", "score": 82, "qualities": [], "facts": []},
+                {"name": "Mic 2", "score": 64, "qualities": [], "facts": []},
+            ],
             "combined": 73,
+            "record": "New high score for this song!",
         }
 
     @patch("pikaraoke.routes.splash.get_karaoke_instance")

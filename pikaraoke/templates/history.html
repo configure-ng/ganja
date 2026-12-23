@@ -30,6 +30,8 @@
 	var isAdmin = {{ admin | tojson }};
 	var nowPlayingGif = "{{ url_for('static', filename='images/now-playing.gif') }}";
 	var nowPlayingPng = "{{ url_for('static', filename='images/now-playing.png') }}";
+	// How each play on the page was sung, by its id, for the options modal.
+	var playScores = {};
 	// null until the first read, treated as playing so the log does not flash.
 	var livePlayback = null;
 
@@ -45,6 +47,8 @@
 		noPlays: {{ _('Nothing has been played yet.') | tojson }},
 		// {# MSG: Status of a song that was sung all the way through. #}
 		played: {{ _('Played') | tojson }},
+		// {# MSG: Title of the number showing how well a song was sung, 0 to 100. #}
+		score: {{ _('Score') | tojson }},
 		// {# MSG: Status of a song that was skipped before it finished. #}
 		skipped: {{ _('Skipped') | tojson }},
 		// {# MSG: Status of the song that is playing right now, which has not finished yet. #}
@@ -63,6 +67,12 @@
 	function playStatus(play) {
 		if (!play.has_ended) {
 			return inProgressStatus();
+		}
+		if (play.score !== null) {
+			return (
+				'<span class="has-text-success has-text-weight-semibold" title="' +
+				escapeHtml(historyText.score) + '">' + play.score + "</span>"
+			);
 		}
 		if (!wasSkipped(play)) {
 			return statusIcon("ph-check", "has-text-success", historyText.played);
@@ -164,7 +174,9 @@
 			if (!data.plays.length) {
 				$body.html($("<tr>").append($("<td>").attr("colspan", 5).text(historyText.noPlays)));
 			} else {
+				playScores = {};
 				var rows = data.plays.map(function (play) {
+					playScores[play.id] = play.score_details;
 					// file_path is the song's place in the library today, and is null
 					// once it has been deleted. Carried on the button so the modal can
 					// offer the song back to the queue, or say that it is gone.
@@ -215,7 +227,24 @@
 		$("#opt-favourite-play").toggle(!!path);
 		$("#opt-song-gone").toggle(!path);
 		window.setFavouriteItem(starred, $("#opt-favourite-play"));
+		$("#play-score").empty().append((playScores[$btn.data("id")] || []).map(renderMicScore));
 		$playModal.addClass("is-active");
+	}
+
+	// One mic's score: its qualities as bars, as on the TV's score screen.
+	function renderMicScore(mic) {
+		var $mic = $("<div>").addClass("panel-block is-block py-3");
+		$("<p>").addClass("has-text-weight-semibold mb-2").text(mic.name + ": " + mic.score).appendTo($mic);
+		mic.qualities.forEach(function (quality) {
+			$("<div>").addClass("is-flex is-align-items-center is-size-7 mb-1").append(
+				$("<span>").addClass("play-quality").text(quality.label),
+				$("<progress>").addClass("progress is-success is-small is-flex-grow-1 mx-2 mb-0")
+					.attr({ value: quality.value, max: 100 }),
+				$("<span>").text(quality.value)
+			).appendTo($mic);
+		});
+		$("<p>").addClass("is-size-7 has-text-grey-light mt-2 mb-0").text(mic.facts.join(" \u00b7 ")).appendTo($mic);
+		return $mic;
 	}
 
 	function closePlayOptions() {
@@ -362,6 +391,10 @@
 	#play-log .col-options {
 		width: 2.25em;
 	}
+	/* The labels line up, so the bars beside them start together. */
+	.play-quality {
+		width: 7em;
+	}
 	.status-playing {
 		width: 18px;
 		height: auto;
@@ -485,6 +518,7 @@
 			<button class="delete modal-close-btn" aria-label="close"></button>
 		</header>
 		<section class="modal-card-body">
+			<div id="play-score"></div>
 			<a id="opt-add-queue" class="panel-block py-3" href="#" data-action="queue">
 				<span class="icon has-text-success mr-2"><i class="ph ph-plus-circle"></i></span>
 				{# MSG: Menu item which adds the song from this play log entry to the queue. #}

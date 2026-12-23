@@ -570,6 +570,22 @@ describe("preference updates", () => {
     expect(top.style.transform).toBe("");
   });
 
+  it("scales a song's subtitles but not the note guide beside them", () => {
+    const lane = document.createElement("canvas");
+    lane.id = "note-lane";
+    const subtitles = document.createElement("canvas");
+    subtitles.className = "libassjs-canvas";
+    video.parentNode.append(lane, subtitles);
+
+    splash.applyPreferenceUpdate({ key: "splash_scale", value: "1.5" });
+
+    expect(subtitles.style.transform).toBe("scale(1.5)");
+    expect(lane.style.transform).toBe("");
+    splash.applyPreferenceUpdate({ key: "splash_scale", value: "1" });
+    lane.remove();
+    subtitles.remove();
+  });
+
   it("applies a whole defaults table on reset", () => {
     splash.applyPreferencesReset({
       hide_url: "True",

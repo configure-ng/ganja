@@ -11,6 +11,7 @@ from marshmallow import Schema, ValidationError, fields, validate, validates_sch
 from pikaraoke.lib.auth import public
 from pikaraoke.lib.current_app import favourite_paths, get_karaoke_instance
 from pikaraoke.lib.play_history_manager import RESET_SCOPES, SESSION_NAME_MAX_LENGTH
+from pikaraoke.lib.score_text import describe_mics
 
 _ = flask_babel.gettext
 
@@ -187,6 +188,7 @@ def get_plays(query):
     favourites = favourite_paths()
     for play in plays:
         play["starred"] = play.get("file_path") in favourites
+        play["score_details"] = describe_mics(play["score_details"])
     total = k.play_history.count_plays(session, **scope)
     return jsonify({"plays": plays, "total": total})
 
@@ -290,9 +292,16 @@ def _export_csv(session_uuid: str, plays: list[dict]) -> Response:
     writer = csv.writer(buffer)
     # No status column: the export carries performances only, so it would read
     # "Played" the whole way down.
-    writer.writerow([_("Played At"), _("Performer"), _("Song")])
+    writer.writerow([_("Played At"), _("Performer"), _("Song"), _("Score")])
     for play in plays:
-        writer.writerow([play["played_at"], _csv_safe(play["performer"]), _csv_safe(play["song"])])
+        writer.writerow(
+            [
+                play["played_at"],
+                _csv_safe(play["performer"]),
+                _csv_safe(play["song"]),
+                play["score"],
+            ]
+        )
     return Response(
         buffer.getvalue(),
         mimetype="text/csv",

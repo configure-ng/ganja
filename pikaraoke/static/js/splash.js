@@ -815,9 +815,7 @@ const UI_SCALE_TARGETS = [
   { selector: '#qr-code', origin: 'bottom left' },
   { selector: '#up-next', origin: 'bottom right' },
   { selector: '#dvd', origin: null },
-  { selector: '#your-score-text', origin: null },
-  { selector: '#score-number-text', origin: null },
-  { selector: '#score-review-text', origin: null },
+  { selector: '#score-content', origin: null },
   { selector: '#splash-notification', origin: 'top left' },
   { selector: '#clock', origin: 'top left' },
 ];
@@ -835,7 +833,7 @@ const setScaleTransform = (el, origin) => {
 
 // The canvas SubtitlesOctopus creates beside the video, if a song has subtitles.
 const scaleSubtitleCanvas = () => {
-  const canvas = getVideoPlayer().parentNode.querySelector('canvas');
+  const canvas = getVideoPlayer().parentNode.querySelector('.libassjs-canvas');
   if (canvas) setScaleTransform(canvas, 'bottom center');
 }
 

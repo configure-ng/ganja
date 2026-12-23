@@ -1,6 +1,8 @@
 """Play history: session tracking, play recording, and reporting queries."""
 
+import json
 import uuid
+from collections.abc import Callable
 
 from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
@@ -62,6 +64,12 @@ _SUNG = "p.completed = 1"
 # until it ends. Only the play log wants that unresolved row: it is exactly what
 # renders as "Playing".
 _SUNG_OR_PLAYING = "(p.completed = 1 OR p.ended_at IS NULL)"
+
+
+def overall(result: dict) -> int:
+    """The one number a song was given: a duet's is its singers' average."""
+    combined = result["combined"]
+    return result["mics"][0]["score"] if combined is None else combined
 
 
 def _plays_filter(
@@ -127,8 +135,16 @@ class PlayHistoryManager:
     another -- which is the whole of what they are for.
     """
 
-    def __init__(self, db: KaraokeDatabase, events: EventSystem, singers: SingerManager) -> None:
+    def __init__(
+        self,
+        db: KaraokeDatabase,
+        events: EventSystem,
+        singers: SingerManager,
+        get_score: Callable[[], dict | None] = lambda: None,
+    ) -> None:
         self.db = db
+        # The singing scores of the song that just ended (see score_keeper.py).
+        self._get_score = get_score
         self.events = events
         self.singers = singers
         # The play still in flight, or None when nothing is playing. Only the
@@ -456,9 +472,17 @@ class PlayHistoryManager:
         self._resuming = False
         if self._current_play_id is None:
             return
+        completed = reason == "complete"
+        result = self._get_score() if completed else None
         self.db.execute(
-            "UPDATE plays SET ended_at = CURRENT_TIMESTAMP, completed = ? WHERE id = ?",
-            (1 if reason == "complete" else 0, self._current_play_id),
+            "UPDATE plays SET ended_at = CURRENT_TIMESTAMP, completed = ?, score = ?, "
+            "score_details = ? WHERE id = ?",
+            (
+                int(completed),
+                overall(result) if result else None,
+                json.dumps(result["mics"]) if result else None,
+                self._current_play_id,
+            ),
         )
         self._current_play_id = None
         self._current_song_id = None
@@ -542,6 +566,7 @@ class PlayHistoryManager:
         rows = self.db.query(
             f"""
             SELECT p.id, {_local("p.played_at", "played_at")}, si.name AS performer, p.completed,
+                   p.score, p.score_details,
                    -- NULL only while it is actually playing, which is how the
                    -- log tells "singing now" from "was skipped".
                    p.ended_at IS NOT NULL AS has_ended,
@@ -557,7 +582,10 @@ class PlayHistoryManager:
             """,
             params + (limit, offset),
         )
-        return [dict(row) for row in rows]
+        plays = [dict(row) for row in rows]
+        for play in plays:
+            play["score_details"] = json.loads(play["score_details"] or "[]")
+        return plays
 
     def count_plays(
         self,
@@ -708,6 +736,43 @@ class PlayHistoryManager:
         )
         return [dict(row) for row in rows]
 
+    def get_top_scores(self, limit: int = 20, session_uuid: str | None = None) -> list[dict]:
+        """Return the highest scores, each singer's best on each song.
+
+        A song sung over and over would otherwise fill the chart by itself.
+        """
+        where, params = _plays_filter(session_uuid, f"{_SUNG} AND p.score IS NOT NULL")
+        # SQLite takes the bare columns from the row holding the max.
+        rows = self.db.query(
+            f"""
+            SELECT MAX(p.score) AS score, p.song_title AS song, p.youtube_id,
+                   si.name AS performer
+            FROM plays p
+            JOIN singers si ON si.id = p.singer_id
+            {where}
+            GROUP BY {_SONG_KEY}, p.singer_id
+            ORDER BY p.score DESC, p.played_at, p.id
+            LIMIT ?
+            """,
+            params + (limit,),
+        )
+        return [dict(row) for row in rows]
+
+    def best_score_to_beat(self) -> dict | None:
+        """The best score so far on the song being sung, and whose; None if it has none."""
+        rows = self.db.query(
+            f"""
+            SELECT p.score, si.name AS performer
+            FROM plays p
+            JOIN singers si ON si.id = p.singer_id
+            WHERE {_SUNG} AND p.score IS NOT NULL
+              AND {_SONG_KEY} = (SELECT {_SONG_KEY} FROM plays p WHERE p.id = ?)
+            ORDER BY p.score DESC, p.played_at, p.id LIMIT 1
+            """,
+            (self._current_play_id,),
+        )
+        return dict(rows[0]) if rows else None
+
     def delete_play(self, play_id: int) -> bool:
         """Delete a single play from the log."""
         cursor = self.db.execute("DELETE FROM plays WHERE id = ?", (play_id,))
@@ -764,7 +829,7 @@ class PlayHistoryManager:
         rows = self.db.query(
             f"""
             SELECT {_local("p.played_at", "played_at")}, si.name AS performer,
-                   p.song_title AS song
+                   p.song_title AS song, p.score
             FROM plays p
             JOIN singers si ON si.id = p.singer_id
             {where}

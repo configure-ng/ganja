@@ -11,7 +11,9 @@ from pikaraoke.karaoke import Karaoke
 from pikaraoke.lib.auth import public
 from pikaraoke.lib.background_video import video_choices
 from pikaraoke.lib.current_app import get_karaoke_instance, get_site_name
+from pikaraoke.lib.play_history_manager import overall
 from pikaraoke.lib.raspi_wifi_config import get_raspi_wifi_text
+from pikaraoke.lib.score_text import describe_mics, describe_record
 
 _ = flask_babel.gettext
 
@@ -73,17 +75,15 @@ def get_score_phrases():
 @public
 def get_score():
     """Singing scores for the song that just ended, or null to skip the score screen."""
-    result = get_karaoke_instance().score_keeper.result(request.args.get("playback_id"))
+    k = get_karaoke_instance()
+    result = k.score_keeper.result(request.args.get("playback_id"))
     if result is None:
         return jsonify(None)
     return jsonify(
         {
-            "mics": [
-                # MSG: Label for one microphone's score on the score screen, e.g. "Mic 2".
-                {"name": _("Mic %(number)d", number=mic["number"]), "score": mic["score"]}
-                for mic in result["mics"]
-            ],
+            "mics": describe_mics(result["mics"]),
             "combined": result["combined"],
+            "record": describe_record(overall(result), k.play_history.best_score_to_beat()),
         }
     )
 

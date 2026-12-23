@@ -99,7 +99,7 @@ def test_no_mic_means_no_score(monkeypatch):
 
 def test_a_mic_on_but_unsung_scores_zero(monkeypatch):
     assert _Song(monkeypatch).play(mic=silence()) == {
-        "mics": [{"number": 1, "score": 0}],
+        "mics": [{"number": 1, "score": 0, "details": None}],
         "combined": None,
     }
 
@@ -137,7 +137,10 @@ def test_audio_while_paused_is_not_scored(monkeypatch):
 
     song.keeper.feed("mic", (_sing(in_tune)[:CHUNK] * 32767).astype(np.int16).tobytes(), MIC_RATE)
 
-    assert song.keeper.result("PB1") == {"mics": [{"number": 1, "score": 0}], "combined": None}
+    assert song.keeper.result("PB1") == {
+        "mics": [{"number": 1, "score": 0, "details": None}],
+        "combined": None,
+    }
 
 
 def test_result_is_only_for_the_song_that_played(monkeypatch):
@@ -317,3 +320,35 @@ def test_an_octave_slip_inside_a_note_is_put_back():
     assert sk._follow(track, frame, MIC_RATE, 1.02, 0.3, 72.1, gate) == pytest.approx(60.1)
     # After a rest, a new note an octave up is the singer's, not a slip.
     assert sk._follow(track, frame, MIC_RATE, 2.0, 0.3, 72.0, gate) == 72.0
+
+
+def test_a_score_comes_with_how_it_was_reached(monkeypatch):
+    result = _Song(monkeypatch, melody=CHART).play(mic=_sing(_melody_singer()))
+
+    details = result["mics"][0]["details"]
+    assert details["pitch"] >= 90
+    assert {"stability", "vibrato", "expression", "low", "high"} <= details.keys()
+
+
+def test_the_score_kept_is_the_one_shown(monkeypatch):
+    song = _Song(monkeypatch, melody=CHART)
+    shown = song.play(mic=_sing(_melody_singer()))
+    song.keeper.feed("mic", (silence()[:CHUNK] * 32767).astype(np.int16).tobytes(), MIC_RATE)
+
+    assert song.keeper.final_result() == shown
+
+
+def test_without_a_score_screen_the_score_is_still_kept(monkeypatch):
+    song = _Song(monkeypatch, melody=CHART)
+    song.play(mic=_sing(_melody_singer()))
+    song.keeper._shown = None
+
+    assert song.keeper.final_result()["mics"][0]["score"] >= 90
+
+
+def test_a_song_nobody_sang_has_no_score_to_keep(monkeypatch):
+    song = _Song(monkeypatch, melody=CHART)
+    assert song.keeper.final_result() is None
+
+    song.play(mic=silence())
+    assert song.keeper.final_result() is None

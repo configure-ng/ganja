@@ -10,7 +10,7 @@ PiKaraoke is a cross-platform karaoke server that brings the professional "KTV" 
 - 🎹 Live Pitch Shifting: Adjust the key of any song to match your vocal range.
 - 🛠️ Admin Control: Manage the queue and settings via a password-protected admin mode.
 - 📊 Session Management: Every night is recorded automatically—browse the play history, then see which songs and performers topped the charts.
-- 🎯 Hyper-accurate vocal performance scoring system: (not really, it's random. But kind of fun!)
+- 🎯 Real singing scores: sing into a mic and see your score broken down into pitch, stability, long notes, vibrato and expression, and who holds the record on each song.
 - 🐧 Lightweight & Versatile: Runs anywhere from a basic Raspberry Pi to a high-end PC.
 
 Love PiKaraoke? This project is independently maintained and free for everyone to enjoy. If PiKaraoke has made your parties better and you'd like to help keep the project alive and growing, feel free to [buy me a coffee](https://www.buymeacoffee.com/vicwomg)! <br/><br/>
@@ -117,9 +117,13 @@ On Windows and Linux, plug in a USB microphone (such as a Rock Band / SingStar s
 
 ### Singing scores
 
-After each song, every mic that was sung into gets a real score from 0 to 99, and a duet also shows the two singers' combined score. Karaoke tracks carry no melody to compare against, so PiKaraoke listens to the song's music instead: it scores how well each note sung fits the notes the music is playing at that moment, and how much of the song was sung. Singing in tune and all the way through scores high; mumbling, singing off-key or not singing scores low. A mic left near the speakers does not score from what it overhears.
+After each song, every mic that was sung into gets a real score from 0 to 100, and a duet also shows the two singers' combined score. Karaoke tracks carry no melody to compare against, so PiKaraoke listens to the song's music instead: it scores how well each note sung fits the notes the music is playing at that moment, and how much of the song was sung. Singing in tune and all the way through scores high; mumbling, singing off-key or not singing scores low. A mic left near the speakers does not score from what it overhears.
 
 The scoring cannot tell the melody from a harmony line that fits the music, so it rewards singing in tune rather than knowing the tune note for note. With no mic on, no score screen is shown. Turn scores off under Settings > Scoring.
+
+The score screen also shows how the song was sung: pitch, stability (how steadily notes are held), long notes (how fully they are sustained; for songs with a note chart), vibrato and expression (soft against loud), each from 0 to 100, with the vibratos and scoops counted and the lowest and highest note sung. Stability, vibrato and expression can add up to 6 points for a singer who is in tune.
+
+Scores are kept: the score screen tells you the record to beat on the song, **Play History** shows each performance's score (its menu has the breakdown), and **Rankings** lists the top scores, for one session or for all time.
 
 Linux needs `pactl`, which works with both PulseAudio and PipeWire. The installer adds it (`pulseaudio-utils` on Debian/Ubuntu/Raspberry Pi OS, `libpulse` on Arch). On macOS, mic passthrough is opt-in: run `pikaraoke --enable-mic-passthrough`.
 

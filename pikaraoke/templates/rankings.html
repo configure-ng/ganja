@@ -9,7 +9,8 @@
 		var params = $.param({
 			session: {{ selected_session | tojson }},
 			songs: $("#limit-songs").val(),
-			performers: $("#limit-performers").val()
+			performers: $("#limit-performers").val(),
+			scores: $("#limit-scores").val()
 		});
 		window.location.href = "{{ url_for('sessions.rankings') }}?" + params;
 	}
@@ -37,7 +38,7 @@
 </div>
 {% endmacro %}
 
-{# Both charts are ranked lists of a name and a count, so they share a header. #}
+{# Two of the charts are ranked lists of a name and a count, so they share a header. #}
 {% macro ranking_head(what, actions=false) %}
 <thead>
 	<tr>
@@ -134,6 +135,46 @@
 {% else %}
 {# MSG: Shown on the rankings page when no songs have been played yet. #}
 <p>{% trans %}Nothing has been played yet.{% endtrans %}</p>
+{% endif %}
+
+{# Only once something was scored: scores need a microphone, which many go without. #}
+{% if top_scores %}
+{# MSG: Heading for the list of the highest singing scores. #}
+<h2>{% trans %}Top scores{% endtrans %}</h2>
+<table class="table is-striped rankings-table mb-0">
+	<colgroup>
+		<col class="col-rank" />
+		<col />
+		<col />
+		<col class="col-count" />
+	</colgroup>
+	<thead>
+		<tr>
+			<th>{% trans %}Rank{% endtrans %}</th>
+			<th>{% trans %}Song{% endtrans %}</th>
+			<th>{% trans %}Singer{% endtrans %}</th>
+			{# MSG: Ranking table column header for a singing score, 0 to 100. #}
+			<th class="has-text-right">{% trans %}Score{% endtrans %}</th>
+		</tr>
+	</thead>
+	<tbody>
+		{% for entry in top_scores %}
+		<tr>
+			<td>{{ loop.index }}</td>
+			<td>
+				<a href="{{ url_for('sessions.history', song=entry.song,
+					youtube_id=entry.youtube_id or None,
+					session=selected_session or None) }}">{{ entry.song }}</a>
+			</td>
+			<td>
+				<a href="{{ url_for('sessions.history', performer=entry.performer, session=selected_session or None) }}">{{ entry.performer }}</a>
+			</td>
+			<td class="has-text-right">{{ entry.score }}</td>
+		</tr>
+		{% endfor %}
+	</tbody>
+</table>
+{{ limit_select("scores", limits.scores) }}
 {% endif %}
 
 {# MSG: Heading for the list of people who have sung the most songs. #}

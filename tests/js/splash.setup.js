@@ -139,9 +139,7 @@ const TEMPLATE = `
   <audio id="background-music"></audio>
   <div id="screensaver" style="visibility: hidden"><div id="dvd"></div></div>
   <div id="ap-container"></div>
-  <div id="your-score-text"></div>
-  <div id="score-number-text"></div>
-  <div id="score-review-text"></div>
+  <div id="score-content"></div>
 `;
 
 let currentVideoFake = null;

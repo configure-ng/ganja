@@ -344,7 +344,11 @@ class Karaoke:
 
         # Play history recording and reporting (subscribes to song_ended itself)
         self.play_history = PlayHistoryManager(
-            db=self.db, events=self.events, singers=self.singer_manager
+            db=self.db,
+            events=self.events,
+            singers=self.singer_manager,
+            # Bound late: the score keeper is built below.
+            get_score=lambda: self.score_keeper.final_result(),
         )
 
         # Fills songs.duration as songs are played and queued (subscribes itself).

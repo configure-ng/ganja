@@ -1483,3 +1483,89 @@ class TestRenameCurrentPerformer:
         history.record_play(song_id, None, "Davey", "A")
         events.emit("song_ended", "complete")
         assert len(history.get_plays()) == 1
+
+
+class TestScores:
+    """The singing score of a play: kept when it ends, ranked, and there to beat."""
+
+    @pytest.fixture
+    def score(self):
+        """The scores the next song will end with; None when nobody sang."""
+        return {"result": None}
+
+    @pytest.fixture
+    def history(self, db, events, score):
+        singers = SingerManager(db, events, lambda p: p)
+        return PlayHistoryManager(db, events, singers, get_score=lambda: score["result"])
+
+    @pytest.fixture
+    def sing_for(self, history, events, score):
+        def _sing(performer, points, title="Song", reason="complete"):
+            mics = [{"number": 1, "score": points, "details": {"pitch": points}}]
+            score["result"] = {"mics": mics, "combined": None}
+            history.record_play(None, None, performer, title)
+            events.emit("song_ended", reason)
+
+        return _sing
+
+    def test_a_score_is_kept_with_its_play(self, history, sing_for):
+        sing_for("Alice", 82)
+
+        (play,) = history.get_plays()
+        assert play["score"] == 82
+        assert play["score_details"] == [{"number": 1, "score": 82, "details": {"pitch": 82}}]
+
+    def test_a_duet_keeps_the_combined_score(self, history, events, score):
+        mics = [{"number": n, "score": s, "details": {}} for n, s in ((1, 90), (2, 70))]
+        score["result"] = {"mics": mics, "combined": 80}
+        history.record_play(None, None, "Alice", "Song")
+        events.emit("song_ended", "complete")
+
+        assert history.get_plays()[0]["score"] == 80
+
+    def test_a_song_nobody_sang_into_a_mic_has_none(self, history, sing):
+        sing(None, None, "Alice", "Song")
+
+        (play,) = history.get_plays()
+        assert play["score"] is None and play["score_details"] == []
+        assert history.get_top_scores() == []
+
+    def test_a_skipped_song_is_not_scored(self, history, sing_for):
+        sing_for("Alice", 82, reason="skip")
+
+        assert history.get_plays()[0]["score"] is None
+
+    def test_top_scores_hold_each_singers_best_on_each_song(self, history, sing_for):
+        for performer, points, title in [
+            ("Alice", 70, "Song"),
+            ("Alice", 90, "Song"),
+            ("Alice", 60, "Other"),
+            ("Bob", 80, "Song"),
+        ]:
+            sing_for(performer, points, title)
+
+        top = [(t["score"], t["performer"], t["song"]) for t in history.get_top_scores()]
+        assert top == [(90, "Alice", "Song"), (80, "Bob", "Song"), (60, "Alice", "Other")]
+        assert len(history.get_top_scores(limit=1)) == 1
+
+    def test_top_scores_can_be_of_one_session(self, history, sing_for):
+        sing_for("Alice", 90)
+        tonight = history.start_session("Tonight")
+        sing_for("Bob", 50)
+
+        assert [t["performer"] for t in history.get_top_scores(session_uuid=tonight)] == ["Bob"]
+
+    def test_the_score_to_beat_is_the_best_on_the_song_being_sung(self, history, sing_for):
+        sing_for("Alice", 70)
+        sing_for("Bob", 85)
+        sing_for("Cat", 99, title="Other")
+
+        history.record_play(None, None, "Dan", "Song")
+        assert history.best_score_to_beat() == {"score": 85, "performer": "Bob"}
+
+    def test_a_song_never_scored_has_nothing_to_beat(self, history, sing_for):
+        assert history.best_score_to_beat() is None
+        sing_for("Alice", 70)
+
+        history.record_play(None, None, "Dan", "New")
+        assert history.best_score_to_beat() is None

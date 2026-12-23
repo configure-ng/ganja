@@ -36,6 +36,7 @@ class RankingsQuery(Schema):
 
     songs = fields.Integer(load_default=20, validate=validate.OneOf(_RANKING_SIZES))
     performers = fields.Integer(load_default=20, validate=validate.OneOf(_RANKING_SIZES))
+    scores = fields.Integer(load_default=20, validate=validate.OneOf(_RANKING_SIZES))
     session = fields.String(load_default="", metadata={"description": "Session UUID filter"})
 
 
@@ -94,7 +95,7 @@ def history(query):
 @public
 @sessions_bp.arguments(RankingsQuery, location="query")
 def rankings(query):
-    """Most-played songs and most active performers, all time or by session."""
+    """Most-played songs, best scores and most active performers, all time or by session."""
     k = get_karaoke_instance()
     session_uuid = query["session"] or None
     return render_template(
@@ -106,6 +107,7 @@ def rankings(query):
         top_performers=k.play_history.get_singers(
             session_uuid, limit=query["performers"], completed_only=True
         ),
+        top_scores=k.play_history.get_top_scores(query["scores"], session_uuid),
         sessions=_filter_sessions(),
         selected_session=query["session"],
         limits=query,

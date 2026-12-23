@@ -14,26 +14,44 @@ function getScoreData(scoreValue) {
 
 const formatScore = (value) => String(value).padStart(2, "0");
 
-async function showFinalScoreWithAudio(
-  scoreTextElement,
-  scoreValue,
-  scoreReviewElement,
-  scoreData,
-  applauseElement,
-  micsText
-) {
-  scoreTextElement.text(formatScore(scoreValue));
-  scoreReviewElement.text(scoreData.review);
-  $("#score-mics-text").text(micsText);
-  launchFireworkShow(scoreValue);
-  // The song's end report waits behind this, so applause that never plays or
-  // never finishes must not hold the score screen open. The clips run under 8s.
-  const applauseTimeout = 10000;
-  return new Promise((resolve) => {
-    applauseElement.onended = resolve;
-    setTimeout(resolve, applauseTimeout);
-    applauseElement.play().catch((e) => console.log("Applause blocked", e));
+// Long enough to read the analysis and hear the applause out.
+const SCORE_SHOWN_MS = 9000;
+
+// One mic's column: its qualities as bars, and what was heard. The name is only
+// needed to tell mics apart, so a lone singer's is left out.
+function renderMic(mic, isDuet) {
+  const $mic = $("<div>").addClass("score-mic");
+  if (isDuet) {
+    $("<div>")
+      .addClass("has-text-weight-bold mb-2")
+      .text(`${mic.name}: ${formatScore(mic.score)}`)
+      .appendTo($mic);
+  }
+  mic.qualities.forEach(({ label, value }) => {
+    $("<div>")
+      .addClass("score-quality")
+      .append(
+        $("<span>").text(label),
+        $("<progress>").addClass("progress is-success is-small mb-0").attr({ value, max: 100 }),
+        $("<span>").addClass("has-text-right").text(value)
+      )
+      .appendTo($mic);
   });
+  $("<div>").addClass("mt-2").text(mic.facts.join("   \u00b7   ")).appendTo($mic);
+  return $mic;
+}
+
+async function showFinalScoreWithAudio(result, scoreValue, scoreData, applauseElement) {
+  $("#score-number-text").text(formatScore(scoreValue));
+  $("#score-review-text").text(scoreData.review);
+  $("#score-record-text").text(result.record);
+  const heard = result.mics.filter((mic) => mic.qualities.length);
+  $("#score-mics").append(heard.map((mic) => renderMic(mic, result.mics.length > 1)));
+  launchFireworkShow(scoreValue);
+  // The song's end report waits behind this, so it is timed by the clock: the
+  // applause (under 8s) may be blocked or never finish.
+  applauseElement.play().catch((e) => console.log("Applause blocked", e));
+  return new Promise((resolve) => setTimeout(resolve, SCORE_SHOWN_MS));
 }
 
 async function rotateScore(scoreTextElement, duration) {
@@ -58,8 +76,8 @@ async function rotateScore(scoreTextElement, duration) {
   }
 }
 
-// result: the server's scores, {mics: [{name, score}], combined}. A duet shows
-// the combined score, with each mic's own beneath it.
+// result: the server's scores, {mics: [{name, score, qualities, facts}], combined,
+// record}. A duet shows the combined score, with each mic's own beneath it.
 async function startScore(staticPath, result) {
   try {
     const r = await fetch(PikaraokeConfig.scorePhrasesUrl);
@@ -70,14 +88,9 @@ async function startScore(staticPath, result) {
 
   const scoreElement = $("#score");
   const scoreTextElement = $("#score-number-text");
-  const scoreReviewElement = $("#score-review-text");
 
   const scoreValue = result.combined ?? result.mics[0].score;
   const scoreData = getScoreData(scoreValue);
-  const micsText =
-    result.mics.length > 1
-      ? result.mics.map((m) => `${m.name}: ${formatScore(m.score)}`).join("   \u00b7   ")
-      : "";
 
   const drums = new Audio(staticPath + "sounds/score-drums.mp3");
   // Pre-create applause audio NOW to capture the user activation window
@@ -90,15 +103,8 @@ async function startScore(staticPath, result) {
   const drumDuration = 4100;
 
   await rotateScore(scoreTextElement, drumDuration);
-  await showFinalScoreWithAudio(
-    scoreTextElement,
-    scoreValue,
-    scoreReviewElement,
-    scoreData,
-    applause,
-    micsText
-  );
-  scoreReviewElement.text("");
-  $("#score-mics-text").text("");
+  await showFinalScoreWithAudio(result, scoreValue, scoreData, applause);
+  $("#score-review-text, #score-record-text").text("");
+  $("#score-mics").empty();
   scoreElement.hide();
 }

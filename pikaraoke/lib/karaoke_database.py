@@ -174,7 +174,7 @@ CREATE TABLE IF NOT EXISTS plays (
     played_at TEXT DEFAULT CURRENT_TIMESTAMP,
     ended_at TEXT,
     completed INTEGER DEFAULT 0,
-    -- The singing score, 0-99, and how it was reached as JSON (see
+    -- The singing score, 0-100, and how it was reached as JSON (see
     -- score_keeper.py); NULL when no mic was sung into.
     score INTEGER,
     score_details TEXT,

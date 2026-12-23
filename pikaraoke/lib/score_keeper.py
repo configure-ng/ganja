@@ -4,7 +4,8 @@ Mic audio is pitch-tracked while a song plays, streamed to the TV as it comes
 (for the note guide), and scored when the song ends. A song with a note chart
 is scored by the notes of its melody hit; one without, by how well the singing
 fits the backing track's harmony, analysed when the song starts (see pitch.py).
-Nothing is scored without a mic, so the score screen is skipped.
+How it was sung (singing_analysis.py) earns a few points more. Nothing is
+scored without a mic, so the score screen is skipped.
 """
 
 import logging
@@ -21,6 +22,7 @@ from gevent import spawn
 from pikaraoke.lib import pitch
 from pikaraoke.lib.chart import MelodyIndex, Note, fold_octave
 from pikaraoke.lib.events import EventSystem
+from pikaraoke.lib.singing_analysis import Voice, analyse
 
 _FRAME_HOP_S = 0.02
 # Each frame's harmony is the backing averaged over this many chroma rows
@@ -49,6 +51,8 @@ _FIT_OF_NO_SKILL = 0.15
 _FIT_OF_FULL_SKILL = 0.5
 # Share of the score that showing up and singing earns, accuracy the rest.
 _EFFORT_SHARE = 0.15
+# Points a singer in tune earns on top, for full marks in each quality.
+_BONUS_POINTS = {"stability": 2, "vibrato": 2, "expression": 2}
 
 # A chart note counts as sung in full when this share of it carries singing on
 # the note: consonants, breaths and onsets take the rest.
@@ -123,6 +127,14 @@ class _Backing:
 
 
 @dataclass
+class _MicScore:
+    score: int
+    sung_s: float
+    # The qualities behind the score; None when nothing was sung.
+    details: dict | None
+
+
+@dataclass
 class Melody:
     """A song's chart notes, in its recording's time, and the offset onto the video."""
 
@@ -155,6 +167,7 @@ class ScoreKeeper:
         self._melody: MelodyIndex | None = None
         self._mics: dict[str, _MicTrack] = {}
         self._anchor: tuple[float, float] | None = None
+        self._shown: dict | None = None
         # Set to a folder to keep each song's raw mic audio, for tuning.
         self._record_dir = os.environ.get("PIKARAOKE_RECORD_MICS")
         events.on("playback_started", self._on_playback_started)
@@ -167,6 +180,7 @@ class ScoreKeeper:
         self._melody = None
         self._mics = {}
         self._anchor = None
+        self._shown = None
         if not self._is_enabled():
             return
         melody = self._get_melody(playback.file_path) if playback.file_path else None
@@ -267,9 +281,9 @@ class ScoreKeeper:
     def result(self, playback_id: str | None) -> dict | None:
         """Scores for the song with this playback id, or None if there is nothing to score.
 
-        One {"number", "score"} per singing mic, numbered in mic-name order so a
-        mic keeps its number whoever sings, and their average when there are
-        several. Mics on but silent show only if nobody sang.
+        One {"number", "score", "details"} per singing mic, numbered in mic-name
+        order so a mic keeps its number whoever sings, and their average when
+        there are several. Mics on but silent show only if nobody sang.
         """
         if playback_id is None or playback_id != self._playback_id:
             return None
@@ -277,28 +291,60 @@ class ScoreKeeper:
             return None
 
         scored = [
-            (number, mic, *self._score(track))
+            (number, mic, self._score(track))
             for number, (mic, track) in enumerate(sorted(self._mics.items()), start=1)
         ]
-        singers = [entry for entry in scored if entry[3] >= _MIN_SUNG_S]
-        shown = singers or scored
-        logging.info(f"Score: {', '.join(f'{mic}={score}' for _, mic, score, _ in shown)}")
-        scores = [score for _, _, score, _ in shown]
-        return {
-            "mics": [{"number": number, "score": score} for number, _, score, _ in shown],
+        shown = [entry for entry in scored if entry[2].sung_s >= _MIN_SUNG_S] or scored
+        logging.info(f"Score: {', '.join(f'{mic}={result.score}' for _, mic, result in shown)}")
+        scores = [result.score for _, _, result in shown]
+        self._shown = {
+            "mics": [
+                {"number": number, "score": result.score, "details": result.details}
+                for number, _, result in shown
+            ],
             "combined": round(sum(scores) / len(scores)) if len(scores) > 1 else None,
         }
+        return self._shown
 
-    def _score(self, track: _MicTrack) -> tuple[int, float]:
-        """A mic's score from 0 to 99, and how many seconds of singing it carried."""
+    def final_result(self) -> dict | None:
+        """The scores to keep for the song that just ended: those its score screen
+        showed, or worked out now if it had none. None if nobody sang."""
+        result = self._shown or self.result(self._playback_id)
+        if result is None or all(mic["details"] is None for mic in result["mics"]):
+            return None
+        return result
+
+    def _score(self, track: _MicTrack) -> _MicScore:
+        """A mic's score from 0 to 100, and how it was reached."""
         if not track.levels:
-            return 0, 0.0
+            return _MicScore(0, 0.0, None)
         if self._melody is not None:
-            return self._score_notes(track, self._melody)
-        return self._score_harmony(track, self._backing)
+            accuracy, participation, sung_s = self._judge_notes(track, self._melody)
+        else:
+            accuracy, participation, sung_s = self._judge_harmony(track, self._backing)
+        if sung_s < _MIN_SUNG_S:
+            return _MicScore(self._points(accuracy, participation), sung_s, None)
+        voice = Voice(
+            positions=np.array(track.positions),
+            notes=np.array([np.nan if n is None else n for n in track.live]),
+            levels=np.array(track.levels),
+            hop=_FRAME_HOP_S,
+        )
+        details = {"pitch": int(round(100 * accuracy)), **analyse(voice, self._melody)}
+        bonus = accuracy * sum(details[k] / 100 * points for k, points in _BONUS_POINTS.items())
+        return _MicScore(self._points(accuracy, participation, bonus), sung_s, details)
 
-    def _score_notes(self, track: _MicTrack, melody: MelodyIndex) -> tuple[int, float]:
-        """Scored by the chart: how much of each note was sung on it, octave aside."""
+    @staticmethod
+    def _points(accuracy: float, participation: float, bonus: float = 0.0) -> int:
+        base = 99 * (_EFFORT_SHARE + (1 - _EFFORT_SHARE) * accuracy)
+        return min(100, int(round((base + bonus) * participation)))
+
+    def _judge_notes(self, track: _MicTrack, melody: MelodyIndex) -> tuple[float, float, float]:
+        """Accuracy by the chart: how much of each note was sung on it, octave aside.
+
+        With it, how much of the song was taken part in (notes left out already
+        cost accuracy, so all of it), and the seconds sung.
+        """
         levels = np.array(track.levels)
         gate = _gate(levels)
         sung = np.zeros(len(melody))
@@ -316,26 +362,22 @@ class ScoreKeeper:
                 -0.5 * (max(0.0, off - _NOTE_SLACK) / _NOTE_TOLERANCE) ** 2
             )
 
-        if sung_s < _FRAME_HOP_S:
-            return 0, 0.0
         # Only the notes in the stretch the mic listened to count.
         start, end = min(track.positions), max(track.positions)
         heard = [i for i in range(len(melody)) if start <= melody.start(i) < end]
-        if not heard:
-            return 0, sung_s
+        if not heard or sung_s == 0:
+            return 0.0, 0.0, sung_s
         lengths = np.array([melody.length(i) for i in heard])
         shares = np.minimum(1.0, sung[heard] / (_FULL_NOTE_SHARE * lengths))
-        accuracy = np.clip(
-            (np.average(shares, weights=lengths) - _NOTES_OF_NO_SKILL)
-            / (_NOTES_OF_FULL_SKILL - _NOTES_OF_NO_SKILL),
-            0,
-            1,
-        )
-        score = 99 * (_EFFORT_SHARE + (1 - _EFFORT_SHARE) * accuracy)
-        return int(round(score)), sung_s
+        hit = float(np.average(shares, weights=lengths))
+        span = _NOTES_OF_FULL_SKILL - _NOTES_OF_NO_SKILL
+        return float(np.clip((hit - _NOTES_OF_NO_SKILL) / span, 0, 1)), 1.0, sung_s
 
-    def _score_harmony(self, track: _MicTrack, backing: _Backing) -> tuple[int, float]:
-        """Scored by the backing track: how well the notes sung fit its chords."""
+    def _judge_harmony(self, track: _MicTrack, backing: _Backing) -> tuple[float, float, float]:
+        """Accuracy by the backing track: how well the notes sung fit its chords.
+
+        With it, how much of the song was taken part in, and the seconds sung.
+        """
         levels = np.array(track.levels)
         gate = _gate(levels)
 
@@ -352,15 +394,13 @@ class ScoreKeeper:
             fits.append(pitch.harmony_fit(note, pitch.harmony_profile(local, backing.song_profile)))
 
         if not fits:
-            return 0, 0.0
+            return 0.0, 0.0, 0.0
         sung_s = len(fits) * _FRAME_HOP_S
         listened_s = max(track.positions) - min(track.positions)
         participation = min(1.0, sung_s / max(_FULL_PARTICIPATION * listened_s, _MIN_SUNG_S))
-        accuracy = np.clip(
-            (np.mean(fits) - _FIT_OF_NO_SKILL) / (_FIT_OF_FULL_SKILL - _FIT_OF_NO_SKILL), 0, 1
-        )
-        score = 99 * (_EFFORT_SHARE + (1 - _EFFORT_SHARE) * accuracy) * participation
-        return int(round(score)), sung_s
+        span = _FIT_OF_FULL_SKILL - _FIT_OF_NO_SKILL
+        accuracy = float(np.clip((np.mean(fits) - _FIT_OF_NO_SKILL) / span, 0, 1))
+        return accuracy, participation, sung_s
 
 
 def _gate(levels: np.ndarray, under_loud: float = _GATE_UNDER_LOUD) -> float:

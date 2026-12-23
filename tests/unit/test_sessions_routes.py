@@ -114,7 +114,9 @@ class TestPublicPlayLog:
     of the page. Everything around it stays with the host."""
 
     def test_guests_can_read_the_log(self, client, karaoke):
-        karaoke.play_history.get_plays.return_value = [{"id": 1, "song": "A Song"}]
+        karaoke.play_history.get_plays.return_value = [
+            {"id": 1, "song": "A Song", "score": None, "score_details": []}
+        ]
         karaoke.play_history.count_plays.return_value = 1
 
         response = client.get("/api/history/plays")
@@ -202,8 +204,13 @@ class TestPublicPlayLog:
 # What export_plays() hands the exporters: performances only, so there is no
 # status to render.
 EXPORTED_PLAYS = [
-    {"played_at": "2026-03-05 21:00:00", "performer": "Alice", "song": "Artist - Song"},
-    {"played_at": "2026-03-05 21:05:00", "performer": "Bob", "song": "Another Song"},
+    {
+        "played_at": "2026-03-05 21:00:00",
+        "performer": "Alice",
+        "song": "Artist - Song",
+        "score": 87,
+    },
+    {"played_at": "2026-03-05 21:05:00", "performer": "Bob", "song": "Another Song", "score": None},
 ]
 
 
@@ -219,10 +226,10 @@ class TestExport:
         assert "attachment" in response.headers["Content-Disposition"]
         # No status column: export_plays() returns songs sung through, so it
         # would read "Played" the whole way down.
-        assert "Played At,Performer,Song" in body
+        assert "Played At,Performer,Song,Score" in body
         assert "Status" not in body
-        assert "2026-03-05 21:00:00,Alice,Artist - Song" in body
-        assert "2026-03-05 21:05:00,Bob,Another Song" in body
+        assert "2026-03-05 21:00:00,Alice,Artist - Song,87" in body
+        assert "2026-03-05 21:05:00,Bob,Another Song," in body
 
     def test_txt_contents(self, admin_client, karaoke):
         karaoke.play_history.export_plays.return_value = EXPORTED_PLAYS
@@ -252,6 +259,7 @@ class TestExport:
                 "played_at": "2026-03-05 21:00:00",
                 "performer": f'{prefix}HYPERLINK("http://evil/","Alice")',
                 "song": f"{prefix}cmd|'/c calc'!A1",
+                "score": None,
             }
         ]
 
@@ -266,7 +274,7 @@ class TestExport:
 
         body = admin_client.get("/api/history/export/abc").data.decode()
 
-        assert "2026-03-05 21:00:00,Alice,Artist - Song" in body
+        assert "2026-03-05 21:00:00,Alice,Artist - Song,87" in body
 
     def test_bad_format_rejected(self, admin_client, karaoke):
         karaoke.play_history.export_plays.return_value = []
@@ -290,7 +298,7 @@ class TestExport:
         response = admin_client.get("/api/history/export/quiet")
 
         assert response.status_code == 200
-        assert "Played At,Performer,Song" in response.data.decode()
+        assert "Played At,Performer,Song,Score" in response.data.decode()
 
 
 class TestSessionName:
