@@ -66,11 +66,13 @@ _DRIFT_SLACK_BLOCKS = 4
 _HOTPLUG_POLL_SECONDS = 2.0
 
 # Mic audio copied out for scoring: pitch needs no higher rate than this, and
-# delivery every _CAPTURE_POLL_SECONDS keeps scoring current without busy work.
+# delivery every _CAPTURE_POLL_SECONDS, a pitch frame's worth, keeps the sung line
+# on the TV close behind the voice.
 _CAPTURE_SAMPLERATE = 16000
-_CAPTURE_POLL_SECONDS = 0.05
+_CAPTURE_POLL_SECONDS = 0.02
+_CAPTURE_LATENCY_MS = 10
 # Undelivered capture chunks kept per mic before the oldest go (a few seconds).
-_CAPTURE_BACKLOG_CHUNKS = 200
+_CAPTURE_BACKLOG_CHUNKS = 400
 
 # Windows virtual/alias device names that duplicate real devices
 _VIRTUAL_INPUT_DEVICE_NAMES = {
@@ -676,7 +678,7 @@ class SoundManager:
                         "--format=s16le",
                         f"--rate={_CAPTURE_SAMPLERATE}",
                         "--channels=1",
-                        "--latency-msec=50",
+                        f"--latency-msec={_CAPTURE_LATENCY_MS}",
                     ],
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
@@ -821,8 +823,8 @@ def _close_streams(streams: list) -> None:
 
 
 def _read_capture(tap: _Tap) -> None:
-    """Collect a parec recording until it is stopped."""
-    while chunk := tap.process.stdout.read(_CAPTURE_SAMPLERATE // 10):
+    """Collect a parec recording, as it comes, until it is stopped."""
+    while chunk := tap.process.stdout.read1(_CAPTURE_SAMPLERATE // 10):
         tap.chunks.append(chunk)
 
 

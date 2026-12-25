@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from gevent import spawn
+
 from pikaraoke.pipeline.config import PipelineConfig
 
 
@@ -55,24 +57,27 @@ class PipelineCancelled(Exception):
 class CancelToken:
     """Cancellation for one song's run, and the phase it has reached.
 
-    ``cancelled`` is set before the open activity is told to stop, so the
-    activity sees it however its work ends.
+    ``cancelled`` is set before the open activities are told to stop, so each
+    sees it however its work ends.
     """
 
     on_phase: Callable[[Phase], None] | None = None
     cancelled: bool = False
     phase: Phase | None = None
-    _active: Cancellable | None = None
+    _active: list[Cancellable] = field(default_factory=list)
 
     @contextmanager
-    def activity(self, phase: Phase, target: Cancellable | None = None):
+    def activity(self, phase: Phase | None, target: Cancellable | None = None):
         """Run a step that ``target`` can stop; raises PipelineCancelled if
-        the run was cancelled before or during it."""
+        the run was cancelled before or during it. Work done beside the step
+        shown (see Background) has no phase of its own."""
         self.check()
-        self.phase = phase
-        self._active = target
-        if self.on_phase is not None:
-            self.on_phase(phase)
+        if target is not None:
+            self._active.append(target)
+        if phase is not None:
+            self.phase = phase
+            if self.on_phase is not None:
+                self.on_phase(phase)
         try:
             yield
         except Exception:
@@ -80,7 +85,8 @@ class CancelToken:
                 raise PipelineCancelled() from None
             raise
         finally:
-            self._active = None
+            if target is not None:
+                self._active.remove(target)
         self.check()
 
     def check(self) -> None:
@@ -89,8 +95,32 @@ class CancelToken:
 
     def cancel(self) -> None:
         self.cancelled = True
-        if self._active is not None:
-            self._active.cancel()
+        for target in list(self._active):
+            target.cancel()
+
+
+class Background:
+    """Work done beside a run's stages: started now, its result taken later."""
+
+    def __init__(self, work: Callable[[], Any]) -> None:
+        self._value: Any = None
+        self._error: Exception | None = None
+        self._greenlet = spawn(self._run, work)
+
+    def _run(self, work: Callable[[], Any]) -> None:
+        try:
+            self._value = work()
+        except Exception as e:  # raised where the result is taken
+            self._error = e
+
+    def wait(self) -> None:
+        self._greenlet.join()
+
+    def result(self) -> Any:
+        self.wait()
+        if self._error is not None:
+            raise self._error
+        return self._value
 
 
 @dataclass

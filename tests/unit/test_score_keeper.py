@@ -60,6 +60,8 @@ class _Song:
         monkeypatch.setattr(
             sk, "decode_audio", lambda path: _backing() if backing is None else backing
         )
+        self.now = 100.0
+        monkeypatch.setattr(sk.time, "monotonic", lambda: self.now)
         self.events = EventSystem()
         self.state = PlaybackState("PB1", "/songs/song.mp4", semitones, None, False)
         self.captures = []
@@ -77,6 +79,7 @@ class _Song:
     def play(self, **mics: np.ndarray) -> dict | None:
         self.events.emit("playback_started")
         for start in range(0, int(SONG_S * MIC_RATE), CHUNK):
+            self.now += CHUNK / MIC_RATE
             self.state.position = (start + CHUNK) / MIC_RATE
             for mic, signal in mics.items():
                 chunk = np.clip(signal[start : start + CHUNK], -1, 1)
@@ -119,6 +122,16 @@ def test_an_unused_mic_leaves_the_duet_but_keeps_numbering(monkeypatch):
 
     assert [mic["number"] for mic in result["mics"]] == [2]
     assert result["combined"] is None
+
+
+def test_a_mic_that_only_caught_a_little_of_the_song_leaves_the_duet(monkeypatch):
+    monkeypatch.setattr(sk, "_MIN_SUNG_S", 0.2)
+    caught = silence()
+    caught[: MIC_RATE // 2] += _tone(60, 0.5, MIC_RATE) * 0.1
+
+    result = _Song(monkeypatch).play(a=_sing(in_tune), b=caught)
+
+    assert [mic["number"] for mic in result["mics"]] == [1] and result["combined"] is None
 
 
 def test_singing_follows_a_key_change(monkeypatch):
@@ -285,12 +298,17 @@ def test_a_soft_low_note_after_loud_singing_still_shows(monkeypatch):
     loud = _tone(67, 2.0, MIC_RATE, harmonics=8)
     soft = _tone(43, 2.0, MIC_RATE, harmonics=8)
     voice = np.concatenate(
-        [loud / np.abs(loud).max() * 0.4, soft / np.abs(soft).max() * 0.06, np.zeros(4 * MIC_RATE)]
+        [
+            np.zeros(MIC_RATE // 2),
+            loud / np.abs(loud).max() * 0.4,
+            soft / np.abs(soft).max() * 0.06,
+            np.zeros(4 * MIC_RATE),
+        ]
     )
     song = _Song(monkeypatch)
     song.play(a=voice + RNG.normal(0, 0.002, len(voice)))
 
-    low = [note for t, note in _live(song) if 2.3 < t < 3.8]
+    low = [note for t, note in _live(song) if 2.8 < t < 4.3]
     shown = [note for note in low if note is not None]
     assert len(shown) > 0.9 * len(low)
     assert abs(np.median(shown) - 43) < 0.3
@@ -313,13 +331,67 @@ def test_a_note_is_followed_through_a_rough_patch_but_silence_ends_it(monkeypatc
 
 
 def test_an_octave_slip_inside_a_note_is_put_back():
-    track = sk._MicTrack(samplerate=MIC_RATE)
-    frame = _tone(60, 0.05, MIC_RATE)
+    """A frame whose overtone drowns the note is the note being sung, not a leap."""
+    track = sk._MicTrack(MIC_RATE)
+    sung = _tone(60, 0.05, MIC_RATE)
+    overtone = _tone(72, 0.05, MIC_RATE, harmonics=1) + 0.25 * _tone(60, 0.05, MIC_RATE, 1)
     gate = 0.01
-    assert sk._follow(track, frame, MIC_RATE, 1.0, 0.3, 60.0, gate) == 60.0
-    assert sk._follow(track, frame, MIC_RATE, 1.02, 0.3, 72.1, gate) == pytest.approx(60.1)
+
+    assert sk._follow(track, sung, MIC_RATE, 1.0, 0.3, gate) == pytest.approx(60, abs=0.1)
+    assert sk._follow(track, overtone, MIC_RATE, 1.02, 0.3, gate) == pytest.approx(60, abs=0.2)
     # After a rest, a new note an octave up is the singer's, not a slip.
-    assert sk._follow(track, frame, MIC_RATE, 2.0, 0.3, 72.0, gate) == 72.0
+    assert sk._follow(track, overtone, MIC_RATE, 2.0, 0.3, gate) == pytest.approx(72, abs=0.2)
+
+
+def test_soft_singing_shows_but_the_speakers_do_not(monkeypatch):
+    song = _Song(monkeypatch)
+    soft = _sing(in_tune, level=0.02) - RNG.normal(0, 0.0015, int(SONG_S * MIC_RATE))
+    room = np.resize(_tone(60, 1.0, MIC_RATE), int(SONG_S * MIC_RATE)) * 0.003
+
+    song.play(sung=soft, table=room + RNG.normal(0, 0.0005, len(room)))
+
+    frames = {1: [], 2: []}
+    for message in song.pitches:
+        frames[message["mic"]] += message["frames"]
+    assert np.mean([note is not None for t, note in frames[1] if 0.1 < t % 0.5 < 0.35]) > 0.8
+    # Once a moment of the room has been heard, it is known for what it is.
+    assert all(note is None for t, note in frames[2] if t > 1)
+
+
+def test_frames_are_timed_by_when_they_were_sung_however_late_they_come(monkeypatch):
+    """Deliveries and position reports both come late, by more or by less."""
+    song = _Song(monkeypatch)
+    song.events.emit("playback_started")
+    # One note begins at 5 s.
+    voice = np.concatenate([np.zeros(5 * MIC_RATE), _tone(57, 3.0, MIC_RATE) * 0.1])
+    voice += RNG.normal(0, 0.0005, len(voice))
+    start = song.now
+    for at in range(0, len(voice), CHUNK):
+        sung = (at + CHUNK) / MIC_RATE
+        song.now = start + sung + sk._CAPTURE_DELAY_S + RNG.uniform(0, 0.03)
+        if int(sung) != int(song.state.position or -1):
+            song.state.position = song.now - start - RNG.uniform(0, 0.02)
+        song.keeper.feed(
+            "mic", (voice[at : at + CHUNK] * 32767).astype(np.int16).tobytes(), MIC_RATE
+        )
+
+    frames = _live(song)[100:]
+    gaps = np.diff([t for t, _ in frames])
+    assert gaps.min() > 0.01 and gaps.max() < 0.03
+    assert next(t for t, note in frames if note is not None) == pytest.approx(5.0, abs=0.03)
+
+
+def test_the_song_clock_follows_a_seek_and_a_new_tempo():
+    clock = sk._SongClock()
+    clock.report(10.0, 1.0, now=50.0)
+    clock.report(10.96, 1.0, now=51.0)  # 40 ms late: the earlier report is nearer
+    assert clock.position(51.5) == pytest.approx(11.5)
+
+    clock.report(30.0, 1.0, now=52.0)
+    assert clock.position(52.5) == pytest.approx(30.5)
+
+    clock.report(31.0, 0.8, now=53.0)
+    assert clock.position(54.0) == pytest.approx(31.8)
 
 
 def test_a_score_comes_with_how_it_was_reached(monkeypatch):

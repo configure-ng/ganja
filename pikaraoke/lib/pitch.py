@@ -20,11 +20,16 @@ _CHROMA_BATCH = 256
 # Range of a singing voice, bass to soprano.
 MIN_VOICE_HZ = 70.0
 MAX_VOICE_HZ = 1100.0
-# YIN aperiodicity at or under which a frame counts as a sung note.
-_YIN_THRESHOLD = 0.2
-# A looser one, for frames carrying on a note already being sung: a soft,
-# low or breathy stretch of a note that has clearly begun.
-YIN_HOLD_THRESHOLD = 0.4
+# Mics are listened to in this band. The breath, hiss, hum and rumble outside it
+# hide a voice's pitch: on a real vocal, the frames with a clear one (YIN's
+# aperiodicity under 0.2) went from 64% to 88%.
+_VOICE_BAND_HZ = (70.0, 1000.0)
+_VOICE_FILTER_S = 0.01
+# Pitch needs no higher rate than this.
+_VOICE_SAMPLERATE = 16000
+# A period repeats at its multiples too: of dips about as deep, the shortest is
+# the voice's own.
+_SAME_DEPTH = 0.2
 
 # How far, in semitones, a sung note may stray and still count as on the note.
 _PITCH_TOLERANCE = 0.4
@@ -77,14 +82,37 @@ def _contrast(chroma: np.ndarray) -> np.ndarray:
     return standout / peak if peak > 0 else standout
 
 
-def detect_pitch(
-    frame: np.ndarray, samplerate: int, threshold: float = _YIN_THRESHOLD
-) -> float | None:
-    """Fundamental frequency of a sung frame in Hz (YIN), or None if unpitched.
+class VoiceFilter:
+    """Turns a mic's audio, a chunk at a time, into the band a voice's pitch is in."""
 
-    The frame must span at least pitch_frame_length(samplerate) samples. A
-    higher threshold also accepts rougher, breathier or quieter frames, at
-    more risk of taking noise for a note.
+    def __init__(self, samplerate: int) -> None:
+        self._step = max(1, samplerate // _VOICE_SAMPLERATE)
+        self.samplerate = samplerate // self._step
+        half = int(samplerate * _VOICE_FILTER_S / 2)
+        # How long after it is sung a sound comes out.
+        self.delay = half / samplerate
+        t = np.arange(-half, half + 1) / samplerate
+        low, high = _VOICE_BAND_HZ
+        band = 2 * high * np.sinc(2 * high * t) - 2 * low * np.sinc(2 * low * t)
+        self._kernel = band * np.hanning(len(t) + 2)[1:-1] / samplerate
+        self._pending = np.zeros(2 * half)
+
+    def __call__(self, samples: np.ndarray) -> np.ndarray:
+        heard = np.concatenate((self._pending, samples))
+        reach = len(self._kernel) - 1
+        count = max(0, -(-(len(heard) - reach) // self._step))
+        self._pending = heard[count * self._step :]
+        if count == 0:
+            return np.zeros(0)
+        return np.convolve(heard, self._kernel, "valid")[:: self._step]
+
+
+def pitch_candidates(frame: np.ndarray, samplerate: int) -> tuple[np.ndarray, np.ndarray]:
+    """The pitches a frame may be sung at, as MIDI notes, and how rough each
+    would make the voice (YIN's aperiodicity: 0 a pure tone, 1 noise).
+
+    The likeliest comes first. The frame must span at least
+    pitch_frame_length(samplerate) samples.
     """
     max_lag = int(samplerate / MIN_VOICE_HZ)
     min_lag = int(samplerate / MAX_VOICE_HZ)
@@ -107,13 +135,17 @@ def detect_pitch(
     cmnd = np.ones(max_lag + 1)
     np.divide(diff[1:] * lags[1:], running, out=cmnd[1:], where=running > 0)
 
-    below = np.nonzero(cmnd[min_lag:] < threshold)[0]
-    if len(below) == 0:
-        return None
-    tau = min_lag + below[0]
-    while tau + 1 <= max_lag and cmnd[tau + 1] < cmnd[tau]:
-        tau += 1
-    return samplerate / _refine_lag(cmnd, tau)
+    inner = cmnd[min_lag:-1]
+    dips = (
+        min_lag + np.nonzero((inner <= cmnd[min_lag - 1 : -2]) & (inner < cmnd[min_lag + 1 :]))[0]
+    )
+    if len(dips) == 0:
+        return np.zeros(0), np.zeros(0)
+    roughness = cmnd[dips]
+    first = np.nonzero(roughness <= roughness.min() + _SAME_DEPTH)[0][0]
+    order = np.concatenate(([first], np.delete(np.arange(len(dips)), first)))
+    notes = np.array([midi_note(samplerate / _refine_lag(cmnd, tau)) for tau in dips[order]])
+    return notes, roughness[order]
 
 
 def pitch_frame_length(samplerate: int) -> int:

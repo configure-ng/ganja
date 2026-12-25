@@ -356,6 +356,8 @@ class DownloadManager:
                 "eta": "--:--",
                 "speed": "---",
             }
+            if download_request["karaoke"]:
+                self._events.emit("karaoke_download_started")
 
             try:
                 self._execute_download(download_request)

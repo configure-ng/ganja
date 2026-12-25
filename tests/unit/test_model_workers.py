@@ -3,6 +3,7 @@
 import json
 import threading
 import wave
+from contextlib import nullcontext
 from dataclasses import asdict
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -170,7 +171,9 @@ def test_vocals_become_the_notes_sung(monkeypatch, audio):
     )
     hop = 160
 
-    def track(vocals, device):
+    def track(vocals, wanted, device, cancel):
+        # Only what can be heard is worth the pitch model's time.
+        assert wanted[50] and not wanted[225]
         at = np.arange(1 + len(vocals) // hop) * hop / 16000
         sung = (at < 2.0) | (at >= 2.5)
         return np.where(at < 2.25, 69.0, 72.0), np.where(sung, 0.9, 0.0)
@@ -187,12 +190,10 @@ def test_vocals_become_the_notes_sung(monkeypatch, audio):
     assert rows[1][0] == pytest.approx(2.5, abs=0.05)
 
 
-def test_silent_vocals_have_no_notes(monkeypatch):
-    monkeypatch.setattr(
-        stem_worker, "track_pitch", lambda v, d: (np.full(101, 60.0), np.zeros(101))
-    )
+def test_silent_vocals_have_no_notes():
+    silence = np.zeros(16000, np.float32)
 
-    assert stem_worker.sung_notes(np.zeros(16000, np.float32), None) == []
+    assert stem_worker.sung_notes(silence, None, threading.Event()) == []
 
 
 # --- The Whisper worker ---
@@ -218,8 +219,10 @@ def _result(*segments):
 @pytest.fixture
 def whisper(monkeypatch):
     monkeypatch.setattr(whisper_worker, "_end_job", lambda: None)
+    monkeypatch.setattr(whisper_worker, "_half_precision", lambda model: nullcontext())
     state = whisper_worker._State.__new__(whisper_worker._State)
     state.config = WhisperConfig()
+    state.device = "cpu"
     state.model = MagicMock()
     state.model.refine.side_effect = lambda audio, result, **kwargs: result
     return state

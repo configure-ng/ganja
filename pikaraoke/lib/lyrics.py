@@ -350,11 +350,7 @@ class LyricsManager:
 
     def request(self, song_path: str) -> None:
         """Look a song's lyrics up in the background, unless that has been done."""
-        if (
-            not self._is_enabled(song_path)
-            or song_path in self._pending
-            or song_path == self._searching
-        ):
+        if not self._is_enabled(song_path) or self.is_looking_up(song_path):
             return
         row = self._db.get_lyrics(song_path)
         if row is None or row["status"] is not None:
@@ -363,6 +359,10 @@ class LyricsManager:
         if not self._working:
             self._working = True
             self._spawn(self._work)
+
+    def is_looking_up(self, song_path: str) -> bool:
+        """Whether a song's lookup is under way or waiting its turn."""
+        return song_path == self._searching or song_path in self._pending
 
     def pick(self, song_path: str, lrclib_id: int) -> None:
         """Have a song's next lookup take this LRCLIB entry, whatever it had before."""
@@ -428,7 +428,7 @@ class LyricsManager:
         row = self._db.get_lyrics(song_path)
         if row is None:
             return None
-        if song_path == self._searching or song_path in self._pending:
+        if self.is_looking_up(song_path):
             status = "searching"
         else:
             status = row["status"]

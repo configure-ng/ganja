@@ -420,7 +420,7 @@ def test_capture_records_a_pactl_mic_from_its_loopback_source(capturing, monkeyp
             "--format=s16le",
             "--rate=16000",
             "--channels=1",
-            "--latency-msec=50",
+            "--latency-msec=10",
         ]
     ]
     assert process.terminated and capturing._taps == {}

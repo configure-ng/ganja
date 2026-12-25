@@ -420,8 +420,14 @@ class Karaoke:
             is_enabled=self.db.is_karaoke,
             make_charts=lambda: bool(self.preferences.get_or_default("make_charts")),
             queue_position=self._queue_position,
+            is_looking_up=self.lyrics_manager.is_looking_up,
         )
         self.events.on("lyrics_looked_up", self.processing_manager.request)
+        # The models load as the song downloads, ready for when it is here.
+        self.events.on(
+            "karaoke_download_started",
+            lambda: self.workers.warm() if self.processing_manager.available else None,
+        )
         self._relay_to_browser("processing_update")
 
         # Makes note charts of karaoke tracks from their original recordings.
@@ -436,7 +442,9 @@ class Karaoke:
             is_enabled=lambda song: self.db.is_karaoke(song)
             and bool(self.preferences.get_or_default("make_charts")),
             queue_position=self._queue_position,
-            defer=self.processing_manager.owns,
+            # The lookup may yet find the original to make the chart from.
+            defer=lambda song: self.processing_manager.owns(song)
+            or self.lyrics_manager.is_looking_up(song),
         )
         # Keeps each karaoke song, its tracks, lyrics and notes in one file.
         self.karaoke_files = KaraokeFiles(
@@ -1040,12 +1048,14 @@ class Karaoke:
         """Get a song ready to sing in the background: its lyrics, then its
         karaoke track (when it has vocals of its own), then its chart.
 
-        A song never looked up goes through the lyrics lookup first: it may find
-        the original recording, and the rest follows when it ends.
+        One never looked up has its lyrics looked up as its vocals are separated.
+        If it turns out to have none, its chart waits for the lookup, which may
+        find the original recording.
         """
         row = self.db.get_lyrics(song_path)
         if row is not None and row["status"] is None:
             self.lyrics_manager.request(song_path)
+            self.processing_manager.request(song_path)
         elif not self.processing_manager.request(song_path):
             self.chart_manager.request(song_path)
             self.chart_manager.retry_failed(song_path)

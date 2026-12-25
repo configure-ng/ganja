@@ -147,6 +147,11 @@ def cut_notes(curve: SungCurve) -> list[Note]:
     return notes
 
 
+def loud_enough(level: np.ndarray) -> np.ndarray:
+    """Which frames may be sung at all, whatever their pitch."""
+    return level > _QUIET_DB
+
+
 def _sung_frames(curve: SungCurve) -> np.ndarray:
     level = curve.level
     padded = np.pad(level, (_TAIL_FRAMES, 0), constant_values=-np.inf)
@@ -154,7 +159,7 @@ def _sung_frames(curve: SungCurve) -> np.ndarray:
     return (
         np.isfinite(curve.midi)
         & (curve.confidence >= _MIN_CONFIDENCE)
-        & (level > _QUIET_DB)
+        & loud_enough(level)
         & (level > recent - _TAIL_DB)
     )
 

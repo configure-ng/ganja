@@ -12,24 +12,35 @@ from pikaraoke.lib import chart
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
 from pikaraoke.lib.lyrics import build_lyrics
 from pikaraoke.lib.sung_timing import fit_to_singing
-from pikaraoke.pipeline.context import Phase, StageContext
+from pikaraoke.pipeline.context import Background, Phase, StageContext
 from pikaraoke.pipeline.stages.lyric_source import lrclib_lines
 from pikaraoke.pipeline.workers.calls import Workers, model_call
 from pikaraoke.pipeline.workers.protocol import WorkerDied, WorkerError
 
 
+def start_notes(workers: Workers, ctx: StageContext) -> Background:
+    """Start pitch-tracking the vocals while their lyrics are found."""
+    job = Background(lambda: _track_notes(workers, ctx, None))
+    ctx.artifacts["notes_job"] = job
+    return job
+
+
 def sung_notes(workers: Workers, ctx: StageContext) -> list[chart.Note]:
     """The notes the vocals sing, pitch-tracked once a run for the lyrics and the chart."""
     if "notes" not in ctx.artifacts:
-        rows = model_call(
-            ctx.cancel,
-            Phase.CHART,
-            workers.stem,
-            "notes",
-            vocals=str(ctx.artifacts["vocals_wav"]),
-        )
+        job = ctx.artifacts.pop("notes_job", None)
+        if job is None:
+            rows = _track_notes(workers, ctx, Phase.CHART)
+        else:
+            with ctx.cancel.activity(Phase.CHART):
+                rows = job.result()
         ctx.artifacts["notes"] = chart.from_rows(rows)
     return ctx.artifacts["notes"]
+
+
+def _track_notes(workers: Workers, ctx: StageContext, phase: Phase | None) -> list[list[float]]:
+    vocals = str(ctx.artifacts["vocals_wav"])
+    return model_call(ctx.cancel, phase, workers.stem, "notes", vocals=vocals)
 
 
 def lyrics_json(

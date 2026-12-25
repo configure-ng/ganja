@@ -13,8 +13,9 @@ import os
 import subprocess
 import time
 import zipfile
+from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 from gevent import spawn
@@ -29,21 +30,38 @@ _FRAME_HOP_S = 0.02
 # either side, smoothing over single-frame drum hits and note onsets.
 _HARMONY_CONTEXT_ROWS = 3
 
-# Louder than this (full scale = 1.0), else it is room noise or the speakers
-# leaking into a mic left on the table; and louder than the mic's own quiet
-# moments by _GATE_OVER_FLOOR, so steady bleed never counts as singing.
-_MIN_LEVEL = 0.008
+# A note begins where the mic is louder than this (full scale = 1.0), and than
+# its own quiet moments of late by _GATE_OVER_FLOOR: the room, and the speakers
+# heard by a mic left on the table, never count as singing.
+_MIN_LEVEL = 0.0008
 _GATE_OVER_FLOOR = 4.0
+# Louder than this is singing for certain, though it be from the song's first
+# moment, with nothing quiet heard yet to tell the room from the voice.
+_SURELY_SUNG = 0.05
 _FLOOR_PERCENTILE = 10
-_GATE_UNDER_LOUD = 0.25
-_LOUD_PERCENTILE = 95
+# About 30 s: long enough to have breaths in it, however little the singer rests.
+_FLOOR_FRAMES = 1500
+# ...and where the pitch is this clear (YIN's aperiodicity).
+_CLEAR = 0.2
+# Once begun, a note is followed through frames as soft as this share of that
+# level, and this rough: a low note, a soft ending, a breathy vowel...
+_HOLD_LEVEL_SHARE = 0.4
+_HOLD_ROUGHNESS = 0.5
+# ...while they stay this near it in pitch, no other pitch is clearer by
+# _HOLD_FAVOUR, and the last frame on it was this recent.
+_HOLD_SEMITONES = 1.5
+_HOLD_FAVOUR = 0.25
+_HOLD_GAP_S = 0.15
 
 # Songs are mostly sung, with breaths, gaps and solos: a singer voicing this
 # share of the song has sung all of it.
 _FULL_PARTICIPATION = 0.35
 # A mic must carry this much singing to be scored as a singer of its own,
-# so a second mic left on but unused does not drag a duet down.
+# so a second mic left on but unused does not drag a duet down...
 _MIN_SUNG_S = 3.0
+# ...and at least this share of the most any mic did: one left by the speakers
+# picks up some 7 s of the song's own voices and instruments.
+_MIN_SUNG_SHARE = 0.2
 # Mean harmony fit mapped to 0-1 accuracy. Calibrated on synthetic singing:
 # random pitches average ~0.2, a melody a semitone off ~0.1, and the melody
 # sung in tune, with vibrato and drift, ~0.55.
@@ -67,31 +85,20 @@ _NOTE_TOLERANCE = 0.35
 _NOTES_OF_NO_SKILL = 0.15
 _NOTES_OF_FULL_SKILL = 0.7
 
-# Live pitch for the TV: a mic's recent loudness levels, from which its quiet
-# floor is judged as for scoring.
-_LIVE_LEVELS = 250
-# For the TV, singing need only reach this share of the mic's loud moments
-# (about -20 dB), so soft and low singing shows; the quiet floor still keeps
-# out the room and the speakers.
-_LIVE_GATE_UNDER_LOUD = 0.1
-# A note being sung is followed through frames down to this share of the
-# gate, and with YIN's looser threshold, if they stay near it in pitch...
-_HOLD_LEVEL_SHARE = 0.4
-_HOLD_SEMITONES = 1.5
-# ...as long as the last frame on it was this recent.
-_HOLD_GAP_S = 0.1
-# A frame an octave off the note being sung, for no longer than this many
-# frames running, is YIN slipping an octave, and is moved back onto it; any
-# longer and the singer really did change octave.
-_OCTAVE_SLIP_FRAMES = 3
-
-# Mic audio reaches the scorer this long after it was sung (the capture
-# buffer and its delivery), so frames are placed this much earlier.
-_CAPTURE_DELAY_S = 0.05
+# Audio is this old at best when it gets here from the mic: its driver and the
+# sound server.
+_CAPTURE_DELAY_S = 0.02
+# How late audio gets here beyond that varies from one delivery to the next. The
+# least late of this many (some seconds) tells when each sample was really sung.
+_DELIVERIES = 250
 
 # Ahead of the last position report, playback is assumed to run on at most
 # this far; reports come each second, so a stall shows within a beat.
 _MAX_EXTRAPOLATION_S = 1.5
+# Reports reach the server a little late, some more than others: the least late
+# of this many is gone by, until one is off by more than a late report would be.
+_REPORTS = 8
+_REPORT_JUMP_S = 0.15
 # A report this far before the last is the song started over, not jitter.
 _STARTED_OVER_S = 3.0
 
@@ -107,23 +114,34 @@ class PlaybackState:
     tempo: float = 1.0
 
 
-@dataclass
 class _MicTrack:
     """One mic's pitch frames for the current song."""
 
-    samplerate: int
-    pending: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
-    positions: list[float] = field(default_factory=list)
-    levels: list[float] = field(default_factory=list)
-    notes: list[float | None] = field(default_factory=list)
-    # How much of the song each frame covers: its length, at the song's tempo.
-    spans: list[float] = field(default_factory=list)
-    # What the TV is shown: the notes judged sung, frame by frame, followed
-    # through soft stretches of a note already begun (see _follow).
-    live: list[float | None] = field(default_factory=list)
-    held_note: float | None = None
-    held_at: float = float("-inf")
-    slips: int = 0
+    def __init__(self, samplerate: int) -> None:
+        self.samplerate = samplerate
+        self.voice = pitch.VoiceFilter(samplerate)
+        self.pending = np.zeros(0)
+        self.positions: list[float] = []
+        self.levels: list[float] = []
+        # The note sung in each frame, None where nothing is.
+        self.notes: list[float | None] = []
+        # How much of the song each frame covers: its length, at the song's tempo.
+        self.spans: list[float] = []
+        self.held_note: float | None = None
+        self.held_at = float("-inf")
+        self._received = 0
+        self._lateness: deque[float] = deque(maxlen=_DELIVERIES)
+
+    def sung_at(self, samples: int, now: float) -> float:
+        """When the newest of the samples just delivered was sung.
+
+        Samples are evenly spaced however unevenly they are delivered, so they
+        are timed by their count, against the least late delivery of late.
+        """
+        self._received += samples
+        delivered = self._received / self.samplerate
+        self._lateness.append(now - delivered)
+        return min(self._lateness) + delivered - _CAPTURE_DELAY_S
 
 
 @dataclass
@@ -172,7 +190,7 @@ class ScoreKeeper:
         self._backing: _Backing | None = None
         self._melody: MelodyIndex | None = None
         self._mics: dict[str, _MicTrack] = {}
-        self._anchor: tuple[float, float] | None = None
+        self._clock = _SongClock()
         self._last_report = 0.0
         self._shown: dict | None = None
         # A screen asks for the scores once the song has played to its end.
@@ -188,7 +206,7 @@ class ScoreKeeper:
         self._backing = None
         self._melody = None
         self._mics = {}
-        self._anchor = None
+        self._clock = _SongClock()
         self._last_report = 0.0
         self._shown = None
         self.is_song_over = False
@@ -220,36 +238,36 @@ class ScoreKeeper:
 
     def feed(self, mic: str, pcm: bytes, samplerate: int) -> None:
         """Take a chunk of a mic's audio (mono int16) and pitch-track it."""
-        position = self._position()
-        track = self._mics.setdefault(mic, _MicTrack(samplerate=samplerate))
-        if position is None:
+        now = time.monotonic()
+        playing = self._follow_playback(now)
+        track = self._mics.setdefault(mic, _MicTrack(samplerate))
+        samples = np.frombuffer(pcm, dtype=np.int16) / 32768
+        sung_at = track.sung_at(len(samples), now)
+        voice = track.voice(samples)
+        if not playing:
             # Paused or not yet playing: the audio belongs to no moment of the song.
             track.pending = track.pending[:0]
             return
 
         if self._record_dir:
-            self._record(mic, pcm, samplerate, position)
-        frame_len = pitch.pitch_frame_length(samplerate)
-        hop = int(samplerate * _FRAME_HOP_S)
-        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
-        buffered = np.concatenate((track.pending, samples))
-        # Frames end at the newest sample, sung a moment before `position`.
-        tempo = self._get_playback().tempo
-        newest = position - _CAPTURE_DELAY_S * tempo
+            self._record(mic, pcm, samplerate, self._clock.position(now))
+        rate = track.voice.samplerate
+        frame_len = pitch.pitch_frame_length(rate)
+        hop = int(rate * _FRAME_HOP_S)
+        buffered = np.concatenate((track.pending, voice))
         n_frames = max(0, 1 + (len(buffered) - frame_len) // hop)
         first = len(track.notes)
-        live_gate = _gate(np.array(track.levels[-_LIVE_LEVELS:]), _LIVE_GATE_UNDER_LOUD)
+        gate = _gate(np.array(track.levels[-_FLOOR_FRAMES:]))
         for i in range(n_frames):
             frame = buffered[i * hop : i * hop + frame_len]
-            at = newest - (len(buffered) - i * hop - frame_len) / samplerate * tempo
+            # A frame's pitch is that of its middle.
+            behind = (len(buffered) - i * hop - frame_len / 2) / rate + track.voice.delay
+            at = self._clock.position(sung_at - behind)
             level = float(np.sqrt(np.mean(frame * frame)))
-            frequency = pitch.detect_pitch(frame, samplerate)
-            note = None if frequency is None else pitch.midi_note(frequency)
             track.positions.append(at)
             track.levels.append(level)
-            track.notes.append(note)
-            track.spans.append(_FRAME_HOP_S * tempo)
-            track.live.append(_follow(track, frame, samplerate, at, level, note, live_gate))
+            track.notes.append(_follow(track, frame, rate, at, level, gate))
+            track.spans.append(_FRAME_HOP_S * self._clock.tempo)
         track.pending = buffered[n_frames * hop :]
         if self._on_pitch is not None and n_frames:
             self._send_pitch(mic, track, first)
@@ -258,7 +276,7 @@ class ScoreKeeper:
         """Tell the TV what a mic just sang: [song position, note or None] per frame."""
         frames = [
             [round(position, 3), None if note is None else round(float(note), 2)]
-            for position, note in zip(track.positions[first:], track.live[first:])
+            for position, note in zip(track.positions[first:], track.notes[first:])
         ]
         self._on_pitch({"mic": self.mic_number(mic), "frames": frames})
 
@@ -280,23 +298,20 @@ class ScoreKeeper:
         """Mics are numbered in name order, as on the score screen."""
         return sorted(self._mics).index(mic) + 1
 
-    def _position(self) -> float | None:
-        """Current song position, interpolated between the once-a-second reports."""
+    def _follow_playback(self, now: float) -> bool:
+        """Keep the song clock to the player's reports; whether a song is playing."""
         playback = self._get_playback()
         if playback.is_paused or playback.position is None:
-            self._anchor = None
-            return None
+            self._clock = _SongClock()
+            return False
         if playback.position < self._last_report - _STARTED_OVER_S:
             # Restarted in place: what was sung before no longer counts.
             self._mics = {}
             self._shown = None
             self.is_song_over = False
         self._last_report = playback.position
-        now = time.monotonic()
-        if self._anchor is None or self._anchor[0] != playback.position:
-            self._anchor = (playback.position, now)
-        since = min(now - self._anchor[1], _MAX_EXTRAPOLATION_S)
-        return playback.position + since * playback.tempo
+        self._clock.report(playback.position, playback.tempo, now)
+        return True
 
     def result(self, playback_id: str | None) -> dict | None:
         """Scores for the song with this playback id, or None if there is nothing to score.
@@ -315,7 +330,9 @@ class ScoreKeeper:
             (number, mic, self._score(track))
             for number, (mic, track) in enumerate(sorted(self._mics.items()), start=1)
         ]
-        shown = [entry for entry in scored if entry[2].sung_s >= _MIN_SUNG_S] or scored
+        most = max(result.sung_s for _, _, result in scored)
+        enough = max(_MIN_SUNG_S, _MIN_SUNG_SHARE * most)
+        shown = [entry for entry in scored if entry[2].sung_s >= enough] or scored
         logging.info(f"Score: {', '.join(f'{mic}={result.score}' for _, mic, result in shown)}")
         scores = [result.score for _, _, result in shown]
         self._shown = {
@@ -347,7 +364,7 @@ class ScoreKeeper:
             return _MicScore(self._points(accuracy, participation), sung_s, None)
         voice = Voice(
             positions=np.array(track.positions),
-            notes=np.array([np.nan if n is None else n for n in track.live]),
+            notes=np.array([np.nan if n is None else n for n in track.notes]),
             levels=np.array(track.levels),
             hop=_FRAME_HOP_S,
         )
@@ -366,12 +383,10 @@ class ScoreKeeper:
         With it, how much of the song was taken part in (notes left out already
         cost accuracy, so all of it), and the seconds sung.
         """
-        levels = np.array(track.levels)
-        gate = _gate(levels)
         sung = np.zeros(len(melody))
         sung_s = 0.0
-        for position, level, note, span in zip(track.positions, levels, track.notes, track.spans):
-            if note is None or level < gate:
+        for position, note, span in zip(track.positions, track.notes, track.spans):
+            if note is None:
                 continue
             sung_s += span
             i = melody.at(position)
@@ -397,13 +412,10 @@ class ScoreKeeper:
 
         With it, how much of the song was taken part in, and the seconds sung.
         """
-        levels = np.array(track.levels)
-        gate = _gate(levels)
-
         fits = []
         sung_s = 0.0
-        for position, level, note, span in zip(track.positions, levels, track.notes, track.spans):
-            if note is None or level < gate:
+        for position, note, span in zip(track.positions, track.notes, track.spans):
+            if note is None:
                 continue
             row = int(position / pitch.CHROMA_HOP_S)
             if not 0 <= row < len(backing.chroma):
@@ -423,56 +435,68 @@ class ScoreKeeper:
         return accuracy, participation, sung_s
 
 
-def _gate(levels: np.ndarray, under_loud: float = _GATE_UNDER_LOUD) -> float:
-    """The level a frame must reach to count as singing on this mic.
+class _SongClock:
+    """Where the song is at any moment, from the player's once-a-second reports."""
 
-    Over the mic's quiet floor, but never over a share of its loud moments: a
-    singer who has not paused yet has no quiet floor to measure.
-    """
+    def __init__(self) -> None:
+        self.tempo = 1.0
+        self._reported: float | None = None
+        self._reported_at = 0.0
+        # Where each recent report puts the song at time zero.
+        self._starts: deque[float] = deque(maxlen=_REPORTS)
+
+    def report(self, position: float, tempo: float, now: float) -> None:
+        """Take the player's latest report, which may be one already taken."""
+        if position == self._reported and tempo == self.tempo:
+            return
+        start = position - tempo * now
+        if tempo != self.tempo or (
+            self._starts and abs(start - max(self._starts)) > _REPORT_JUMP_S
+        ):
+            self._starts.clear()
+        self.tempo = tempo
+        self._reported, self._reported_at = position, now
+        self._starts.append(start)
+
+    def position(self, at: float) -> float:
+        # A late report puts the song behind where it is: the furthest on is right.
+        return max(self._starts) + self.tempo * min(at, self._reported_at + _MAX_EXTRAPOLATION_S)
+
+
+def _gate(levels: np.ndarray) -> float:
+    """The level at which a note begins on this mic, from its recent levels."""
     if len(levels) == 0:
         return _MIN_LEVEL
-    floor = _GATE_OVER_FLOOR * float(np.percentile(levels, _FLOOR_PERCENTILE))
-    loud = under_loud * float(np.percentile(levels, _LOUD_PERCENTILE))
-    return max(_MIN_LEVEL, min(floor, loud))
+    floor = float(np.percentile(levels, _FLOOR_PERCENTILE))
+    return min(_SURELY_SUNG, max(_MIN_LEVEL, _GATE_OVER_FLOOR * floor))
 
 
 def _follow(
-    track: _MicTrack,
-    frame: np.ndarray,
-    samplerate: int,
-    at: float,
-    level: float,
-    note: float | None,
-    gate: float,
+    track: _MicTrack, frame: np.ndarray, samplerate: int, at: float, level: float, gate: float
 ) -> float | None:
-    """The note to show for one frame, or None: a clear, loud enough note, or
-    the note already being sung carried on through a softer or rougher frame.
+    """The note sung in one frame, or None.
 
-    Judging each frame alone breaks a note up wherever it dips: a low note, a
-    soft ending, a breathy vowel. Once a note has begun, a frame near it in
-    pitch counts at a lower level and a looser periodicity, and an octave slip
-    of YIN's is moved back onto it.
+    Judging each frame alone breaks a note up wherever it dips and slips an
+    octave where a harmonic is strong, so the note being sung is favoured.
     """
-    held = track.held_note is not None and at - track.held_at <= _HOLD_GAP_S
-    shown = None
-    if note is not None and level >= gate:
-        shown = note
-    elif held and level >= gate * _HOLD_LEVEL_SHARE:
-        loose = pitch.detect_pitch(frame, samplerate, pitch.YIN_HOLD_THRESHOLD)
-        if loose is not None:
-            candidate = pitch.midi_note(loose)
-            folded = fold_octave(candidate, track.held_note)
-            if abs(folded - track.held_note) <= _HOLD_SEMITONES:
-                shown = folded
-    slipped = (
-        shown is not None and held and abs(abs(shown - track.held_note) - 12) <= _HOLD_SEMITONES
-    )
-    track.slips = track.slips + 1 if slipped else 0
-    if slipped and track.slips <= _OCTAVE_SLIP_FRAMES:
-        shown = fold_octave(shown, track.held_note)
-    if shown is not None:
-        track.held_note, track.held_at = shown, at
-    return shown
+    held = track.held_note if at - track.held_at <= _HOLD_GAP_S else None
+    if level < (gate if held is None else gate * _HOLD_LEVEL_SHARE):
+        return None
+    notes, roughness = pitch.pitch_candidates(frame, samplerate)
+    if len(notes) == 0:
+        return None
+    sung = None
+    if held is not None:
+        nearest = int(np.argmin(np.abs(notes - held)))
+        if abs(notes[nearest] - held) <= _HOLD_SEMITONES and roughness[nearest] <= min(
+            _HOLD_ROUGHNESS, roughness[0] + _HOLD_FAVOUR
+        ):
+            sung = float(notes[nearest])
+    if sung is None and level >= gate and roughness[0] < _CLEAR:
+        sung = float(notes[0])
+    if sung is not None:
+        track.held_note, track.held_at = sung, at
+    return sung
 
 
 def decode_audio(file_path: str) -> np.ndarray | None:

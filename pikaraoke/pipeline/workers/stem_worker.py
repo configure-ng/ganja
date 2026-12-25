@@ -24,6 +24,7 @@ from pikaraoke.lib.note_cutting import (
     SAMPLERATE,
     SungCurve,
     cut_notes,
+    loud_enough,
     measure_attack,
     measure_level,
 )
@@ -165,24 +166,93 @@ def load_mono(path: str, samplerate: int = SAMPLERATE) -> np.ndarray:
     return np.frombuffer(result.stdout, dtype=np.float32)
 
 
-def track_pitch(vocals: np.ndarray, device) -> tuple[np.ndarray, np.ndarray]:
-    """(MIDI note, confidence 0-1) every HOP_S of the vocals."""
+def frame_count(vocals: np.ndarray) -> int:
+    """How many frames of HOP_S the vocals are tracked in."""
+    return 1 + len(vocals) // int(SAMPLERATE * HOP_S)
+
+
+def track_pitch(
+    vocals: np.ndarray, wanted: np.ndarray, device, cancel: threading.Event
+) -> tuple[np.ndarray, np.ndarray]:
+    """(MIDI note, confidence 0-1) every HOP_S of the vocals.
+
+    Only the frames wanted are tracked, the rest left at no confidence: a third
+    or more of a song's vocals is silence.
+    """
     import torch
     import torchcrepe
 
+    midi, confidence = np.zeros(len(wanted)), np.zeros(len(wanted))
+    if not wanted.any():
+        return midi, confidence
+    model = _pitch_model(device)
     hop = int(SAMPLERATE * HOP_S)
     audio = torch.from_numpy(np.array(vocals)).unsqueeze(0)
     likelihoods = []
     with torch.no_grad():
-        for batch in torchcrepe.preprocess(audio, SAMPLERATE, hop, _PITCH_BATCH, device):
+        batches = torchcrepe.preprocess(audio, SAMPLERATE, hop, _PITCH_BATCH, "cpu")
+        framed = torch.cat(
+            [
+                batch[torch.from_numpy(wanted[i * _PITCH_BATCH :][: len(batch)])]
+                for i, batch in enumerate(batches)
+            ]
+        )
+        for batch in framed.split(_PITCH_BATCH):
+            if cancel.is_set():
+                raise Cancelled()
             # Every batch the same size: AMD cards tune their kernels for each
             # input shape they meet (minutes, once), so a last batch sized by
             # the song's length would be tuned afresh for every song.
             frames = len(batch)
             batch = torch.nn.functional.pad(batch, (0, 0, 0, _PITCH_BATCH - frames))
-            out = torchcrepe.infer(batch, "full", device)
-            likelihoods.append(out[:frames].cpu().numpy())
-    return pitch_from_likelihoods(np.concatenate(likelihoods))
+            likelihoods.append(model(batch.to(device))[:frames].cpu().numpy())
+    midi[wanted], confidence[wanted] = pitch_from_likelihoods(np.concatenate(likelihoods))
+    return midi, confidence
+
+
+def _pitch_model(device):
+    """CREPE, with the two layers that take most of its time worked out another
+    way on a graphics card. Together 4x faster on an AMD RX 9070, for the same
+    pitches to a thousandth of a semitone."""
+    import torchcrepe
+
+    if getattr(torchcrepe.infer, "capacity", None) != "full":
+        torchcrepe.load.model(device, "full")
+        model = torchcrepe.infer.model
+        if device.type == "cuda":
+            model.conv1.forward = _as_product(model.conv1)
+            model.conv2.forward = _as_spectra(model.conv2)
+    return torchcrepe.infer.model
+
+
+def _as_product(conv):
+    """A one-channel convolution with a long kernel as one matrix product."""
+    size, step = conv.kernel_size[0], conv.stride[0]
+    kernels = conv.weight.view(-1, size).T.half()
+
+    def forward(x):
+        windows = x[:, 0, :, 0].unfold(1, size, step)
+        out = (windows.half() @ kernels).float() + conv.bias
+        return out.transpose(1, 2).unsqueeze(-1)
+
+    return forward
+
+
+def _as_spectra(conv):
+    """A convolution over many channels as products of its spectra."""
+    import torch
+
+    # CREPE's second layer slides over 191 samples; 192 has a faster transform.
+    length = 192
+    kernels = torch.fft.rfft(conv.weight[..., 0], length).conj().permute(2, 1, 0)
+
+    def forward(x):
+        spectra = torch.fft.rfft(x[..., 0], length).permute(2, 0, 1)
+        out = torch.fft.irfft((spectra @ kernels).permute(1, 2, 0), length)
+        fits = x.shape[2] - conv.kernel_size[0] + 1
+        return (out[..., :fits] + conv.bias[:, None]).unsqueeze(-1)
+
+    return forward
 
 
 def pitch_from_likelihoods(likelihoods: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -221,24 +291,26 @@ def estimate_tuning(midi: np.ndarray, confidence: np.ndarray, vocals: np.ndarray
     return float(librosa.estimate_tuning(y=vocals, sr=SAMPLERATE, n_fft=8192))
 
 
-def sung_notes(vocals: np.ndarray, device) -> list[Note]:
+def sung_notes(vocals: np.ndarray, device, cancel: threading.Event) -> list[Note]:
     """The notes the vocals sing."""
-    midi, confidence = track_pitch(vocals, device)
     if not np.any(vocals):
         return []
+    frames = frame_count(vocals)
+    level = measure_level(vocals, frames)
+    midi, confidence = track_pitch(vocals, loud_enough(level), device, cancel)
     curve = SungCurve(
         midi=midi,
         confidence=confidence,
-        level=measure_level(vocals, len(midi)),
-        attack=measure_attack(vocals, len(midi)),
+        level=level,
+        attack=measure_attack(vocals, frames),
         tuning=estimate_tuning(midi, confidence, vocals),
     )
     return cut_notes(curve)
 
 
-def _notes(state: _State, vocals_path: str) -> list[list[float]]:
+def _notes(state: _State, vocals_path: str, cancel: threading.Event) -> list[list[float]]:
     """A note chart's [start, length, pitch] rows, from separated vocals."""
-    notes = sung_notes(load_mono(vocals_path), state.device)
+    notes = sung_notes(load_mono(vocals_path), state.device, cancel)
     _free(state.device)
     return [[round(n.start, 3), round(n.length, 3), round(n.pitch, 2)] for n in notes]
 
@@ -249,7 +321,7 @@ def _handle(state: _State, job: dict, cancel: threading.Event):
             state, job["wav"], job["out_dir"], job.get("model") or SEPARATION_MODEL, cancel
         )
     if job["op"] == "notes":
-        return _notes(state, job["vocals"])
+        return _notes(state, job["vocals"], cancel)
     raise ValueError(f"unknown job {job['op']}")
 
 

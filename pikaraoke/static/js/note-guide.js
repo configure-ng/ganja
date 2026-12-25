@@ -23,7 +23,17 @@ const GUIDE_IDLE_S = 3;
 const GUIDE_BAR_SHARE = 0.11;
 // Silences shorter than this (a consonant, a dropped frame) do not break the
 // sung line; longer ones are a breath.
-const GUIDE_BRIDGE_S = 0.15;
+const GUIDE_BRIDGE_S = 0.2;
+// A sound shorter than this is a click or the speakers, not singing.
+const GUIDE_SPECK_S = 0.06;
+// The line is smoothed over about this long either side, which rounds off the
+// jitter of tracked pitch and leaves slides and vibrato be.
+const GUIDE_SMOOTH_S = 0.035;
+// The octave a singer is drawn in is kept until it puts them further than this
+// from the bars, in semitones: half an octave would flip to and fro on the edge.
+const GUIDE_OCTAVE_REACH = 7.5;
+// With no bar sounding, one this near in time says where to draw a note.
+const GUIDE_BAR_NEAR_S = 2;
 // Hit moments closer than this fill a bar as one stretch, not as specks.
 const GUIDE_HIT_JOIN_S = 0.15;
 // A bar counts as sung through once this share of it was hit.
@@ -39,12 +49,10 @@ const GUIDE_LAG_MARGIN_S = 0.03;
 const GUIDE_LAG_EASE = 0.05;
 const GUIDE_LAG_JUMP_S = 0.5;
 const GUIDE_LAG_MAX_S = 1.0;
-// A voiced frame this close to a moment gives the pitch there.
+// The line reaches its tip when sung this shortly before.
 const GUIDE_FRAME_REACH_S = 0.05;
-// The marker at the line's tip eases toward the sung pitch, and fades in and
-// out, over about this long rather than jumping.
-const GUIDE_HEAD_EASE_S = 0.06;
-const GUIDE_HEAD_FADE_S = 0.18;
+// The marker at the line's tip fades in and out over about this long.
+const GUIDE_HEAD_FADE_S = 0.12;
 // Sparks given off while a bar is being hit.
 const GUIDE_SPARK_LIFE_S = 0.55;
 const GUIDE_SPARK_EVERY_S = 0.06;
@@ -72,6 +80,23 @@ const guideNoteAt = (notes, time) => {
 // woman's melody an octave down is singing it right.
 const guideFold = (sung, target) => sung + 12 * Math.round((target - sung) / 12);
 
+// The octaves (in semitones) to draw a sung note away from where it was sung, to
+// sit by the target: the ones it was drawn at until now, if they still do.
+const guideShift = (sung, target, shift) =>
+  Math.abs(sung + shift - target) <= GUIDE_OCTAVE_REACH ? shift : guideFold(sung, target) - sung;
+
+// The bar sounding at `time`, or the nearest one in time if that is near; or null.
+const guideNearestNote = (notes, time) => {
+  let nearest = null;
+  let gap = GUIDE_BAR_NEAR_S;
+  for (const note of notes) {
+    const away = Math.max(note[0] - time, time - (note[0] + note[1]), 0);
+    if (away < gap) [nearest, gap] = [note, away];
+    if (note[0] > time) break;
+  }
+  return nearest;
+};
+
 // The pitch span the lane draws: the whole song's, so bars do not jump about.
 // A stray note far outside the melody is pinned to the edge rather than
 // squashing every bar to make room for it.
@@ -97,54 +122,66 @@ const guideLineProgress = (notes, start, end, time) => {
   return count ? done / count : null;
 };
 
-// A mic's pitch frames, [[time, note or null]], as the stretches of singing to
-// draw between `from` and `to`: short silences bridged, and each note the
-// middle of it and its neighbours, so a single wrong frame (an octave slip, a
-// consonant's noise) does not spike the line.
-const guideTrailSegments = (trail, from, to) => {
-  const segments = [];
+// A mic's frames, [[time, pitch or null]], as the smooth lines to draw between
+// `from` and `tip`: each stretch of singing [[time, pitch]...], short silences
+// bridged and specks left out. Frames past the tip shape the line up to it, so
+// it does not bend as they come. A line still being sung ends right at the tip.
+const guideLines = (trail, from, tip) => {
+  const stretches = [];
   let current = null;
-  let lastVoiced = -Infinity;
-  for (const [time, note] of trail) {
-    if (time < from - GUIDE_BRIDGE_S || time > to) continue;
-    if (note === null) continue;
-    if (!current || time - lastVoiced > GUIDE_BRIDGE_S) {
+  for (const frame of trail) {
+    const [time, pitch] = frame;
+    if (pitch === null || time < from - GUIDE_BRIDGE_S) continue;
+    const last = current && current[current.length - 1];
+    // Drawn an octave elsewhere from here on: a new line, not a stroke up the lane.
+    if (!last || time - last[0] > GUIDE_BRIDGE_S || Math.abs(pitch - last[1]) > 10) {
       current = [];
-      segments.push(current);
+      stretches.push(current);
     }
-    current.push([time, note]);
-    lastVoiced = time;
+    current.push(frame);
   }
-  return segments.map((points) =>
-    points.map(([time, note], i) => {
-      if (i === 0 || i === points.length - 1) return [time, note];
-      const three = [points[i - 1][1], note, points[i + 1][1]].sort((a, b) => a - b);
-      return [time, three[1]];
-    }),
-  );
+  return stretches
+    .filter((points) => points[points.length - 1][0] - points[0][0] >= GUIDE_SPECK_S)
+    .map((points) => guideEndAt(guideSmooth(points), tip))
+    .filter((points) => points.length > 0);
 };
 
-// The pitch sung at time t, from a mic's frames sorted by time: between two
-// voiced frames close enough to bridge, the line between them; else a voiced
-// frame within reach of t; else null (not singing then).
-const guidePitchAt = (trail, t) => {
-  let before = null;
-  let after = null;
-  for (const [time, note] of trail) {
-    if (note === null) continue;
-    if (time <= t) before = [time, note];
-    else {
-      after = [time, note];
-      break;
-    }
+// Points with each pitch the middle one of five, which drops a wrong frame or
+// two, then averaged with its neighbours, the nearer counting for more.
+const guideSmooth = (points) => {
+  const steady = points.map((_, i) => {
+    const reach = Math.min(2, i, points.length - 1 - i);
+    const around = points.slice(i - reach, i + reach + 1).map((point) => point[1]);
+    return around.sort((a, b) => a - b)[reach];
+  });
+  return points.map(([time], i) => {
+    let sum = 0;
+    let weights = 0;
+    const add = (j) => {
+      const off = (points[j][0] - time) / GUIDE_SMOOTH_S;
+      if (Math.abs(off) > 3) return false;
+      const weight = Math.exp(-0.5 * off * off);
+      sum += weight * steady[j];
+      weights += weight;
+      return true;
+    };
+    for (let j = i; j >= 0 && add(j); j -= 1);
+    for (let j = i + 1; j < points.length && add(j); j += 1);
+    return [time, sum / weights];
+  });
+};
+
+// A line cut off at the tip, or carried on to it if it all but reaches it.
+const guideEndAt = (points, tip) => {
+  const next = points.findIndex(([time]) => time > tip);
+  if (next === 0) return [];
+  if (next === -1) {
+    const [time, pitch] = points[points.length - 1];
+    return tip - time <= GUIDE_FRAME_REACH_S ? [...points, [tip, pitch]] : points;
   }
-  if (before && after && after[0] - before[0] <= GUIDE_BRIDGE_S) {
-    const share = (t - before[0]) / (after[0] - before[0]);
-    return before[1] + share * (after[1] - before[1]);
-  }
-  if (before && t - before[0] <= GUIDE_FRAME_REACH_S) return before[1];
-  if (after && after[0] - t <= GUIDE_FRAME_REACH_S) return after[1];
-  return null;
+  const [before, after] = [points[next - 1], points[next]];
+  const share = (tip - before[0]) / (after[0] - before[0]);
+  return [...points.slice(0, next), [tip, before[1] + share * (after[1] - before[1])]];
 };
 
 // How far behind "now" to draw the sung line: the recent arrival delays' 90th
@@ -180,8 +217,8 @@ const NoteGuide = (() => {
   let enabled = true;
   let status = null;
   let range = { ...GUIDE_DEFAULT_RANGE };
-  // Per mic: [[time, note or null]] on the video's clock, and per chart note
-  // the times it was hit.
+  // Per mic: [[time, pitch to draw or null]] on the video's clock, and per
+  // chart note the times it was hit.
   let trails = {};
   let hits = new Map();
   let lastSung = -Infinity;
@@ -267,13 +304,13 @@ const NoteGuide = (() => {
     else lag += (target - lag) * GUIDE_LAG_EASE;
 
     const trail = (trails[data.mic] = trails[data.mic] || []);
-    heads[data.mic] = heads[data.mic] || { y: null, alpha: 0, sparked: -Infinity };
+    heads[data.mic] = heads[data.mic] || { y: null, alpha: 0, sparked: -Infinity, shift: 0 };
     for (const [time, note] of data.frames) {
       // Kept in time order: a frame stamped before the last (the song clock
       // corrected) goes in its place.
       let at = trail.length;
       while (at > 0 && trail[at - 1][0] > time) at -= 1;
-      trail.splice(at, 0, [time, note]);
+      trail.splice(at, 0, [time, note === null ? null : placePitch(heads[data.mic], note, time)]);
       if (note === null) continue;
       lastSung = Math.max(lastSung, time);
       const i = guideNoteAt(notes, time);
@@ -486,14 +523,9 @@ const NoteGuide = (() => {
     Object.keys(trails).forEach((mic) => {
       const color = colors.mics[(Number(mic) - 1) % colors.mics.length];
       const head = heads[mic];
-      const trail = trails[mic];
-      const segments = guideTrailSegments(trail, from, tip);
-      const atTip = guidePitchAt(trail, tip);
-      // The line runs right up to the tip while the voice is there.
-      if (atTip !== null && segments.length) {
-        const last = segments[segments.length - 1];
-        if (tip - last[last.length - 1][0] <= GUIDE_BRIDGE_S) last.push([tip, atTip]);
-      }
+      const lines = guideLines(trails[mic], from, tip);
+      const newest = lines.length ? lines[lines.length - 1].at(-1) : null;
+      const atTip = newest && newest[0] === tip ? newest[1] : null;
 
       ctx.save();
       const fade = ctx.createLinearGradient(x(from), 0, tipX, 0);
@@ -506,23 +538,20 @@ const NoteGuide = (() => {
       ctx.lineJoin = "round";
       ctx.shadowColor = rgba(color, 0.8);
       ctx.shadowBlur = lineWidth * 1.5;
-      for (const points of segments) {
+      for (const points of lines) {
         smoothPath(
           ctx,
-          points.map(([t, note]) => [x(t), y(placePitch(note, t))]),
+          points.map(([t, pitch]) => [x(t), y(pitch)]),
         );
         ctx.stroke();
       }
       ctx.restore();
 
-      // The marker rides the tip, easing to the pitch there and fading in and
-      // out as singing starts and stops.
+      // The marker rides the tip, fading in and out as singing starts and stops.
       const fadeStep = dt / GUIDE_HEAD_FADE_S;
       head.alpha = Math.max(0, Math.min(1, head.alpha + (atTip !== null ? fadeStep : -fadeStep)));
       if (atTip !== null) {
-        const targetY = y(placePitch(atTip, tip));
-        const ease = 1 - Math.exp(-dt / GUIDE_HEAD_EASE_S);
-        head.y = head.y === null || head.alpha <= fadeStep ? targetY : head.y + (targetY - head.y) * ease;
+        head.y = y(atTip);
         // Sparks while the tip is on a bar.
         const i = guideNoteAt(notes, tip);
         const onBar = i >= 0 && Math.abs(guideFold(atTip, notes[i][2]) - notes[i][2]) <= GUIDE_HIT_TOLERANCE;
@@ -605,13 +634,12 @@ const NoteGuide = (() => {
     ctx.lineTo(last[0], last[1]);
   };
 
-  // Where to draw a sung note: on the bar sounding then, octave aside; with
-  // no bar, inside the lane's range.
-  const placePitch = (note, t) => {
-    const i = guideNoteAt(notes, t);
-    if (i >= 0) return guideFold(note, notes[i][2]);
-    const middle = (range.low + range.high) / 2;
-    return guideFold(note, middle);
+  // Where to draw a sung note: octaves aside, by the bar sounding then or near
+  // it; with none, inside the lane's range.
+  const placePitch = (head, note, time) => {
+    const near = guideNearestNote(notes, time);
+    head.shift = guideShift(note, near ? near[2] : (range.low + range.high) / 2, head.shift);
+    return note + head.shift;
   };
 
   const roundRect = (ctx, x, y, w, h, r) => {
@@ -653,9 +681,10 @@ if (typeof module !== "undefined" && module.exports) {
     guideFold,
     guideRange,
     guideLineProgress,
-    guideTrailSegments,
+    guideShift,
+    guideNearestNote,
+    guideLines,
     guideHitSpans,
-    guidePitchAt,
     guideLagFor,
   };
 }

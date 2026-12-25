@@ -1,6 +1,7 @@
 """Tests for ProcessingManager: making karaoke tracks a song at a time, in the background."""
 
 import logging
+import time
 
 import gevent
 import pytest
@@ -29,6 +30,12 @@ class _Stage:
         if self.effect:
             self.effect(ctx)
 
+    def keep(self, ctx):
+        """Encode the stems, as the separate stage does in the background."""
+        ctx.files_dir.mkdir(parents=True, exist_ok=True)
+        (ctx.files_dir / VOCALS_FILE).write_text("vocals")
+        (ctx.files_dir / KARAOKE_FILE).write_text("music")
+
 
 class _Room:
     def __init__(self, tmp_path, has_vocals=True, fail=None, available=True, charts=True):
@@ -40,6 +47,7 @@ class _Room:
         self.processed = []
         self.events.on("song_processed", self.processed.append)
         self.playing = None
+        self.looking_up = False
         self.enabled = True
         self.charts = charts
         self.spawned = []
@@ -51,6 +59,7 @@ class _Room:
             genius=lambda: None,
             get_now_playing=lambda: self.playing,
             get_duration=lambda path: 200,
+            is_looking_up=lambda song: self.looking_up,
             display_name=lambda path: path.rsplit("/", 1)[-1],
             notify=lambda: None,
             is_enabled=lambda song: self.enabled,
@@ -67,10 +76,7 @@ class _Room:
             if fail == "cancel":
                 raise PipelineCancelled()
             ctx.artifacts["has_vocals"] = has_vocals
-            if has_vocals:
-                ctx.files_dir.mkdir(parents=True, exist_ok=True)
-                (ctx.files_dir / VOCALS_FILE).write_text("vocals")
-                (ctx.files_dir / KARAOKE_FILE).write_text("music")
+            ctx.artifacts["vocals_wav"] = ctx.tmp_dir / "vocals.wav"
 
         def lyrics(ctx):
             if fail == "lyrics":
@@ -96,7 +102,17 @@ class _Room:
 
 
 class _Workers:
-    stem = whisper = None
+    whisper = None
+
+    def __init__(self):
+        self.stem = self
+        self.warmed = 0
+
+    def warm(self):
+        self.warmed += 1
+
+    def call(self, op, on_started=None, **params):
+        return []
 
     def stop(self):
         pass
@@ -118,6 +134,42 @@ def test_a_song_with_vocals_becomes_a_karaoke_track(room):
     assert stems.music[0][0].endswith(KARAOKE_FILE) and stems.vocals[0].endswith(VOCALS_FILE)
     assert room.processed == [SONG]
     assert room.manager.progress()["recent"][0]["status"] == "ready"
+
+
+def test_lyrics_wait_for_their_lookup_but_separating_does_not(room):
+    room.looking_up = True
+    room.manager.request(SONG)
+    f, args = room.spawned.pop(0)
+    work = gevent.spawn(f, *args)
+    gevent.sleep(0.05)
+
+    assert [r[0] for r in room.runs] == ["separate"]
+    assert room.manager.karaoke_track(SONG) is not None  # playable already
+
+    room.looking_up = False
+    work.join(timeout=5)
+    assert [r[0] for r in room.runs] == ["separate", "lyrics", "chart"]
+
+
+def test_a_song_being_looked_up_can_be_cancelled(room):
+    room.looking_up = True
+    room.manager.request(SONG)
+    f, args = room.spawned.pop(0)
+    work = gevent.spawn(f, *args)
+    gevent.sleep(0.05)
+
+    room.manager.cancel(SONG)
+    work.join(timeout=5)
+
+    assert work.ready() and [r[0] for r in room.runs] == ["separate"]
+
+
+def test_recent_songs_say_when_they_were_done(room):
+    before = time.time()
+    room.manager.request(SONG)
+    room.work()
+
+    assert before <= room.manager.progress()["recent"][0]["finished"] <= time.time()
 
 
 def test_a_song_is_processed_once(room):

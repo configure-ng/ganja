@@ -5,6 +5,9 @@ from collections.abc import Callable
 from dataclasses import asdict
 from importlib.util import find_spec
 
+from gevent import spawn
+from gevent.lock import Semaphore
+
 from pikaraoke.pipeline.config import WhisperConfig
 from pikaraoke.pipeline.context import CancelToken, Phase, PipelineCancelled
 from pikaraoke.pipeline.workers.protocol import Worker, WorkerCancelled, WorkerJob
@@ -31,11 +34,23 @@ class Workers:
     def __init__(
         self, model_dir: str, on_log: Callable[[str], None], whisper: WhisperConfig | None = None
     ) -> None:
-        self.stem = Worker("pikaraoke.pipeline.workers.stem_worker", [model_dir], on_log)
+        # The models take turns on the graphics card: working at the same time
+        # crashed them on an AMD RX 9070, or spoiled what they made.
+        gpu = Semaphore()
+        self.stem = Worker("pikaraoke.pipeline.workers.stem_worker", [model_dir], on_log, gpu=gpu)
         config = json.dumps(asdict(whisper or WhisperConfig()))
         self.whisper = Worker(
-            "pikaraoke.pipeline.workers.whisper_worker", [model_dir, config], on_log
+            "pikaraoke.pipeline.workers.whisper_worker",
+            [model_dir, config],
+            on_log,
+            gpu=gpu,
+            loads_on_gpu=False,
         )
+
+    def warm(self) -> None:
+        """Load both models in the background, ahead of the song that needs them."""
+        for worker in (self.stem, self.whisper):
+            spawn(worker.warm)
 
     def stop(self) -> None:
         """Stop both workers, as the server shuts down, killing any job running."""
@@ -43,7 +58,7 @@ class Workers:
         self.whisper.stop(wait=False)
 
 
-def model_call(cancel: CancelToken, phase: Phase, worker: Worker, op: str, **params):
+def model_call(cancel: CancelToken, phase: Phase | None, worker: Worker, op: str, **params):
     """A worker job as a step of a pipeline run, which cancelling the run stops."""
     job = WorkerJob(worker)
     try:

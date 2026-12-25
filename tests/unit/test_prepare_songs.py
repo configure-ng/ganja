@@ -13,12 +13,13 @@ def _karaoke(lyrics_status, processed=False):
     return k
 
 
-def test_a_song_never_looked_up_gets_its_lyrics_first():
+def test_a_song_never_looked_up_is_processed_as_its_lyrics_are_found():
     k = _karaoke(None)
 
     Karaoke.prepare_song(k, "/songs/a.mp4")
 
     k.lyrics_manager.request.assert_called_once_with("/songs/a.mp4")
+    k.processing_manager.request.assert_called_once_with("/songs/a.mp4")
     k.chart_manager.request.assert_not_called()
 
 

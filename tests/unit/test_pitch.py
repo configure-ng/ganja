@@ -12,20 +12,50 @@ def _tone(midi: float, rate: int, seconds: float = 0.2) -> np.ndarray:
     return sum(np.sin(k * phase) / k for k in range(1, 9))
 
 
+def _heard(samples: np.ndarray, rate: int) -> tuple[np.ndarray, int]:
+    """One frame of a mic's audio as it is listened to, and its rate."""
+    voice = pitch.VoiceFilter(rate)
+    heard = voice(samples)
+    # The first of it still has the filter filling up.
+    start = int(0.03 * voice.samplerate)
+    return heard[start : start + pitch.pitch_frame_length(voice.samplerate)], voice.samplerate
+
+
 @pytest.mark.parametrize("rate", [16000, 48000])
 @pytest.mark.parametrize("midi", [43, 57, 64, 76])
 def test_detects_sung_pitch_within_a_few_cents(rate, midi):
     """Bass to soprano, at the scoring capture rate and the Windows stream rate."""
-    frame = _tone(midi, rate)[: pitch.pitch_frame_length(rate)]
+    notes, roughness = pitch.pitch_candidates(*_heard(_tone(midi, rate), rate))
 
-    assert pitch.midi_note(pitch.detect_pitch(frame, rate)) == pytest.approx(midi, abs=0.05)
+    assert notes[0] == pytest.approx(midi, abs=0.05)
+    assert roughness[0] < 0.1
 
 
-def test_noise_has_no_pitch():
+def test_a_breathy_note_is_heard_through_its_hiss():
     rate = 16000
-    noise = np.random.default_rng(0).normal(0, 1, pitch.pitch_frame_length(rate))
+    hiss = np.random.default_rng(0).normal(0, 1, rate // 5)
+    hiss = np.diff(hiss, prepend=0)  # mostly high, as breath is
 
-    assert pitch.detect_pitch(noise, rate) is None
+    notes, roughness = pitch.pitch_candidates(*_heard(_tone(57, rate) + hiss, rate))
+
+    assert notes[0] == pytest.approx(57, abs=0.3) and roughness[0] < 0.2
+
+
+def test_noise_has_no_clear_pitch():
+    noise = np.random.default_rng(0).normal(0, 1, 16000)
+
+    _, roughness = pitch.pitch_candidates(*_heard(noise, 16000))
+
+    assert roughness.min() > 0.2
+
+
+def test_filtering_in_chunks_is_the_same_as_all_at_once():
+    samples = _tone(60, 48000)
+    whole, chunked = pitch.VoiceFilter(48000), pitch.VoiceFilter(48000)
+
+    parts = [chunked(samples[i : i + 317]) for i in range(0, len(samples), 317)]
+
+    np.testing.assert_allclose(np.concatenate(parts), whole(samples), atol=1e-9)
 
 
 def test_chroma_finds_the_notes_of_a_chord():

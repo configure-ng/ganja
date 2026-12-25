@@ -59,33 +59,60 @@ describe("placing a sung note", () => {
 });
 
 describe("drawing a mic's pitch", () => {
-  const { guideTrailSegments, guideHitSpans } = loadGuide();
+  const { guideLines, guideShift, guideNearestNote, guideHitSpans } = loadGuide();
+
+  // Frames every 20 ms from `start`, at the pitches given.
+  const sung = (start, pitches) => pitches.map((pitch, i) => [start + i * 0.02, pitch]);
+  const flat = (start, count, pitch = 60) => sung(start, Array(count).fill(pitch));
 
   it("bridges a short silence but breaks the line at a breath", () => {
-    const trail = [[1.0, 60], [1.02, 60], [1.04, null], [1.1, 60], [1.6, 62], [1.62, 62]];
-    const segments = guideTrailSegments(trail, 0, 2);
-    expect(segments.map((s) => s.map(([t]) => t))).toEqual([[1.0, 1.02, 1.1], [1.6, 1.62]]);
+    const trail = [...flat(1, 6), [1.12, null], ...flat(1.2, 6), ...flat(2, 6)];
+    const lines = guideLines(trail, 0, 3);
+    expect(lines.map((line) => [line[0][0], line.at(-1)[0]])).toEqual([[1, 1.3], [2, 2.1]]);
   });
 
-  it("smooths over a single wrong frame", () => {
-    const trail = [[1.0, 60], [1.02, 72], [1.04, 60.2], [1.06, 60.1]];
-    const [points] = guideTrailSegments(trail, 0, 2);
-    expect(points[1][1]).toBe(60.2);
+  it("leaves out a speck too short to be singing", () => {
+    expect(guideLines([...flat(1, 2), ...flat(2, 6)], 0, 3)).toHaveLength(1);
   });
 
-  it("keeps only what is on screen", () => {
-    const trail = [[0.5, 60], [1.5, 61], [3, 62]];
-    expect(guideTrailSegments(trail, 1, 2)).toEqual([[[1.5, 61]]]);
+  it("smooths over a wrong frame or two", () => {
+    const [line] = guideLines(sung(1, [60, 60, 60, 60, 67, 67, 60, 60, 60, 60]), 0, 3);
+    line.forEach(([, pitch]) => expect(pitch).toBeCloseTo(60));
   });
 
-  it("finds the pitch at a moment, bridging a short silence", () => {
-    const { guidePitchAt } = loadGuide();
-    const trail = [[1.0, 60], [1.02, 62], [1.04, null], [1.1, 64], [1.6, 67]];
-    expect(guidePitchAt(trail, 1.01)).toBeCloseTo(61);
-    expect(guidePitchAt(trail, 1.07)).toBeCloseTo(63.25);
-    expect(guidePitchAt(trail, 1.13)).toBe(64);
-    expect(guidePitchAt(trail, 1.35)).toBeNull();
-    expect(guidePitchAt([], 1)).toBeNull();
+  it("follows a slide without lagging it", () => {
+    const slide = Array.from({ length: 30 }, (_, i) => 60 + i * 0.1);
+    const [line] = guideLines(sung(1, slide), 0, 3);
+    expect(line[15][1]).toBeCloseTo(61.5, 1);
+  });
+
+  it("ends a line still being sung at the tip, wherever frames fall", () => {
+    const [line] = guideLines(flat(1, 20), 0, 1.153);
+    expect(line.at(-1)).toEqual([1.153, expect.closeTo(60)]);
+    const [reaching] = guideLines(flat(1, 6), 0, 1.13);
+    expect(reaching.at(-1)[0]).toBe(1.13);
+    const [ended] = guideLines(flat(1, 6), 0, 1.3);
+    expect(ended.at(-1)[0]).toBeCloseTo(1.1);
+    expect(guideLines(flat(2, 6), 0, 1.5)).toEqual([]);
+  });
+
+  it("starts a new line where the octave drawn changes", () => {
+    expect(guideLines([...flat(1, 6), ...flat(1.12, 6, 72)], 0, 3)).toHaveLength(2);
+  });
+
+  it("keeps a singer in the octave they are drawn in while it fits", () => {
+    expect(guideShift(48, 60, 0)).toBe(12);
+    // A tritone away flips at half an octave; what was drawn until now stays.
+    expect(guideShift(54, 61, 0)).toBe(0);
+    expect(guideShift(54, 61, 12)).toBe(12);
+    expect(guideShift(50, 61, 0)).toBe(12);
+  });
+
+  it("goes by the nearest bar in a gap, if one is near", () => {
+    expect(guideNearestNote(NOTES, 10.7)[2]).toBe(62);
+    expect(guideNearestNote(NOTES, 12.3)[2]).toBe(64);
+    expect(guideNearestNote(NOTES, 13.6)[2]).toBe(67);
+    expect(guideNearestNote(NOTES, 20)).toBeNull();
   });
 
   it("draws far enough behind now for late frames to have arrived", () => {

@@ -14,6 +14,7 @@ from pikaraoke.lib.lyrics import build_lyrics
 from pikaraoke.lib.youtube_dl import CaptionsUnavailable
 from pikaraoke.pipeline.config import PipelineConfig
 from pikaraoke.pipeline.context import (
+    Background,
     CancelToken,
     Phase,
     PipelineCancelled,
@@ -33,6 +34,8 @@ from pikaraoke.pipeline.stages.results import (
     NoteChartStage,
     SaveLyricsStage,
     lyrics_json,
+    start_notes,
+    sung_notes,
 )
 from pikaraoke.pipeline.workers.calls import model_call
 from pikaraoke.pipeline.workers.protocol import WorkerCancelled, WorkerError
@@ -588,9 +591,42 @@ def test_separated_stems_are_kept_and_used_next_time(tmp_path, ffmpeg):
         ctx = _ctx(tmp_path)
         stage.run(ctx)
         assert ctx.artifacts["has_vocals"] and ctx.artifacts["vocals_wav"]
+        stage.keep(ctx)
 
     assert loose_stems(ctx.files_dir)
     assert len(workers.stem.calls) == 1
+
+
+def test_notes_tracked_in_the_background_are_used_for_lyrics_and_chart(tmp_path):
+    workers = _Workers(stem={"notes": [[1.0, 0.5, 60.0]]})
+    ctx = _ctx(tmp_path)
+    ctx.artifacts["vocals_wav"] = Path("v.wav")
+    start_notes(workers, ctx)
+
+    for _ in range(2):
+        assert [n.pitch for n in sung_notes(workers, ctx)] == [60.0]
+    assert len(workers.stem.calls) == 1
+
+
+def test_cancelling_stops_every_activity_open():
+    cancel = CancelToken()
+    shown, beside = MagicMock(), MagicMock()
+
+    with pytest.raises(PipelineCancelled):
+        with cancel.activity(Phase.LYRICS, shown), cancel.activity(None, beside):
+            assert cancel.phase == Phase.LYRICS
+            cancel.cancel()
+
+    shown.cancel.assert_called_once()
+    beside.cancel.assert_called_once()
+
+
+def test_background_work_raises_where_its_result_is_taken():
+    job = Background(lambda: 1 / 0)
+    job.wait()
+
+    with pytest.raises(ZeroDivisionError):
+        job.result()
 
 
 def test_a_track_with_no_vocals_keeps_no_stems(tmp_path, ffmpeg):

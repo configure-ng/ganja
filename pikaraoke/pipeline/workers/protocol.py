@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from typing import Any
 
 from gevent import spawn, spawn_later
@@ -58,7 +58,11 @@ class Worker:
         args: list[str],
         on_log: Callable[[str], None],
         popen: Callable[..., subprocess.Popen] | None = None,
+        gpu: Semaphore | None = None,
+        loads_on_gpu: bool = True,
     ) -> None:
+        """gpu is held for each job, by workers sharing a graphics card, and
+        as the worker starts unless its model is loaded without the card."""
         self._module = module
         self._args = args
         self._on_log = on_log
@@ -66,6 +70,8 @@ class Worker:
         self._process: subprocess.Popen | None = None
         # Jobs from the pipeline and the note charts take turns.
         self._lock = Semaphore()
+        self._gpu = gpu or Semaphore()
+        self._loads_on_gpu = loads_on_gpu
         self._job_id = 0
         self._running: int | None = None
         self._idle_timer = None
@@ -74,6 +80,10 @@ class Worker:
         return self._process is not None and self._process.poll() is None
 
     def _start(self) -> None:
+        with self._gpu if self._loads_on_gpu else nullcontext():
+            self._launch()
+
+    def _launch(self) -> None:
         cmd = [sys.executable, "-m", self._module, *self._args]
         # Looked up now, not when this module was imported: that can be before
         # gevent patches subprocess, whose own Popen then fails under it.
@@ -124,21 +134,34 @@ class Worker:
         with self._lock:
             if not self.is_alive():
                 self._start()
-            self._job_id += 1
-            self._running = self._job_id
-            try:
-                self._write({"op": op, **params})
-                if on_started is not None:
-                    on_started(self._job_id)
-                reply = self._read()
-            finally:
-                self._running = None
-                self._stop_when_idle()
+            with self._gpu:
+                self._job_id += 1
+                self._running = self._job_id
+                try:
+                    self._write({"op": op, **params})
+                    if on_started is not None:
+                        on_started(self._job_id)
+                    reply = self._read()
+                finally:
+                    self._running = None
+                    self._stop_when_idle()
         if "ok" in reply:
             return reply["ok"]
         if reply.get("cancelled"):
             raise WorkerCancelled()
         raise WorkerError(reply.get("error", "unknown error"))
+
+    def warm(self) -> None:
+        """Start the worker ahead of its first job, so its model is loaded by then."""
+        with self._lock:
+            if self.is_alive():
+                return
+            try:
+                self._start()
+            except (OSError, WorkerDied) as e:  # the job itself will say so
+                logging.warning(f"Could not start a model worker early: {e}")
+                return
+            self._stop_when_idle()
 
     def cancel(self, job_id: int) -> None:
         """Stop a job, if it is the one running."""

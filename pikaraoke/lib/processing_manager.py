@@ -6,8 +6,9 @@ word by word and its note chart is made from (pikaraoke/pipeline). A song
 that turns out to have no lead vocals is already a karaoke track and is left
 to the lyrics lookup and note charts made from its original recording.
 
-Songs are processed once, after their lyrics lookup (whose lyrics are one of
-the sources lined up), the song playing first, then those queued to sing.
+Songs are processed once, the song playing first, then those queued to sing.
+The vocals are separated while the lyrics lookup (one of the sources lined up)
+is still going, and the notes heard while the lyrics are timed.
 The models run in worker processes shared with the note charts, which exit
 when left idle so their memory is handed back.
 """
@@ -23,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gevent import getcurrent, spawn, spawn_later
+from gevent import getcurrent, sleep, spawn, spawn_later
 
 from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.genius import GeniusClient
@@ -33,6 +34,7 @@ from pikaraoke.lib.karaoke_file import Stems, find_stems
 from pikaraoke.lib.lyrics import NO_VOCALS_TITLE, in_thread, next_in_line
 from pikaraoke.pipeline.config import PipelineConfig
 from pikaraoke.pipeline.context import (
+    Background,
     CancelToken,
     Phase,
     PipelineCancelled,
@@ -45,6 +47,7 @@ from pikaraoke.pipeline.stages.results import (
     FitToSingingStage,
     NoteChartStage,
     SaveLyricsStage,
+    start_notes,
 )
 from pikaraoke.pipeline.workers.calls import Workers
 from pikaraoke.pipeline.workers.calls import available as addon_available
@@ -55,6 +58,8 @@ _LOG_LINES = 300
 _RECENT = 20
 # The dashboard is told of changes at most this often (logs come by the line).
 _NOTIFY_EVERY_S = 0.5
+# How often to see whether a song's lyrics lookup is over.
+_LOOKUP_POLL_S = 0.1
 
 READY = "ready"
 INSTRUMENTAL = "instrumental"
@@ -127,6 +132,7 @@ class ProcessingManager:
         make_charts: Callable[[], bool] = lambda: True,
         available: Callable[[], bool] = addon_available,
         queue_position: Callable[[str], int | None] = lambda song: None,
+        is_looking_up: Callable[[str], bool] = lambda song: False,
         files_dir: Callable[[int], str] = get_song_files_directory,
         config: PipelineConfig | None = None,
         spawn: Callable = spawn,
@@ -143,6 +149,8 @@ class ProcessingManager:
         self._make_charts = make_charts
         self._available = available
         self._queue_position = queue_position
+        # Whether a song's lyrics lookup has yet to end.
+        self._is_looking_up = is_looking_up
         self._files_dir = files_dir
         self._spawn = spawn
         self._config = config or PipelineConfig()
@@ -412,6 +420,8 @@ class ProcessingManager:
         files = self._files_for(song_path)
         if files is None:
             raise RuntimeError("the song is not in the library")
+        if not chart_only:
+            self._workers.warm()
         with tempfile.TemporaryDirectory(prefix="pikaraoke-pipeline-") as tmp:
             ctx = StageContext(
                 song_path=Path(song_path),
@@ -424,25 +434,44 @@ class ProcessingManager:
             self._separate.run(ctx)
             if not ctx.artifacts["has_vocals"]:
                 return {"status": INSTRUMENTAL}
-            # Playable as a karaoke track from here, whatever comes next.
-            self._db.set_processing_status(song_path, READY)
-            if song_path == self._get_now_playing():
-                self._notify()
-            lyrics = None
-            if not chart_only:
-                lyrics = self._run_optional(ctx, self._lyric_stages, "Lyrics")
-                if lyrics is None and ctx.artifacts.get("lyrics_saved"):
-                    lyrics = ctx.artifacts["lyric_method"]
-                if song_path == self._get_now_playing():
-                    self._notify()
-            chart = None
-            if self._make_charts():
-                chart = self._run_optional(ctx, [self._chart], "Chart") or ctx.artifacts.get(
-                    "chart"
-                )
-                if chart == "failed":
-                    self._db.set_chart(song_path, None, "failed")
+            keeping = Background(lambda: self._keep_track(ctx, song_path))
+            notes = start_notes(self._workers, ctx)
+            try:
+                lyrics = None if chart_only else self._time_lyrics(ctx, song_path)
+                chart = self._make_chart(ctx, song_path) if self._make_charts() else None
+                keeping.result()
+            finally:
+                # Both read files in the folder about to go.
+                keeping.wait()
+                notes.wait()
         return {"status": READY, "lyrics": lyrics, "chart": chart}
+
+    def _keep_track(self, ctx: StageContext, song_path: str) -> None:
+        """Keep the separated audio: the song is playable as a karaoke track
+        from here, whatever comes of its lyrics and chart."""
+        self._separate.keep(ctx)
+        self._db.set_processing_status(song_path, READY)
+        if song_path == self._get_now_playing():
+            self._notify()
+
+    def _time_lyrics(self, ctx: StageContext, song_path: str) -> str | None:
+        """How the lyrics were timed, 'failed', or None if there were none to time."""
+        with ctx.cancel.activity(Phase.LYRICS):
+            while self._is_looking_up(song_path) and not ctx.cancel.cancelled:
+                sleep(_LOOKUP_POLL_S)
+        lyrics = self._run_optional(ctx, self._lyric_stages, "Lyrics")
+        if lyrics is None and ctx.artifacts.get("lyrics_saved"):
+            lyrics = ctx.artifacts["lyric_method"]
+        if song_path == self._get_now_playing():
+            self._notify()
+        return lyrics
+
+    def _make_chart(self, ctx: StageContext, song_path: str) -> str | None:
+        """What became of the chart: 'found', 'missing' or 'failed'."""
+        chart = self._run_optional(ctx, [self._chart], "Chart") or ctx.artifacts.get("chart")
+        if chart == "failed":
+            self._db.set_chart(song_path, None, "failed")
+        return chart
 
     @staticmethod
     def _run_optional(ctx: StageContext, stages: list, label: str) -> str | None:

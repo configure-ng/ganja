@@ -109,6 +109,17 @@
 		return $row;
 	}
 
+	// When a song was done: the time, and the day too if it was not today. 24-hour,
+	// as in the singing history.
+	function doneAt(seconds) {
+		var when = new Date(seconds * 1000);
+		var options = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+		if (when.toDateString() !== new Date().toDateString()) $.extend(options, { day: "numeric", month: "short" });
+		return $("<time class='has-text-grey is-size-7 is-flex-shrink-0'>")
+			.attr({ datetime: when.toISOString(), title: when.toLocaleString() })
+			.text(when.toLocaleString(undefined, options));
+	}
+
 	function renderActive(active) {
 		$("#active-box").toggleClass("is-hidden", !active);
 		if (!active) return;
@@ -149,7 +160,7 @@
 			var tags = [statusTag(r.status)];
 			if (r.lyrics === "failed") tags.push($("<span class='tag is-rounded is-warning is-light'>").text(processingText.lyricsFailed));
 			if (r.chart === "failed") tags.push($("<span class='tag is-rounded is-warning is-light'>").text(processingText.chartFailed));
-			var $row = songRow(r.title, tags, [redoButton(r.song)]);
+			var $row = songRow(r.title, tags, [redoButton(r.song)]).prepend(doneAt(r.finished));
 			if (r.error) $row.attr("title", r.error);
 			$recent.append($row);
 		});

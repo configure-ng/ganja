@@ -15,7 +15,13 @@ from pathlib import Path
 
 from pikaraoke.lib.karaoke_file import KARAOKE_FILE, VOCALS_FILE, find_stems
 from pikaraoke.pipeline.config import PipelineConfig
-from pikaraoke.pipeline.context import CancelToken, KillProcess, Phase, StageContext
+from pikaraoke.pipeline.context import (
+    Background,
+    CancelToken,
+    KillProcess,
+    Phase,
+    StageContext,
+)
 from pikaraoke.pipeline.workers.calls import model_call
 from pikaraoke.pipeline.workers.protocol import Worker
 
@@ -25,7 +31,7 @@ from pikaraoke.pipeline.workers.protocol import Worker
 NO_VOCALS_DB = 20.0
 
 
-def run_ffmpeg(args: list[str], cancel: CancelToken, phase: Phase) -> None:
+def run_ffmpeg(args: list[str], cancel: CancelToken, phase: Phase | None) -> None:
     """Run ffmpeg as a step the run can cancel; raises if it fails."""
     cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *args]
     process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -59,7 +65,9 @@ def to_wav(
 
 
 class SeparateStage:
-    """Separate the vocals out, or reuse those kept; sets ``has_vocals``."""
+    """Separate the vocals out, or reuse those kept; sets ``has_vocals``.
+
+    The stems are kept by keep(), which the song's lyrics need not wait for."""
 
     name = "separate"
 
@@ -93,20 +101,30 @@ class SeparateStage:
             return
         logging.info(f"Vocals separated ({result['vocals_db']} dB against the music)")
         ctx.artifacts["vocals_wav"] = Path(result["vocals"])
-        self._keep(ctx, Path(result["vocals"]), Path(result["rest"]))
+        ctx.artifacts["rest_wav"] = Path(result["rest"])
 
-    def _keep(self, ctx: StageContext, vocals: Path, rest: Path) -> None:
-        """Encode both stems, then move them into place together, so a
-        cancel or a failure never leaves one without the other."""
-        encoded = []
-        for wav, name in ((vocals, VOCALS_FILE), (rest, KARAOKE_FILE)):
-            out = ctx.tmp_dir / name
-            run_ffmpeg(
-                ["-i", str(wav), "-c:a", "aac", "-q:a", self._config.aac_quality, str(out)],
-                ctx.cancel,
-                Phase.SAVE,
-            )
-            encoded.append(out)
+    def keep(self, ctx: StageContext) -> None:
+        """Encode the stems just separated, both at once, then move them into
+        place together, so a cancel or a failure never leaves one without the
+        other. Those kept before are left as they are."""
+        if "rest_wav" not in ctx.artifacts:
+            return
+        stems = {VOCALS_FILE: ctx.artifacts["vocals_wav"], KARAOKE_FILE: ctx.artifacts["rest_wav"]}
+        encodings = [
+            Background(lambda wav=wav, name=name: self._encode(ctx, wav, ctx.tmp_dir / name))
+            for name, wav in stems.items()
+        ]
+        for encoding in encodings:
+            encoding.wait()
+        for encoding in encodings:
+            encoding.result()
         os.makedirs(ctx.files_dir, exist_ok=True)
-        for path in encoded:
-            shutil.move(path, ctx.files_dir / path.name)
+        for name in stems:
+            shutil.move(ctx.tmp_dir / name, ctx.files_dir / name)
+
+    def _encode(self, ctx: StageContext, wav: Path, out: Path) -> None:
+        run_ffmpeg(
+            ["-i", str(wav), "-c:a", "aac", "-q:a", self._config.aac_quality, str(out)],
+            ctx.cancel,
+            None,
+        )

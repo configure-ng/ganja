@@ -5,7 +5,9 @@ import json
 import subprocess
 import sys
 
+import gevent
 import pytest
+from gevent.lock import Semaphore
 
 from pikaraoke.pipeline.workers.protocol import (
     Worker,
@@ -36,7 +38,7 @@ class _Process:
         return [json.loads(line) for line in self.stdin.getvalue().splitlines()]
 
 
-def _worker(*replies, logs=()):
+def _worker(*replies, logs=(), **options):
     process = _Process([{"ready": True}, *replies], logs)
     started = []
 
@@ -46,7 +48,9 @@ def _worker(*replies, logs=()):
 
     lines = []
     return (
-        Worker("pikaraoke.pipeline.workers.stem_worker", ["/models"], lines.append, popen),
+        Worker(
+            "pikaraoke.pipeline.workers.stem_worker", ["/models"], lines.append, popen, **options
+        ),
         process,
         started,
         lines,
@@ -59,6 +63,39 @@ def test_a_job_is_sent_and_its_result_returned():
     assert worker.call("separate", wav="/tmp/song.wav") == {"vocals_db": -3.8}
     assert process.sent() == [{"op": "separate", "wav": "/tmp/song.wav"}]
     assert started[0][1:] == ["-m", "pikaraoke.pipeline.workers.stem_worker", "/models"]
+
+
+def test_a_worker_warmed_up_is_the_one_its_first_job_uses():
+    worker, _, started, _ = _worker({"ok": 1})
+
+    worker.warm()
+    worker.warm()
+    assert len(started) == 1
+    assert worker.call("notes") == 1 and len(started) == 1
+
+
+def test_a_worker_that_cannot_start_early_leaves_it_to_the_job():
+    worker, process, _, _ = _worker()
+    process.stdout = io.StringIO("")
+
+    worker.warm()
+
+    assert not worker.is_alive()
+
+
+def test_workers_sharing_a_graphics_card_take_turns_on_it():
+    gpu = Semaphore()
+    stem, _, stem_started, _ = _worker({"ok": 1}, gpu=gpu)
+    whisper, whisper_process, whisper_started, _ = _worker({"ok": 2}, gpu=gpu, loads_on_gpu=False)
+
+    with gpu:  # another worker's job is on the card
+        jobs = [gevent.spawn(stem.call, "notes"), gevent.spawn(whisper.call, "align")]
+        gevent.sleep(0.01)
+        # Only a model loaded without the card gets on with loading.
+        assert not stem_started and whisper_started and not whisper_process.sent()
+
+    gevent.joinall(jobs, timeout=5)
+    assert [job.value for job in jobs] == [1, 2]
 
 
 def test_a_cancelled_job_and_a_failed_job_are_told_apart():
