@@ -31,6 +31,7 @@ from pikaraoke.routes.sessions_api import sessions_api_bp
 from pikaraoke.routes.settings import settings_bp
 from pikaraoke.routes.singers import singers_bp
 from pikaraoke.routes.singers_api import singers_api_bp
+from pikaraoke.routes.song_import import song_import_bp
 from pikaraoke.routes.splash import splash_bp
 from pikaraoke.routes.stream import stream_bp
 
@@ -51,7 +52,7 @@ API_BLUEPRINTS = [
 ]
 
 # Hidden from /apidocs: pages, media byte streams, and the JSON only this app's
-# own screens poll. Four carry an /api/ route, kept out with the screen they
+# own screens poll. Some carry an /api/ route, kept out with the screen they
 # serve because the split is per blueprint, not per route.
 INTERNAL_BLUEPRINTS = [
     home_bp,
@@ -71,5 +72,6 @@ INTERNAL_BLUEPRINTS = [
     notes_bp,
     cheers_bp,
     processing_bp,
+    song_import_bp,
     batch_song_renamer_bp,
 ]

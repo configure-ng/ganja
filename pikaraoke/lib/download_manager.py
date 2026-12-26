@@ -268,6 +268,7 @@ class DownloadManager:
         title: str | None = None,
         karaoke: bool = False,
         lyrics_choice: dict | None = None,
+        announce: bool = True,
     ) -> None:
         """Queue a video for download.
 
@@ -280,6 +281,7 @@ class DownloadManager:
             title: Display title (defaults to URL if not provided).
             karaoke: Make the song karaoke once downloaded, rather than play it as is.
             lyrics_choice: Where a karaoke song's lyrics come from (see StageContext).
+            announce: Notify everyone it was queued; off for each song of a list.
         """
         from flask_babel import _
 
@@ -294,7 +296,9 @@ class DownloadManager:
         # Check how many items are ahead (in queue + currently downloading)
         pending_count = self.download_queue.qsize() + (1 if self._is_downloading else 0)
 
-        if pending_count > 0:
+        if not announce:
+            logging.info(f"Download queued (#{pending_count + 1}): {displayed_title}")
+        elif pending_count > 0:
             # MSG: Message shown when download is added to queue (not first in line)
             self._events.emit(
                 "notification",

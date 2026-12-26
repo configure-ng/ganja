@@ -352,6 +352,26 @@ def _fetch_captions(
     return os.path.join(dest_dir, found[0]) if found else None
 
 
+def _search_result(info: dict, url: str) -> SearchResult:
+    """A video as yt-dlp's JSON describes it."""
+    channel = info.get("channel") or info.get("uploader") or ""
+    duration = ""
+    if isinstance(info.get("duration"), (int, float)):
+        seconds = int(info["duration"])
+        duration = f"{seconds // 60}:{seconds % 60:02d}"
+    return SearchResult(info["title"], url, info["id"], channel, duration)
+
+
+def get_video(video_url: str, timeout: float = 60) -> SearchResult | None:
+    """Look up one video by its URL; None if YouTube does not have it."""
+    cmd = ytdlp_command() + ["-j", "--no-playlist"] + _js_runtime_args() + ["--", video_url]
+    result = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    if result.returncode != 0:
+        logging.warning(f"Video {video_url} not found: {result.stderr.decode()[-300:]}")
+        return None
+    return _search_result(json.loads(result.stdout), video_url)
+
+
 def get_search_results(query: str) -> list[SearchResult]:
     """Search YouTube for videos matching the query.
 
@@ -377,13 +397,7 @@ def get_search_results(query: str) -> list[SearchResult]:
             j = json.loads(line)
             if "title" not in j or "url" not in j:
                 continue
-            channel = j.get("channel") or j.get("uploader") or ""
-            duration_raw = j.get("duration")
-            duration_str = ""
-            if isinstance(duration_raw, (int, float)):
-                seconds = int(duration_raw)
-                duration_str = f"{seconds // 60}:{seconds % 60:02d}"
-            results.append(SearchResult(j["title"], j["url"], j["id"], channel, duration_str))
+            results.append(_search_result(j, j["url"]))
         return results
     except subprocess.CalledProcessError as e:
         logging.debug(f"Error while executing search: {e}")

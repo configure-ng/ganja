@@ -21,7 +21,7 @@
 					const seconds = Math.round(hit.duration || 0);
 					const length = seconds ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "";
 					$("<button type='button' class='button is-fullwidth is-justify-content-flex-start mb-1 version-choice'>")
-						.data("id", hit.id)
+						.data("hit", hit)
 						.append($("<span class='has-text-left is-flex-grow-1'>").append(
 							$("<span class='is-block'>").text(hit.title),
 							$("<span class='is-size-7'>").text(hit.artist)
@@ -38,10 +38,34 @@
 			});
 		}
 
+		{% if genius_available %}
+		function searchGenius() {
+			const query = $("#genius-query").val().trim();
+			const $hits = $("#genius-hits").empty();
+			if (!query) return;
+			const $go = $("#genius-go").addClass("is-loading");
+			$.get("{{ url_for('processing.genius_search') }}", { q: query }).done(function (found) {
+				$hits.empty();
+				// {# MSG: Shown when a Genius search found nothing. #}
+				if (!found.length) $hits.append($("<p class='is-size-7 has-text-grey'>").text({{ _("No songs found on Genius.") | tojson }}));
+				found.forEach(function (hit) {
+					$("<button type='button' class='button is-fullwidth is-justify-content-flex-start mb-1 version-choice'>")
+						.data("hit", hit)
+						.append($("<span class='has-text-left'>").append(
+							$("<span class='is-block'>").text(hit.title),
+							$("<span class='is-size-7'>").text(hit.artist)
+						))
+						.appendTo($hits);
+				});
+			}).always(function () { $go.removeClass("is-loading"); });
+		}
+		{% endif %}
+
 		// Have someone pick where a song's lyrics come from, in a dialog which
 		// includes lyrics_choice.html. Resolves to the options /api/download and
-		// /api/processing/make_karaoke take. The dialog closes itself, and takes
-		// off the .lyrics handlers.
+		// /api/processing/make_karaoke take (genius_id only where the page has
+		// Genius), and the song picked if one was. The dialog closes itself, and
+		// takes off the .lyrics handlers.
 		window.chooseLyrics = function ($modal, songName) {
 			const d = $.Deferred();
 			$("#lyrics-query").val(songName);
@@ -51,8 +75,21 @@
 				d.resolve({ lyrics_source: "captions" });
 			});
 			$modal.on("click.lyrics", "#lyrics-hits button", function () {
-				d.resolve({ lyrics_source: "lrclib", lrclib_id: $(this).data("id") });
+				const hit = $(this).data("hit");
+				d.resolve({ lyrics_source: "lrclib", lrclib_id: hit.id }, hit);
 			});
+			{% if genius_available %}
+			$("#genius-query").val(songName);
+			$("#genius-hits").empty();
+			$modal.on("click.lyrics", "#genius-hits button", function () {
+				const hit = $(this).data("hit");
+				d.resolve({ genius_id: hit.id }, hit);
+			});
+			$modal.on("click.lyrics", "#genius-go", searchGenius);
+			$modal.on("keydown.lyrics", "#genius-query", function (e) {
+				if (e.key === "Enter" && !e.originalEvent.isComposing) searchGenius();
+			});
+			{% endif %}
 			$modal.on("click.lyrics", "#lyrics-go", searchLyrics);
 			$modal.on("keydown.lyrics", "#lyrics-query", function (e) {
 				// isComposing: Enter is also how Japanese input picks a word.

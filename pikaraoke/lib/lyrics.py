@@ -170,7 +170,7 @@ def find_original(entry: dict) -> list[str]:
         return []
     urls = []
     for result in results:
-        seconds = _seconds(result.duration)
+        seconds = duration_seconds(result.duration)
         if seconds is None or NO_VOCALS_TITLE.search(result.title):
             continue
         if abs(seconds - (entry.get("duration") or 0)) <= _ORIGINAL_DURATION_SLACK_S:
@@ -178,7 +178,7 @@ def find_original(entry: dict) -> list[str]:
     return urls[:_MAX_ORIGINALS_TRIED]
 
 
-def _seconds(duration: str) -> int | None:
+def duration_seconds(duration: str) -> int | None:
     """'4:22' to 262."""
     minutes, _, seconds = duration.partition(":")
     return int(minutes) * 60 + int(seconds) if minutes.isdigit() and seconds.isdigit() else None
@@ -230,7 +230,7 @@ def locate_original(
         return None
     tried = 0
     for result in results:
-        seconds = _seconds(result.duration)
+        seconds = duration_seconds(result.duration)
         if seconds is None or NO_VOCALS_TITLE.search(result.title):
             continue
         if duration and abs(seconds - duration) > _MAX_OFFSET_S:

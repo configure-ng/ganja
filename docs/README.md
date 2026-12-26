@@ -30,6 +30,7 @@ Love PiKaraoke? This project is independently maintained and free for everyone t
 - [Lyrics](#lyrics-for-videos-without-them)
 - [Note guide](#note-guide-and-note-charts)
 - [Karaoke tracks](#karaoke-tracks-from-ordinary-songs)
+- [Adding many songs](#adding-many-songs-at-once)
 - [Docker](#docker-instructions)
 - [Screenshots](#screenshots)
 - [Contributing](#contributing)
@@ -183,6 +184,27 @@ Only songs that are `.mp4` files, as downloads are, become one file. Others keep
 The add-on is optional because it is large: PyTorch and the models take 3-6 GB with an NVIDIA card, about 15 GB with an AMD card on Linux. The installers ask whether to add it (or pass `--ai` to `install.sh`, `-AI` to `install.ps1`), and pick the PyTorch build for the graphics card: CUDA for NVIDIA, ROCm for AMD on Linux, otherwise the CPU.
 
 The lyric timing is ported from [kagebarton's PiKaraoke fork](https://github.com/kagebarton/pikaraoke).
+
+## Adding many songs at once
+
+**Add many songs**, a link on the **Add New** page for the host, takes a list: a song on each line, or an uploaded text or JSON file. Each song is looked up on YouTube, and nothing is downloaded until you have seen the matches and pressed the button.
+
+- With the AI add-on, songs are made karaoke from their original recordings. The video nearest the song's usual length is chosen, going by the lengths LRCLIB lists, and then the LRCLIB lyrics nearest that video's length. The video's own captions are still used instead when they agree with those lyrics. A song LRCLIB does not have gets its lyrics from Genius (with a Genius API token set in Settings), else its captions or speech recognition.
+- Pick another video from a song's list, or press **Change** for other lyrics. Songs tagged **Check** have no lyrics, lyrics from Genius, or lyrics whose length does not match the video.
+- Without the add-on, or with **Make karaoke** off, karaoke videos are downloaded as they are.
+
+A JSON file is a list of titles or objects. Only `title` or `url` is needed:
+
+```json
+[
+  "Queen - Bohemian Rhapsody",
+  { "artist": "a-ha", "title": "Take On Me" },
+  { "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "lyrics": "captions" },
+  { "artist": "ABBA", "title": "Dancing Queen", "karaoke": false }
+]
+```
+
+`lyrics` can be `captions` or `transcribe` (speech recognition); `lrclib_id` or `genius_id` names the exact lyrics.
 
 ## Docker instructions
 

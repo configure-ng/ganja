@@ -1,0 +1,398 @@
+{% extends 'base.html' %}
+
+{% block scripts %}
+{% if karaoke_available %}{% include 'partials/lyrics_choice_script.html' %}{% endif %}
+<script>
+	$(function () {
+		// Songs matched at a time: a match takes a couple of seconds, and YouTube
+		// minds being asked for many at once.
+		const MATCHES_AT_ONCE = 2;
+		// Lyrics this many seconds off the video's length may be of another version.
+		const LENGTH_SLACK_S = 4;
+
+		const text = {
+			// {# MSG: Status of a song from a list which is waiting to be looked for on YouTube. #}
+			waiting: {{ _("Waiting") | tojson }},
+			// {# MSG: Status of a song from a list which is being looked for on YouTube. #}
+			searching: {{ _("Searching...") | tojson }},
+			// {# MSG: Shown when a song from a list was not found on YouTube. #}
+			notFound: {{ _("Not found on YouTube") | tojson }},
+			// {# MSG: Shown when looking for a song from a list failed. #}
+			failed: {{ _("The search failed") | tojson }},
+			// {# MSG: Button which looks for a song from a list again after that failed. #}
+			retry: {{ _("Try again") | tojson }},
+			// {# MSG: Tag on a song from a list which has been downloaded before. #}
+			inLibrary: {{ _("In library") | tojson }},
+			// {# MSG: Tag on a song from a list whose match the host should look at before adding it. #}
+			check: {{ _("Check") | tojson }},
+			// {# MSG: Button which picks other lyrics for a song from a list. #}
+			change: {{ _("Change") | tojson }},
+			// {# MSG: Link to the matched video on YouTube. #}
+			watch: {{ _("Watch") | tojson }},
+			// {# MSG: Lyrics chosen for a song: from a database; {song} is the title and artist, {length} their recording's length. #}
+			lyricsFrom: {{ _("Lyrics: {song}, {length}") | tojson }},
+			// {# MSG: Follows the lyrics chosen for a song when they are as long as its video. #}
+			sameLength: {{ _("same length as the video") | tojson }},
+			// {# MSG: Follows the lyrics chosen for a song when their recording is not as long as its video. #}
+			offLength: {{ _("{seconds} s off the video") | tojson }},
+			// {# MSG: Lyrics chosen for a song: from the Genius website; {song} is the title and artist. #}
+			lyricsGenius: {{ _("Lyrics: {song}, from Genius") | tojson }},
+			// {# MSG: Lyrics chosen for a song: its video's subtitles. #}
+			lyricsCaptions: {{ _("Lyrics: YouTube subtitles") | tojson }},
+			// {# MSG: Lyrics for a song: written down from the singing by speech recognition. #}
+			lyricsHeard: {{ _("Lyrics: written down from the singing") | tojson }},
+			// {# MSG: Lyrics for a song when none were found: its subtitles if it has any, else written down from the singing. #}
+			lyricsNone: {{ _("No lyrics found: the video's subtitles, or written down from the singing") | tojson }},
+			// {# MSG: Lyrics for a song which the host picked themselves. #}
+			lyricsPicked: {{ _("Lyrics: the ones you picked") | tojson }},
+			// {# MSG: Progress of matching a list of songs; {done} and {total} are numbers. #}
+			progress: {{ _("{done} of {total} songs looked up") | tojson }},
+			// {# MSG: Button which downloads the ticked songs of a list; {count} is how many. #}
+			add: {{ _("Add {count} songs") | tojson }},
+			// {# MSG: Notification after songs from a list are queued for download; {count} is how many. #}
+			added: {{ _("{count} songs will be downloaded") | tojson }},
+			// {# MSG: Notification when the songs of a list could not be added. #}
+			notAdded: {{ _("Could not add the songs") | tojson }},
+			// {# MSG: Notification when a list of songs could not be read. #}
+			notRead: {{ _("Could not read the list") | tojson }},
+		};
+
+		// One per song: the song as listed, its element, what was found, the video
+		// chosen and any lyrics picked by hand.
+		let rows = [];
+		// Marks a list replaced by another, whose answers no longer matter.
+		let listId = 0;
+
+		function post(url, data) {
+			return $.ajax({ url: url, method: "POST", contentType: "application/json", data: JSON.stringify(data) });
+		}
+
+		function clock(seconds) {
+			seconds = Math.round(seconds);
+			return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+		}
+
+		// Seconds between a video's length and its lyrics' recording's, null if unknown.
+		function lengthGap(lyrics, chosen) {
+			const length = /^(\d+):(\d+)$/.exec(chosen.duration);
+			if (!length || !lyrics.duration) return null;
+			return Math.round(Math.abs(lyrics.duration - length[1] * 60 - length[2]));
+		}
+
+		function wantsKaraoke(song) {
+			const usual = $("#make-karaoke").is(":checked");
+			return {{ karaoke_available | tojson }} && (song.karaoke === null ? usual : song.karaoke);
+		}
+
+		function listedName(song) {
+			return [song.artist, song.title].filter(Boolean).join(" - ") || song.url;
+		}
+
+		function video(row) {
+			return row.found && row.found.videos[row.chosen];
+		}
+
+		// The lyrics fields to send for a row: picked by hand, else set in the
+		// list, else the match for the video chosen.
+		function lyricsOf(row) {
+			if (row.picked) return row.picked;
+			const song = row.song;
+			if (song.lrclib_id || song.genius_id || (song.lyrics && song.lyrics !== "auto")) {
+				return { lyrics: song.lyrics, lrclib_id: song.lrclib_id, genius_id: song.genius_id };
+			}
+			const matched = video(row).lyrics;
+			if (matched) return { lyrics: "auto", lrclib_id: matched.lrclib_id, match: matched };
+			const genius = row.found.genius;
+			return genius ? { genius_id: genius.id, match: genius } : {};
+		}
+
+		function describeLyrics(lyrics, chosen) {
+			const match = lyrics.match;
+			const song = match ? match.title + " - " + match.artist : "";
+			if (lyrics.genius_id && match) return text.lyricsGenius.replace("{song}", song);
+			if (match) {
+				let said = text.lyricsFrom.replace("{song}", song).replace("{length}", match.duration ? clock(match.duration) : "?");
+				const gap = lengthGap(match, chosen);
+				if (gap !== null) {
+					said += " (" + (gap <= LENGTH_SLACK_S ? text.sameLength : text.offLength.replace("{seconds}", gap)) + ")";
+				}
+				return said;
+			}
+			if (lyrics.genius_id || lyrics.lrclib_id) return text.lyricsPicked;
+			if (lyrics.lyrics === "captions") return text.lyricsCaptions;
+			if (lyrics.lyrics === "transcribe") return text.lyricsHeard;
+			return text.lyricsNone;
+		}
+
+		// Whether the lyrics matched by themselves may be wrong.
+		function isDoubtful(row, lyrics) {
+			if (row.picked) return false;
+			if (lyrics.genius_id || !lyrics.lrclib_id) return !row.song.genius_id && !lyrics.lyrics;
+			if (!lyrics.match) return false;
+			const gap = lengthGap(lyrics.match, video(row));
+			return gap === null || gap > LENGTH_SLACK_S;
+		}
+
+		function tag(colour, label) {
+			return $("<span class='tag is-rounded is-flex-shrink-0'>").addClass(colour).text(label);
+		}
+
+		function renderRow(row) {
+			const $body = row.$el.find(".import-found").empty();
+			const $tags = row.$el.find(".import-tags").empty();
+			const chosen = video(row);
+			row.$el.find("input[type=checkbox]").prop({ disabled: !chosen, checked: Boolean(chosen) && row.wanted });
+			if (!chosen) {
+				$body.append($("<span class='has-text-grey'>").text(text[row.state]));
+				if (row.state === "failed") {
+					$body.append($("<button class='button is-small ml-2'>").text(text.retry).on("click", function () {
+						row.state = "waiting";
+						renderRow(row);
+						matchNext();
+					}));
+				}
+				return;
+			}
+			if (chosen.in_library) $tags.append(tag("is-info", text.inLibrary));
+
+			const $videos = $("<select>");
+			row.found.videos.forEach(function (v, i) {
+				$("<option>").val(i).text([v.duration, v.title, v.channel].filter(Boolean).join(" · ")).appendTo($videos);
+			});
+			$videos.val(row.chosen).on("change", function () {
+				row.chosen = Number(this.value);
+				row.wanted = !video(row).in_library;
+				renderRow(row);
+				renderProgress();
+			});
+			$body.append($("<div class='is-flex is-align-items-center is-gap-2'>").append(
+				$("<div class='select is-small is-flex-grow-1 import-videos'>").append($videos),
+				$("<a class='is-flex-shrink-0' target='_blank' rel='noopener noreferrer'>").attr("href", chosen.url).text(text.watch)
+			));
+
+			if (!row.karaoke) return;
+			const lyrics = lyricsOf(row);
+			if (isDoubtful(row, lyrics)) $tags.append(tag("is-warning", text.check));
+			$body.append($("<div class='is-flex is-align-items-center is-gap-2 mt-1'>").append(
+				$("<span class='is-flex-grow-1'>").text(describeLyrics(lyrics, chosen)),
+				$("<button class='button is-small is-flex-shrink-0'>").text(text.change).on("click", function () { pickLyrics(row); })
+			));
+		}
+
+		function pickLyrics(row) {
+			const $modal = $("#lyrics-modal").addClass("is-active").off(".import");
+			const close = function () { $modal.removeClass("is-active").off(".lyrics .import"); };
+			$("#lyrics-modal-title").text(listedName(row.song));
+			$modal.on("click.import", ".delete, .modal-background", close);
+			window.chooseLyrics($modal, row.found.query).done(function (choice, hit) {
+				close();
+				if (hit) row.picked = { lrclib_id: choice.lrclib_id, genius_id: choice.genius_id, match: hit };
+				else if (choice.lyrics_source) row.picked = { lyrics: choice.lyrics_source };
+				else {
+					// Back to the match, over anything the list asked for too.
+					row.picked = null;
+					Object.assign(row.song, { lyrics: null, lrclib_id: null, genius_id: null });
+				}
+				renderRow(row);
+			});
+		}
+
+		function renderProgress() {
+			const done = rows.filter(function (r) { return r.state === "found" || r.state === "notFound" || r.state === "failed"; }).length;
+			const count = wantedRows().length;
+			$("#import-progress").text(text.progress.replace("{done}", done).replace("{total}", rows.length));
+			$("#import-bar").attr({ value: done, max: rows.length }).toggleClass("is-hidden", done === rows.length);
+			$("#import-add").text(text.add.replace("{count}", count)).prop("disabled", !count || done < rows.length);
+		}
+
+		function wantedRows() {
+			return rows.filter(function (r) { return video(r) && r.wanted; });
+		}
+
+		function matchNext() {
+			// Stops once another page has replaced this one.
+			if (!$("#import-rows").length) return;
+			renderProgress();
+			const list = listId;
+			const row = rows.find(function (r) { return r.state === "waiting"; });
+			const busy = rows.filter(function (r) { return r.state === "searching"; }).length;
+			if (!row || busy >= MATCHES_AT_ONCE) return;
+			row.state = "searching";
+			renderRow(row);
+			post("{{ url_for('song_import.match') }}", { song: row.song, karaoke: row.karaoke }).done(function (found) {
+				row.found = found;
+				row.state = found.videos.length ? "found" : "notFound";
+				row.wanted = found.videos.length > 0 && !found.videos[0].in_library;
+			}).fail(function () {
+				row.state = "failed";
+			}).always(function () {
+				if (list !== listId) return;
+				renderRow(row);
+				matchNext();
+			});
+			matchNext();
+		}
+
+		function showSongs(songs) {
+			listId++;
+			const $rows = $("#import-rows").empty();
+			rows = songs.map(function (song) {
+				const row = { song: song, karaoke: wantsKaraoke(song), state: "waiting", found: null, chosen: 0, picked: null, wanted: false };
+				row.$el = $("<div class='is-flex is-gap-3 py-3 import-row'>").append(
+					$("<input type='checkbox' class='mt-1' disabled>").attr("aria-label", listedName(song)).on("change", function () {
+						row.wanted = this.checked;
+						renderProgress();
+					}),
+					$("<div class='is-flex-grow-1 import-row-body'>").append(
+						$("<div class='is-flex is-align-items-center is-gap-2 mb-1'>").append(
+							$("<strong class='is-flex-grow-1'>").text(listedName(song)),
+							$("<span class='import-tags is-flex is-gap-1'>")
+						),
+						$("<div class='import-found is-size-7'>")
+					)
+				).appendTo($rows);
+				renderRow(row);
+				return row;
+			});
+			$("#import-results").removeClass("is-hidden");
+			matchNext();
+		}
+
+		$("#import-file").on("change", function () {
+			const file = this.files[0];
+			if (!file) return;
+			$("#import-file-name").text(file.name);
+			// Emptied, so picking the same file again after changing it counts.
+			const input = this;
+			file.text().then(function (content) {
+				$("#import-text").val(content);
+				input.value = "";
+				readList();
+			});
+		});
+
+		function readList() {
+			$("#import-error").addClass("is-hidden");
+			const $go = $("#import-go").addClass("is-loading");
+			post("{{ url_for('song_import.read_list') }}", { text: $("#import-text").val() }).done(function (reply) {
+				showSongs(reply.songs);
+			}).fail(function (xhr) {
+				$("#import-error").removeClass("is-hidden").text((xhr.responseJSON && xhr.responseJSON.error) || text.notRead);
+			}).always(function () { $go.removeClass("is-loading"); });
+		}
+
+		$("#import-go").on("click", readList);
+
+		$("#import-add").on("click", function () {
+			const $add = $(this).addClass("is-loading");
+			const songs = wantedRows().map(function (row) {
+				const chosen = video(row);
+				const lyrics = row.karaoke ? lyricsOf(row) : {};
+				return {
+					url: chosen.url,
+					title: chosen.title.slice(0, 200),
+					karaoke: row.karaoke,
+					lyrics: lyrics.lyrics || null,
+					lrclib_id: lyrics.lrclib_id || null,
+					genius_id: lyrics.genius_id || null,
+				};
+			});
+			post("{{ url_for('song_import.add') }}", { songs: songs }).done(function (reply) {
+				showNotification(text.added.replace("{count}", reply.added), "is-success");
+				listId++;
+				rows = [];
+				$("#import-rows").empty();
+				$("#import-text").val("");
+				$("#import-file-name").text("");
+				$("#import-results").addClass("is-hidden");
+			}).fail(function () {
+				showNotification(text.notAdded, "is-danger");
+			}).always(function () { $add.removeClass("is-loading"); });
+		});
+	});
+</script>
+{% endblock %}
+
+{% block header %}
+<style>
+	/* Lets a long video title shorten rather than widen the page; Bulma's select
+	   grows with its longest option. */
+	.import-row-body,
+	.import-videos {
+		min-width: 0;
+	}
+	.import-videos select {
+		width: 100%;
+		text-overflow: ellipsis;
+	}
+	.import-row + .import-row {
+		border-top: 1px solid var(--bulma-border);
+	}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="box">
+	{# MSG: Explains the page which adds many songs at once from a list. #}
+	<p class="mb-3">{% trans %}Write a song on each line, or upload a text or JSON file. Each song is looked up on YouTube, and you check the matches before anything is downloaded.{% endtrans %}</p>
+	<div class="file has-name mb-3">
+		<label class="file-label">
+			<input id="import-file" class="file-input" type="file" accept=".json,.txt,application/json,text/plain" />
+			<span class="file-cta">
+				<span class="file-icon"><i class="ph ph-upload-simple"></i></span>
+				{# MSG: Button which uploads a file with a list of songs. #}
+				<span class="file-label">{% trans %}Choose a file{% endtrans %}</span>
+			</span>
+			<span id="import-file-name" class="file-name"></span>
+		</label>
+	</div>
+	{# MSG: Label, for screen readers, of the box a list of songs is written in. #}
+	<textarea id="import-text" class="textarea mb-3" rows="6" aria-label="{{ _('List of songs') }}" placeholder="Queen - Bohemian Rhapsody&#10;a-ha - Take On Me&#10;https://www.youtube.com/watch?v=dQw4w9WgXcQ"></textarea>
+	<details class="mb-3">
+		{# MSG: Heading which unfolds an example of a JSON file with a list of songs. #}
+		<summary>{% trans %}JSON example{% endtrans %}</summary>
+		<pre class="is-size-7 mt-2">[
+  "Queen - Bohemian Rhapsody",
+  { "artist": "a-ha", "title": "Take On Me" },
+  { "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "lyrics": "captions" },
+  { "artist": "ABBA", "title": "Dancing Queen", "karaoke": false }
+]</pre>
+		{# MSG: Explains the optional fields of a JSON list of songs. Keep the quoted words as they are. #}
+		<p class="is-size-7">{% trans %}Only a title or a url is needed. "lyrics" can be "captions" or "transcribe"; "lrclib_id" or "genius_id" names the exact lyrics; "karaoke": false downloads a karaoke video as it is.{% endtrans %}</p>
+	</details>
+	<div class="is-flex is-align-items-center is-justify-content-space-between is-gap-2">
+		<label class="checkbox {% if not karaoke_available %}is-hidden{% endif %}">
+			<input type="checkbox" class="switch" id="make-karaoke" checked />
+			{# MSG: Checkbox which makes the songs of a list karaoke from the original recordings, rather than downloading karaoke videos. #}
+			{% trans %}Make karaoke from the original songs{% endtrans %}
+		</label>
+		{# MSG: Button which looks for each song of a list on YouTube. #}
+		<button id="import-go" class="button is-primary ml-auto">{% trans %}Find the songs{% endtrans %}</button>
+	</div>
+	<div id="import-error" class="notification is-danger is-light mt-3 is-hidden"></div>
+</div>
+
+<div id="import-results" class="box is-hidden">
+	<div class="is-flex is-align-items-center is-justify-content-space-between is-gap-2 mb-2">
+		<span id="import-progress" class="has-text-grey"></span>
+		<button id="import-add" class="button is-success" disabled></button>
+	</div>
+	<progress id="import-bar" class="progress is-small is-primary"></progress>
+	<div id="import-rows"></div>
+</div>
+
+{% if karaoke_available %}
+<div id="lyrics-modal" class="modal">
+	<div class="modal-background"></div>
+	<div class="modal-card">
+		<header class="modal-card-head">
+			<p id="lyrics-modal-title" class="modal-card-title is-size-6 mb-0"></p>
+			<button class="delete" aria-label="close"></button>
+		</header>
+		<section class="modal-card-body p-4">
+			{% include 'partials/lyrics_choice.html' %}
+		</section>
+	</div>
+</div>
+{% endif %}
+{% endblock %}
