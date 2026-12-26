@@ -172,13 +172,8 @@ summary {
   color: var(--text);
   font: 700 1.1rem var(--font-display);
 }
-.brand .icon {
+.brand img {
   flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--on-accent);
 }
 .session-ribbon {
   display: flex;
