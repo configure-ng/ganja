@@ -1,14 +1,14 @@
 Param(
-    # Defaults to the version in pikaraoke/version.py
+    # Defaults to the version in ganja/version.py
     [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "--- PiKaraoke Installer Build ---" -ForegroundColor Cyan
+Write-Host "--- Ganja Installer Build ---" -ForegroundColor Cyan
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..")
-$issPath = Join-Path $PSScriptRoot "pikaraoke.iss"
+$issPath = Join-Path $PSScriptRoot "ganja.iss"
 
 # 1. Locate the Inno Setup compiler
 $iscc = ""
@@ -33,7 +33,7 @@ Write-Host "Using compiler: $iscc"
 
 # 2. Resolve the version
 if (!$Version) {
-    $versionFile = Join-Path $repoRoot "pikaraoke\version.py"
+    $versionFile = Join-Path $repoRoot "ganja\version.py"
     $match = Select-String -Path $versionFile -Pattern '__version__\s*=\s*"([^"]+)"'
     if (!$match) { throw "Could not read __version__ from $versionFile" }
     $Version = $match.Matches[0].Groups[1].Value
@@ -44,7 +44,7 @@ Write-Host "Building version: $Version" -ForegroundColor Yellow
 & $iscc "/DAppVersion=$Version" $issPath
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE" }
 
-$output = Join-Path $repoRoot "dist\PiKaraoke-$Version-setup.exe"
+$output = Join-Path $repoRoot "dist\Ganja-$Version-setup.exe"
 
 Write-Host "`n--------------------------------------------------------" -ForegroundColor Green
 Write-Host "Build complete!" -ForegroundColor Green

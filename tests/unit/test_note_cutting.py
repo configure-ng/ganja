@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from pikaraoke.lib import note_cutting
-from pikaraoke.lib.note_cutting import HOP_S, SAMPLERATE, SungCurve, cut_notes
+from ganja.lib import note_cutting
+from ganja.lib.note_cutting import HOP_S, SAMPLERATE, SungCurve, cut_notes
 
 SCALE = [60, 62, 64, 65, 67, 69, 71]
 

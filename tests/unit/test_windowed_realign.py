@@ -1,6 +1,6 @@
 """Tests for the windowed re-align second pass (lib/windowed_realign.py)."""
 
-from pikaraoke.lib.windowed_realign import (
+from ganja.lib.windowed_realign import (
     analyze_pass1,
     build_spans,
     interior_range,

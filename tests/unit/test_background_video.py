@@ -6,9 +6,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.lib.background_video import video_choices
-from pikaraoke.routes.splash import splash_bp
-from pikaraoke.routes.stream import stream_bp
+from ganja.lib.background_video import video_choices
+from ganja.routes.splash import splash_bp
+from ganja.routes.stream import stream_bp
 from tests.conftest import make_route_app
 
 CANARY = "TOP-SECRET-CANARY"
@@ -36,7 +36,7 @@ class TestServingOneVideo:
     @pytest.fixture
     def karaoke(self):
         k = MagicMock()
-        with patch("pikaraoke.routes.stream.get_karaoke_instance", return_value=k):
+        with patch("ganja.routes.stream.get_karaoke_instance", return_value=k):
             yield k
 
     @pytest.mark.parametrize(
@@ -127,8 +127,8 @@ class TestChoosingTheVideos:
         k = MagicMock()
         k.is_raspberry_pi = False
         with (
-            patch("pikaraoke.routes.splash.get_karaoke_instance", return_value=k),
-            patch("pikaraoke.routes.splash.get_site_name", return_value="PiKaraoke"),
+            patch("ganja.routes.splash.get_karaoke_instance", return_value=k),
+            patch("ganja.routes.splash.get_site_name", return_value="Ganja"),
         ):
             yield k
 

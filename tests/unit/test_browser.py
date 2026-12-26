@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from pikaraoke.lib.browser import Browser
+from ganja.lib.browser import Browser
 
 
 def _fake_karaoke(**overrides) -> SimpleNamespace:

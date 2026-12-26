@@ -2,8 +2,8 @@
 
 import pytest
 
-from pikaraoke.lib import chart
-from pikaraoke.lib.chart import MelodyIndex, Note
+from ganja.lib import chart
+from ganja.lib.chart import MelodyIndex, Note
 
 
 def test_a_chart_survives_storage():

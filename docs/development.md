@@ -35,22 +35,22 @@ PRs are squash-merged, so unrelated changes lose their context in the release no
 
 ## Setting up
 
-Pikaraoke uses [uv](https://github.com/astral-sh/uv) for dependency management and local development. Install it, clone this repo, then from the pikaraoke directory:
+Ganja uses [uv](https://github.com/astral-sh/uv) for dependency management and local development. Install it, clone this repo, then from the ganja directory:
 
 ```
-# Install all dependencies and run pikaraoke from the local codebase
-uv run pikaraoke
+# Install all dependencies and run ganja from the local codebase
+uv run ganja
 ```
 
 To work on karaoke tracks and note charts, add the AI add-on with the PyTorch for your graphics card:
 
 ```
-uv run --extra cuda pikaraoke   # NVIDIA
-uv run --extra rocm pikaraoke   # AMD Radeon, Linux
-uv run --extra ai pikaraoke     # no graphics card
+uv run --extra cuda ganja   # NVIDIA
+uv run --extra rocm ganja   # AMD Radeon, Linux
+uv run --extra ai ganja     # no graphics card
 ```
 
-Use the same extra every time, including for `uv run pytest`: `uv run` without it takes the add-on back out. `uv run --no-sync pikaraoke` runs whatever is installed.
+Use the same extra every time, including for `uv run pytest`: `uv run` without it takes the add-on back out. `uv run --no-sync ganja` runs whatever is installed.
 
 ## Writing the change
 
@@ -61,7 +61,7 @@ Use the same extra every time, including for `uv run pytest`: `uv run` without i
 - Don't add error handling, abstractions, or configurability beyond what the change requires
 - Apply the rule of three: don't extract a helper or abstraction until a pattern appears three times
 - Delete dead code rather than commenting it out, and don't leave debug prints or TODOs behind
-- If your change is security-related, read `pikaraoke/lib/auth.py` and `pikaraoke/lib/admin_auth.py` first. Authorization is already default-closed: every route is refused unless marked `@public`. Extend that model rather than adding a second one alongside it.
+- If your change is security-related, read `ganja/lib/auth.py` and `ganja/lib/admin_auth.py` first. Authorization is already default-closed: every route is refused unless marked `@public`. Extend that model rather than adding a second one alongside it.
 
 ### Style
 
@@ -139,4 +139,4 @@ For the maintainer. Before releasing, consider:
 - [ ] Do you need to bump the minimum yt-dlp version?
 - [ ] Are there dependabot updates that should be included?
 
-When master is ready, fire off a release from `Actions tab > release-please > Run workflow`. This creates a release PR with the changelist; review it, then merge. Run the same workflow again and Github actions handles the releasing to PyPi and docker, and creates the new release page summary.
+When master is ready, fire off a release from `Actions tab > release-please > Run workflow`. This creates a release PR with the changelist; review it, then merge. Run the same workflow again and Github actions handles the releasing to docker, and creates the new release page summary.

@@ -4,8 +4,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.lib.genius import GeniusHit
-from pikaraoke.routes.processing import processing_bp
+from ganja.lib.genius import GeniusHit
+from ganja.routes.processing import processing_bp
 from tests.conftest import make_route_app
 
 SONG = "/songs/Fukai Mori---abcdefghijk.mp4"
@@ -25,7 +25,7 @@ def k():
     k.processing_manager.status.return_value = "ready"
     k.download_manager.karaoke_downloads.return_value = [{"title": "Next", "progress": None}]
     k.preferences.get_or_default.return_value = ""
-    with patch("pikaraoke.routes.processing.get_karaoke_instance", return_value=k):
+    with patch("ganja.routes.processing.get_karaoke_instance", return_value=k):
         yield k
 
 
@@ -35,14 +35,14 @@ def host():
 
 
 def test_the_page_renders_for_the_host(k, host):
-    with patch("pikaraoke.routes.processing.get_site_name", return_value="PiKaraoke"):
+    with patch("ganja.routes.processing.get_site_name", return_value="Ganja"):
         reply = host.get("/processing")
     assert reply.status_code == 200 and "processing-log" in reply.data.decode()
 
 
 def test_the_page_is_not_for_guests(k):
     guest = make_route_app(processing_bp, [], admin=False).test_client()
-    with patch("pikaraoke.routes.processing.get_site_name", return_value="PiKaraoke"):
+    with patch("ganja.routes.processing.get_site_name", return_value="Ganja"):
         assert guest.get("/processing").status_code == 302
     assert guest.get("/api/processing/status").status_code in (401, 403)
 

@@ -6,8 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const require = createRequire(import.meta.url);
 
 const loadGuide = () => {
-  globalThis.PikaraokeConfig = { notesUrl: "/api/notes" };
-  const path = require.resolve("../../pikaraoke/static/js/note-guide.js");
+  globalThis.GanjaConfig = { notesUrl: "/api/notes" };
+  const path = require.resolve("../../ganja/static/js/note-guide.js");
   delete require.cache[path];
   return require(path);
 };

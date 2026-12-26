@@ -1,6 +1,6 @@
 """Unit tests for token primitives: normalization + the lockstep aligner."""
 
-from pikaraoke.lib.token_align import _match_simple, _normalize_token, _walk_align
+from ganja.lib.token_align import _match_simple, _normalize_token, _walk_align
 
 # ---------------------------------------------------------------------------
 # Normalization

@@ -4,9 +4,9 @@ Param(
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "--- PiKaraoke Windows Uninstaller ---" -ForegroundColor Cyan
+Write-Host "--- Ganja Windows Uninstaller ---" -ForegroundColor Cyan
 
-Write-Host "This removes the pikaraoke package and its shortcuts."
+Write-Host "This removes the ganja package and its shortcuts."
 Write-Host "Your songs, settings and the shared tools (ffmpeg, deno, uv) are kept."
 
 if (!$NoConfirm) {
@@ -17,15 +17,15 @@ if (!$NoConfirm) {
     }
 }
 
-# 1. Remove the pikaraoke tool installation and the icon install.ps1 put beside it
+# 1. Remove the ganja tool installation and the icon install.ps1 put beside it
 if (Get-Command uv -ErrorAction SilentlyContinue) {
     $uvPackages = uv tool list | Out-String
-    if ($uvPackages -match "pikaraoke") {
-        Write-Host "Removing pikaraoke via uv..." -ForegroundColor Yellow
-        uv tool uninstall pikaraoke
-        if ($LASTEXITCODE -ne 0) { throw "Failed to uninstall pikaraoke via uv tool" }
+    if ($uvPackages -match "ganja") {
+        Write-Host "Removing ganja via uv..." -ForegroundColor Yellow
+        uv tool uninstall ganja
+        if ($LASTEXITCODE -ne 0) { throw "Failed to uninstall ganja via uv tool" }
     } else {
-        Write-Host "pikaraoke is not installed via uv. Nothing to remove."
+        Write-Host "ganja is not installed via uv. Nothing to remove."
     }
 
     $uvBinDir = ""
@@ -39,7 +39,7 @@ if (Get-Command uv -ErrorAction SilentlyContinue) {
 Write-Host "Removing desktop shortcuts..." -ForegroundColor Yellow
 try {
     $desktopPath = [System.Environment]::GetFolderPath("Desktop")
-    foreach ($sName in @("PiKaraoke", "PiKaraoke (headless)")) {
+    foreach ($sName in @("Ganja", "Ganja (headless)")) {
         $shortcutPath = Join-Path $desktopPath "$sName.lnk"
         if (Test-Path $shortcutPath) {
             Remove-Item $shortcutPath -Force
@@ -50,8 +50,8 @@ try {
     Write-Host "Failed to remove desktop shortcuts: $($_.Exception.Message)" -ForegroundColor Red
 }
 
-$songsPath = Join-Path $HOME "pikaraoke-songs"
-$dataPath = Join-Path $env:APPDATA "pikaraoke"
+$songsPath = Join-Path $HOME "ganja-songs"
+$dataPath = Join-Path $env:APPDATA "ganja"
 
 Write-Host "`n--------------------------------------------------------" -ForegroundColor Green
 Write-Host "Uninstall complete!" -ForegroundColor Green

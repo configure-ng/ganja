@@ -7,29 +7,29 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from pikaraoke.lib import chart
-from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.karaoke_file import loose_stems
-from pikaraoke.lib.lyrics import build_lyrics
-from pikaraoke.lib.youtube_dl import CaptionsUnavailable
-from pikaraoke.pipeline.config import PipelineConfig
-from pikaraoke.pipeline.context import (
+from ganja.lib import chart
+from ganja.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.karaoke_file import loose_stems
+from ganja.lib.lyrics import build_lyrics
+from ganja.lib.youtube_dl import CaptionsUnavailable
+from ganja.pipeline.config import PipelineConfig
+from ganja.pipeline.context import (
     Background,
     CancelToken,
     Phase,
     PipelineCancelled,
     StageContext,
 )
-from pikaraoke.pipeline.stages import audio, lyric_align
-from pikaraoke.pipeline.stages.lyric_align import LyricAlignStage, regroup_words
-from pikaraoke.pipeline.stages.lyric_source import (
+from ganja.pipeline.stages import audio, lyric_align
+from ganja.pipeline.stages.lyric_align import LyricAlignStage, regroup_words
+from ganja.pipeline.stages.lyric_source import (
     CAPTIONS_FILE,
     NO_CAPTIONS_FILE,
     LyricSourceStage,
     lrclib_lines,
     sheet_from_lines,
 )
-from pikaraoke.pipeline.stages.results import (
+from ganja.pipeline.stages.results import (
     FitToSingingStage,
     NoteChartStage,
     SaveLyricsStage,
@@ -37,8 +37,8 @@ from pikaraoke.pipeline.stages.results import (
     start_notes,
     sung_notes,
 )
-from pikaraoke.pipeline.workers.calls import model_call
-from pikaraoke.pipeline.workers.protocol import WorkerCancelled, WorkerError
+from ganja.pipeline.workers.calls import model_call
+from ganja.pipeline.workers.protocol import WorkerCancelled, WorkerError
 
 SONG = "/songs/Fukai Mori - Do As Infinity---abcdefghijk.mp4"
 
@@ -68,7 +68,7 @@ class _Workers:
 
 @pytest.fixture
 def db(tmp_path):
-    db = KaraokeDatabase(str(tmp_path / "pikaraoke.db"))
+    db = KaraokeDatabase(str(tmp_path / "ganja.db"))
     db.insert_songs([{"file_path": SONG, "youtube_id": "abcdefghijk", "format": "mp4"}])
     return db
 

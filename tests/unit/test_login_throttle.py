@@ -1,6 +1,6 @@
 """Tests for the login brute-force throttle."""
 
-from pikaraoke.lib.login_throttle import LoginThrottle
+from ganja.lib.login_throttle import LoginThrottle
 
 
 class FakeClock:

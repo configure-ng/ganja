@@ -6,11 +6,11 @@ import time
 import gevent
 import pytest
 
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.karaoke_file import KARAOKE_FILE, VOCALS_FILE
-from pikaraoke.lib.processing_manager import ProcessingLog, ProcessingManager
-from pikaraoke.pipeline.context import PipelineCancelled
+from ganja.lib.events import EventSystem
+from ganja.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.karaoke_file import KARAOKE_FILE, VOCALS_FILE
+from ganja.lib.processing_manager import ProcessingLog, ProcessingManager
+from ganja.pipeline.context import PipelineCancelled
 
 SONG = "/songs/Fukai Mori - Do As Infinity---abcdefghijk.mp4"
 OTHER = "/songs/Yoru ni Kakeru - YOASOBI---bcdefghijkl.mp4"
@@ -39,7 +39,7 @@ class _Stage:
 
 class _Room:
     def __init__(self, tmp_path, has_vocals=True, fail=None, available=True, charts=True):
-        self.db = KaraokeDatabase(str(tmp_path / "pikaraoke.db"))
+        self.db = KaraokeDatabase(str(tmp_path / "ganja.db"))
         self.db.insert_songs(
             [{"file_path": p, "youtube_id": None, "format": "mp4"} for p in (SONG, OTHER, KARAOKE)]
         )

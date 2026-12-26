@@ -5,10 +5,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.karaoke import SongInUseError
-from pikaraoke.lib.metadata_parser import sanitize_filename
-from pikaraoke.lib.song_manager import SongManager
-from pikaraoke.routes.batch_song_renamer import _names_match, batch_song_renamer_bp
+from ganja.karaoke import SongInUseError
+from ganja.lib.metadata_parser import sanitize_filename
+from ganja.lib.song_manager import SongManager
+from ganja.routes.batch_song_renamer import _names_match, batch_song_renamer_bp
 from tests.conftest import make_route_app
 
 
@@ -40,7 +40,7 @@ def _karaoke_for_rename(in_use=()):
 
 def _accept(client, k, old_name, new_name):
     """POST the accept button's form, as the page's jQuery does."""
-    with patch("pikaraoke.routes.batch_song_renamer.get_karaoke_instance", return_value=k):
+    with patch("ganja.routes.batch_song_renamer.get_karaoke_instance", return_value=k):
         response = client.post(
             "/api/batch-song-renamer/rename-song",
             data={"old_name": old_name, "new_name": new_name},
@@ -159,9 +159,9 @@ class TestNameOrderPreference:
         k.preferences.get_or_default.return_value = preference
 
         with (
-            patch("pikaraoke.routes.batch_song_renamer.get_karaoke_instance", return_value=k),
+            patch("ganja.routes.batch_song_renamer.get_karaoke_instance", return_value=k),
             patch(
-                "pikaraoke.routes.batch_song_renamer.get_song_correct_name",
+                "ganja.routes.batch_song_renamer.get_song_correct_name",
                 return_value="Artist - Song",
             ) as mock_correct,
         ):
@@ -179,8 +179,8 @@ class TestNameOrderPreference:
         k.preferences.get_or_default.return_value = "artist_title"
 
         with (
-            patch("pikaraoke.routes.batch_song_renamer.get_karaoke_instance", return_value=k),
-            patch("pikaraoke.lib.metadata_parser._lastfm_track_search", return_value=[]),
+            patch("ganja.routes.batch_song_renamer.get_karaoke_instance", return_value=k),
+            patch("ganja.lib.metadata_parser._lastfm_track_search", return_value=[]),
         ):
             html = client.get("/api/batch-song-renamer/get-songs-to-rename").get_json()["html"]
 

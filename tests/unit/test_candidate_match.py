@@ -1,6 +1,6 @@
 """Unit tests for the joint matcher's candidate generation + timing helpers."""
 
-from pikaraoke.lib.candidate_match import (
+from ganja.lib.candidate_match import (
     _build_line_object,
     _edit_distance,
     _longest_contiguous_run,

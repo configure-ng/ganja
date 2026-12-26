@@ -8,16 +8,16 @@ import pytest
 from flask import Flask
 from flask_babel import Babel
 
-from pikaraoke.lib.genius import GeniusHit
-from pikaraoke.lib.song_import import (
+from ganja.lib.genius import GeniusHit
+from ganja.lib.song_import import (
     SongListError,
     SongSchema,
     lyrics_choice,
     match_song,
     parse_song_list,
 )
-from pikaraoke.lib.youtube_dl import SearchResult
-from pikaraoke.routes.song_import import song_import_bp
+from ganja.lib.youtube_dl import SearchResult
+from ganja.routes.song_import import song_import_bp
 from tests.conftest import make_route_app
 
 URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
@@ -168,8 +168,8 @@ class TestRoutes:
         k.processing_manager.available = True
         k.preferences.get_or_default.return_value = "token"
         with (
-            patch("pikaraoke.routes.song_import.get_karaoke_instance", return_value=k),
-            patch("pikaraoke.routes.song_import.get_site_name", return_value="PiKaraoke"),
+            patch("ganja.routes.song_import.get_karaoke_instance", return_value=k),
+            patch("ganja.routes.song_import.get_site_name", return_value="Ganja"),
         ):
             yield k
 
@@ -202,7 +202,7 @@ class TestRoutes:
         held = video("Dreams", "4:18")
         k.db.get_paths_by_youtube_ids.return_value = {held.video_id: "/songs/dreams.mp4"}
         found = matched(song(), [held, video("Dreams", "4:20")])
-        with patch("pikaraoke.routes.song_import.match_song", return_value=found):
+        with patch("ganja.routes.song_import.match_song", return_value=found):
             reply = self.client().post(
                 "/api/import/match", json={"song": {"title": "Dreams"}, "karaoke": True}
             )

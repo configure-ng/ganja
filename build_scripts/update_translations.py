@@ -1,4 +1,4 @@
-"""Automated translation workflow for PiKaraoke.
+"""Automated translation workflow for Ganja.
 
 Extracts, updates, auto-translates, and compiles .po translation files.
 Uses Google Translate (via deep-translator) for untranslated/fuzzy entries.
@@ -26,14 +26,14 @@ from deep_translator.exceptions import (
     TranslationNotFound,
 )
 
-from pikaraoke.constants import LANGUAGES
+from ganja.constants import LANGUAGES
 
 # Project paths
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-PIKARAOKE_DIR = PROJECT_ROOT / "pikaraoke"
-TRANSLATIONS_DIR = PIKARAOKE_DIR / "translations"
-POT_FILE = PIKARAOKE_DIR / "messages.pot"
-BABEL_CFG = PIKARAOKE_DIR / "babel.cfg"
+GANJA_DIR = PROJECT_ROOT / "ganja"
+TRANSLATIONS_DIR = GANJA_DIR / "translations"
+POT_FILE = GANJA_DIR / "messages.pot"
+BABEL_CFG = GANJA_DIR / "babel.cfg"
 
 # Map locale codes (from constants.py) to Google Translate language codes
 LOCALE_TO_GOOGLE = {
@@ -74,7 +74,7 @@ def run_pybabel(args: list[str]) -> None:
     """Run a pybabel command, raising on failure."""
     cmd = [sys.executable, "-m", "babel.messages.frontend"] + args
     print(f"  Running: pybabel {' '.join(args)}")
-    result = subprocess.run(cmd, cwd=str(PIKARAOKE_DIR), capture_output=True, text=True)
+    result = subprocess.run(cmd, cwd=str(GANJA_DIR), capture_output=True, text=True)
     if result.returncode != 0:
         print(f"  STDERR: {result.stderr}")
         raise RuntimeError(f"pybabel {args[0]} failed (exit {result.returncode})")
@@ -309,7 +309,7 @@ def main() -> None:
     # The review report prints Thai and CJK, which a cp1252 Windows console cannot encode.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-    parser = argparse.ArgumentParser(description="Automated translation workflow for PiKaraoke")
+    parser = argparse.ArgumentParser(description="Automated translation workflow for Ganja")
     parser.add_argument(
         "--extract-po-only",
         action="store_true",

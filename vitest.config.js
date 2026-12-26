@@ -10,9 +10,9 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: [
-        "pikaraoke/static/js/splash.js",
-        "pikaraoke/static/js/note-guide.js",
-        "pikaraoke/static/js/lyrics-display.js",
+        "ganja/static/js/splash.js",
+        "ganja/static/js/note-guide.js",
+        "ganja/static/js/lyrics-display.js",
       ],
       reporter: ["text", "html"],
       reportsDirectory: "coverage/js",

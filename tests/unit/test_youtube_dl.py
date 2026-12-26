@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from pikaraoke.lib.youtube_dl import (
+from ganja.lib.youtube_dl import (
     _PREVIEW_ATTEMPTS,
     PATH_PREFIX,
     POSTPROCESS_PREFIX,
@@ -35,10 +35,10 @@ def _module_ytdlp_command():
     """
     with (
         patch(
-            "pikaraoke.lib.youtube_dl.ytdlp_command",
+            "ganja.lib.youtube_dl.ytdlp_command",
             return_value=[sys.executable, "-m", "yt_dlp"],
         ),
-        patch("pikaraoke.lib.youtube_dl.ensure_ytdlp_binary", return_value=(None, False)),
+        patch("ganja.lib.youtube_dl.ensure_ytdlp_binary", return_value=(None, False)),
     ):
         yield
 
@@ -100,7 +100,7 @@ class TestGetYoutubeIdFromUrl:
 class TestBuildYtdlDownloadCommand:
     """Tests for the build_ytdl_download_command function."""
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_basic_command(self, mock_js):
         """Test building basic download command."""
         cmd = build_ytdl_download_command(
@@ -117,7 +117,7 @@ class TestBuildYtdlDownloadCommand:
         assert "/songs" in cmd[output_idx]
         assert "https://www.youtube.com/watch?v=test123" in cmd
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_high_quality_format(self, mock_js):
         """Test that high quality uses correct format string.
 
@@ -134,7 +134,7 @@ class TestBuildYtdlDownloadCommand:
         assert "vcodec^=avc1" in cmd[format_idx]
         assert "1080" in cmd[format_idx]
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_standard_quality_format(self, mock_js):
         """Standard quality is DASH too, just capped lower.
 
@@ -153,7 +153,7 @@ class TestBuildYtdlDownloadCommand:
         assert "720" in cmd[format_idx]
 
     @pytest.mark.parametrize("high_quality, height", [(True, 1080), (False, 720)])
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_pre_merged_fallback_honours_the_cap_before_giving_up_on_it(
         self, mock_js, high_quality, height
     ):
@@ -173,7 +173,7 @@ class TestBuildYtdlDownloadCommand:
         assert tiers[2] == f"best[ext!=webm][height<={height}][acodec!=none]"
         assert tiers[3] == "best[ext!=webm][acodec!=none]"
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_progress_templates(self, mock_js):
         """The download panel reads these templates, not yt-dlp's prose."""
         cmd = build_ytdl_download_command(
@@ -197,7 +197,7 @@ class TestBuildYtdlDownloadCommand:
         # --print implies --quiet, which silences every progress line above it.
         assert "--no-quiet" in cmd
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_with_proxy(self, mock_js):
         """Test command with proxy setting."""
         cmd = build_ytdl_download_command(
@@ -209,7 +209,7 @@ class TestBuildYtdlDownloadCommand:
         proxy_idx = cmd.index("--proxy") + 1
         assert cmd[proxy_idx] == "http://proxy:8080"
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_with_additional_args(self, mock_js):
         """Test command with additional arguments."""
         cmd = build_ytdl_download_command(
@@ -221,7 +221,7 @@ class TestBuildYtdlDownloadCommand:
         assert "--age-limit" in cmd
         assert "18" in cmd
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value="node")
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value="node")
     def test_with_js_runtime_node(self, mock_js):
         """Test that node JS runtime is added to command."""
         cmd = build_ytdl_download_command(
@@ -232,7 +232,7 @@ class TestBuildYtdlDownloadCommand:
         js_idx = cmd.index("--js-runtimes") + 1
         assert cmd[js_idx] == "node"
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value="deno")
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value="deno")
     def test_deno_not_added(self, mock_js):
         """Test that deno JS runtime is NOT added (it's yt-dlp default)."""
         cmd = build_ytdl_download_command(
@@ -241,7 +241,7 @@ class TestBuildYtdlDownloadCommand:
         )
         assert "--js-runtimes" not in cmd
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value="bun")
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value="bun")
     def test_with_js_runtime_bun(self, mock_js):
         """Test that bun JS runtime is added to command."""
         cmd = build_ytdl_download_command(
@@ -252,7 +252,7 @@ class TestBuildYtdlDownloadCommand:
         js_idx = cmd.index("--js-runtimes") + 1
         assert cmd[js_idx] == "bun"
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_vcodec_sort(self, mock_js):
         """Test that h264 codec sorting is included."""
         cmd = build_ytdl_download_command(
@@ -263,7 +263,7 @@ class TestBuildYtdlDownloadCommand:
         sort_idx = cmd.index("-S") + 1
         assert cmd[sort_idx] == "vcodec:h264"
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_url_is_last_argument_after_end_of_options(self, mock_js):
         """Test that video URL is always the last argument preceded by --."""
         cmd = build_ytdl_download_command(
@@ -287,9 +287,9 @@ class TestGetStreamUrl:
 
     @staticmethod
     def _serving(*results: bool):
-        return patch("pikaraoke.lib.youtube_dl._serves_bytes", side_effect=results)
+        return patch("ganja.lib.youtube_dl._serves_bytes", side_effect=results)
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_requests_progressive_format_only(self, mock_js):
         """Test that the format selector excludes HLS and single-track formats."""
         with self._run_with_output(b"https://rr1.googlevideo.com/videoplayback?x=1\n") as mock_run:
@@ -300,7 +300,7 @@ class TestGetStreamUrl:
             assert "[protocol=https]" in fmt
             assert "[vcodec!=none][acodec!=none]" in fmt
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_requests_android_player_client(self, mock_js):
         """Test the client is pinned; the default resolves itag 18 then is refused on it."""
         with self._run_with_output(b"https://rr1.googlevideo.com/videoplayback?x=1\n") as mock_run:
@@ -309,14 +309,14 @@ class TestGetStreamUrl:
             cmd = mock_run.call_args[0][0]
             assert cmd[cmd.index("--extractor-args") + 1] == "youtube:player_client=android"
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_returns_progressive_url(self, mock_js):
         """Test that a verified progressive URL is returned."""
         url = "https://rr1.googlevideo.com/videoplayback?itag=18"
         with self._run_with_output(url.encode() + b"\n"), self._serving(True):
             assert get_stream_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == url
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_rejects_hls_manifest(self, mock_js):
         """Test that an m3u8 manifest is rejected; browsers other than Safari can't play it."""
         manifest = (
@@ -325,13 +325,13 @@ class TestGetStreamUrl:
         with self._run_with_output(manifest.encode() + b"\n"):
             assert get_stream_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ") is None
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_returns_none_on_failure(self, mock_js):
         """Test that a non-zero yt-dlp exit returns None."""
         with self._run_with_output(b"", returncode=1):
             assert get_stream_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ") is None
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_re_resolves_when_stream_refused(self, mock_js):
         """Test that a refused URL is discarded and a freshly resolved one returned."""
         refused = b"https://rr1.googlevideo.com/videoplayback?itag=18&dead=1\n"
@@ -343,7 +343,7 @@ class TestGetStreamUrl:
         with patch("subprocess.run", side_effect=runs), self._serving(False, True):
             assert get_stream_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == working
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_returns_none_when_every_attempt_refused(self, mock_js):
         """Test that a URL the browser could not play is never handed back."""
         url = "https://rr1.googlevideo.com/videoplayback?itag=18"
@@ -366,7 +366,7 @@ class TestGetStreamUrl:
             assert get_stream_url(bad_input) is None
             mock_run.assert_not_called()
 
-    @patch("pikaraoke.lib.youtube_dl.get_installed_js_runtime", return_value=None)
+    @patch("ganja.lib.youtube_dl.get_installed_js_runtime", return_value=None)
     def test_rebuilds_canonical_url_behind_double_dash(self, mock_js):
         """Test that a short URL or bare video ID is canonicalized and passed after --."""
         url = "https://rr1.googlevideo.com/videoplayback?itag=18"
@@ -418,7 +418,7 @@ class TestGetYoutubedlVersion:
 class TestUpgradeYoutubedl:
     """Tests for the upgrade_youtubedl function."""
 
-    @patch("pikaraoke.lib.youtube_dl.get_youtubedl_version", return_value="2024.02.01")
+    @patch("ganja.lib.youtube_dl.get_youtubedl_version", return_value="2024.02.01")
     def test_successful_self_upgrade(self, mock_version):
         """Test successful self-upgrade via yt-dlp -U."""
         with patch("subprocess.check_output", return_value=b"Updated to 2024.02.01"):
@@ -432,11 +432,11 @@ class TestUpgradeYoutubedl:
         error.output = pip_message
 
         with (
-            patch("pikaraoke.lib.youtube_dl.get_youtubedl_version", return_value="2024.02.01"),
+            patch("ganja.lib.youtube_dl.get_youtubedl_version", return_value="2024.02.01"),
             patch("shutil.which", return_value=None),
             patch("subprocess.check_output") as mock_check,
-            patch("pikaraoke.lib.youtube_dl.sys.prefix", "/venv"),
-            patch("pikaraoke.lib.youtube_dl.sys.base_prefix", "/different"),
+            patch("ganja.lib.youtube_dl.sys.prefix", "/venv"),
+            patch("ganja.lib.youtube_dl.sys.base_prefix", "/different"),
         ):
             # First call raises error suggesting pip, second call succeeds
             mock_check.side_effect = [error, b"Successfully installed yt-dlp"]
@@ -457,11 +457,11 @@ class TestUpgradeYoutubedl:
         error.output = pip_message
 
         with (
-            patch("pikaraoke.lib.youtube_dl.get_youtubedl_version", return_value="2024.02.01"),
+            patch("ganja.lib.youtube_dl.get_youtubedl_version", return_value="2024.02.01"),
             patch("shutil.which", return_value=None),
             patch("subprocess.check_output") as mock_check,
-            patch("pikaraoke.lib.youtube_dl.sys.prefix", "/usr"),
-            patch("pikaraoke.lib.youtube_dl.sys.base_prefix", "/usr"),
+            patch("ganja.lib.youtube_dl.sys.prefix", "/usr"),
+            patch("ganja.lib.youtube_dl.sys.base_prefix", "/usr"),
         ):
             # First call raises error suggesting pip, second call succeeds
             mock_check.side_effect = [error, b"Successfully installed yt-dlp"]
@@ -475,7 +475,7 @@ class TestUpgradeYoutubedl:
             assert "pip" in second_call_args
             assert "--break-system-packages" in second_call_args
 
-    @patch("pikaraoke.lib.youtube_dl.get_youtubedl_version", return_value="2024.01.01")
+    @patch("ganja.lib.youtube_dl.get_youtubedl_version", return_value="2024.01.01")
     def test_returns_version_after_upgrade(self, mock_version):
         """Test that current version is returned after upgrade."""
         with patch("subprocess.check_output", return_value=b"Already up to date"):
@@ -487,10 +487,10 @@ class TestUpgradeYoutubedl:
         """A just-downloaded binary is already current, so `-U` is not run."""
         with (
             patch(
-                "pikaraoke.lib.youtube_dl.ensure_ytdlp_binary",
+                "ganja.lib.youtube_dl.ensure_ytdlp_binary",
                 return_value=("/data/yt-dlp", True),
             ),
-            patch("pikaraoke.lib.youtube_dl.get_youtubedl_version", return_value="2026.08.19"),
+            patch("ganja.lib.youtube_dl.get_youtubedl_version", return_value="2026.08.19"),
             patch("subprocess.check_output") as mock_check,
         ):
             result = upgrade_youtubedl()
@@ -502,11 +502,11 @@ class TestUpgradeYoutubedl:
         """An existing binary's `-U` is the whole upgrade; pip is never touched."""
         with (
             patch(
-                "pikaraoke.lib.youtube_dl.ensure_ytdlp_binary",
+                "ganja.lib.youtube_dl.ensure_ytdlp_binary",
                 return_value=("/data/yt-dlp", False),
             ),
-            patch("pikaraoke.lib.youtube_dl.ytdlp_command", return_value=["/data/yt-dlp"]),
-            patch("pikaraoke.lib.youtube_dl.get_youtubedl_version", return_value="2026.09.01"),
+            patch("ganja.lib.youtube_dl.ytdlp_command", return_value=["/data/yt-dlp"]),
+            patch("ganja.lib.youtube_dl.get_youtubedl_version", return_value="2026.09.01"),
             patch(
                 "subprocess.check_output", return_value=b"Updating to 2026.09.01 ..."
             ) as mock_check,
@@ -524,11 +524,11 @@ class TestUpgradeYoutubedl:
         error.output = b"ERROR: unable to download"
         with (
             patch(
-                "pikaraoke.lib.youtube_dl.ensure_ytdlp_binary",
+                "ganja.lib.youtube_dl.ensure_ytdlp_binary",
                 return_value=("/data/yt-dlp", False),
             ),
-            patch("pikaraoke.lib.youtube_dl.ytdlp_command", return_value=["/data/yt-dlp"]),
-            patch("pikaraoke.lib.youtube_dl.get_youtubedl_version", return_value="2026.08.19"),
+            patch("ganja.lib.youtube_dl.ytdlp_command", return_value=["/data/yt-dlp"]),
+            patch("ganja.lib.youtube_dl.get_youtubedl_version", return_value="2026.08.19"),
             patch("subprocess.check_output", side_effect=error) as mock_check,
         ):
             result = upgrade_youtubedl()
@@ -540,11 +540,11 @@ class TestUpgradeYoutubedl:
         """`-U` reporting up to date returns the current version, no pip."""
         with (
             patch(
-                "pikaraoke.lib.youtube_dl.ensure_ytdlp_binary",
+                "ganja.lib.youtube_dl.ensure_ytdlp_binary",
                 return_value=("/data/yt-dlp", False),
             ),
-            patch("pikaraoke.lib.youtube_dl.ytdlp_command", return_value=["/data/yt-dlp"]),
-            patch("pikaraoke.lib.youtube_dl.get_youtubedl_version", return_value="2026.09.01"),
+            patch("ganja.lib.youtube_dl.ytdlp_command", return_value=["/data/yt-dlp"]),
+            patch("ganja.lib.youtube_dl.get_youtubedl_version", return_value="2026.09.01"),
             patch(
                 "subprocess.check_output", return_value=b"yt-dlp is up to date (2026.09.01)"
             ) as mock_check,
@@ -556,7 +556,7 @@ class TestUpgradeYoutubedl:
 
 
 def test_automatic_captions_become_one_cue_a_line():
-    from pikaraoke.lib.youtube_dl import _srt_from_json3
+    from ganja.lib.youtube_dl import _srt_from_json3
 
     captions = {
         "events": [
@@ -578,7 +578,7 @@ class TestFetchCaptions:
 
     @pytest.fixture
     def ytdlp(self, tmp_path):
-        with patch("pikaraoke.lib.youtube_dl.subprocess.run") as run:
+        with patch("ganja.lib.youtube_dl.subprocess.run") as run:
             run.return_value = MagicMock(returncode=0, stderr=b"")
             yield run
 

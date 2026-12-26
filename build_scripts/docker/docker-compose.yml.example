@@ -1,18 +1,14 @@
 version: '3.8'
 
 services:
-  pikaraoke:
-    # --- BUILD OPTION ---
-    # To build locally, uncomment the build section:
-    # build:
-    #   context: .
-    #   dockerfile: build_scripts/docker/Dockerfile
+  ganja:
+    # Built from this repository: copy this file to its root as docker-compose.yml
+    build:
+      context: .
+      dockerfile: build_scripts/docker/Dockerfile
+    image: ganja
 
-    # --- IMAGE OPTION ---
-    # Default: Pulls the pre-built image from Docker Hub
-    image: vicwomg/pikaraoke:latest
-
-    container_name: PiKaraoke
+    container_name: Ganja
 
     # --- COMMAND CONFIGURATION ---
     # -u: Required for the QR code to work on other devices.
@@ -33,8 +29,8 @@ services:
     # You can change the <local_directory> to an absolute path (e.g., C:/Music or /home/pi/Music)
     # Relative current directory paths (./) are used here for simplicity.
     volumes:
-      - ./songs:/app/pikaraoke-songs      # Songs will be saved here
-      - ./data:/home/pikaraoke/.pikaraoke # Data, including your config, will be saved here
+      - ./songs:/app/ganja-songs      # Songs will be saved here
+      - ./data:/home/ganja/.ganja # Data, including your config, will be saved here
 
     # --- PORTS ---
     # Map host port 5555 to container port 5555

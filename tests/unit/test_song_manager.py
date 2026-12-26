@@ -5,8 +5,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.song_manager import SongManager, rename_collides
+from ganja.lib.events import EventSystem
+from ganja.lib.song_manager import SongManager, rename_collides
 
 
 def _native(path: Path) -> str:
@@ -370,9 +370,7 @@ class TestDBCoordination:
         made = tmp_path / "made" / "7"
         made.mkdir(parents=True)
         (made / "karaoke.m4a").write_text("track")
-        monkeypatch.setattr(
-            "pikaraoke.lib.song_manager.get_song_files_directory", lambda i: str(made)
-        )
+        monkeypatch.setattr("ganja.lib.song_manager.get_song_files_directory", lambda i: str(made))
         mock_db = MagicMock()
         mock_db.get_song_identity.return_value = (7, "abc")
         sm = SongManager(str(tmp_path), db=mock_db, events=EventSystem())
@@ -396,7 +394,7 @@ class TestDBCoordination:
         song.write_text("fake")
         mock_db = MagicMock()
         sm = SongManager(str(tmp_path), db=mock_db, events=EventSystem())
-        with patch("pikaraoke.lib.song_manager.get_media_duration", return_value=180.0):
+        with patch("ganja.lib.song_manager.get_media_duration", return_value=180.0):
             sm.register_download(_native(song))
         assert _native(song) in sm.songs
         mock_db.insert_songs.assert_called_once()
@@ -407,7 +405,7 @@ class TestDBCoordination:
         song.write_text("fake")
         mock_db = MagicMock()
         sm = SongManager(str(tmp_path), db=mock_db, events=EventSystem())
-        with patch("pikaraoke.lib.song_manager.get_media_duration", return_value=180.0):
+        with patch("ganja.lib.song_manager.get_media_duration", return_value=180.0):
             sm.register_download(_native(song))
         mock_db.set_duration.assert_called_once_with(_native(song), 180.0)
 
@@ -416,7 +414,7 @@ class TestDBCoordination:
         song.write_text("fake")
         mock_db = MagicMock()
         sm = SongManager(str(tmp_path), db=mock_db, events=EventSystem())
-        with patch("pikaraoke.lib.song_manager.get_media_duration", return_value=None):
+        with patch("ganja.lib.song_manager.get_media_duration", return_value=None):
             sm.register_download(_native(song))
         mock_db.set_duration.assert_not_called()
 

@@ -14,19 +14,19 @@ $ErrorActionPreference = "Stop"
 # This fork (native Windows mic passthrough) is not on PyPI, so install it from
 # GitHub. A source archive rather than git+https: uv needs git for that, and
 # most Windows machines lack it.
-$PackageSource = "pikaraoke @ https://github.com/configure-ng/pikaraoke/archive/refs/heads/master.zip"
+$PackageSource = "ganja @ https://github.com/configure-ng/ganja/archive/refs/heads/master.zip"
 
-Write-Host "--- PiKaraoke Windows Installer ---" -ForegroundColor Cyan
+Write-Host "--- Ganja Windows Installer ---" -ForegroundColor Cyan
 
-function Resolve-PikaraokeExe {
+function Resolve-GanjaExe {
     # uv's bin dir first, so an unrelated pip install earlier on PATH does not win.
     $uvBinDir = ""
     try { $uvBinDir = (uv tool dir --bin 2>$null | Out-String).Trim() } catch { }
     $candidates = @(
-        $(if ($uvBinDir) { Join-Path $uvBinDir "pikaraoke.exe" }),
-        (Get-Command pikaraoke -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
-        (Join-Path $env:LOCALAPPDATA "uv\bin\pikaraoke.exe"),
-        (Join-Path $HOME ".local\bin\pikaraoke.exe") # uv also uses this on some setups
+        $(if ($uvBinDir) { Join-Path $uvBinDir "ganja.exe" }),
+        (Get-Command ganja -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
+        (Join-Path $env:LOCALAPPDATA "uv\bin\ganja.exe"),
+        (Join-Path $HOME ".local\bin\ganja.exe") # uv also uses this on some setups
     )
     foreach ($p in $candidates) { if ($p -and (Test-Path $p)) { return $p } }
     return ""
@@ -39,7 +39,7 @@ if (!(Get-Command winget -ErrorAction SilentlyContinue)) {
 }
 
 # Determine packages to install
-$installList = @("pikaraoke (via uv)")
+$installList = @("ganja (via uv)")
 $skipDeno = $false
 if (Get-Command node -ErrorAction SilentlyContinue) {
     Write-Host "Node.js detected. Skipping Deno installation."
@@ -66,7 +66,7 @@ $withAI = $AI
 if (!$AI -and !$NoAI) {
     $hasAI = $false
     try {
-        $toolPython = Join-Path (uv tool dir 2>$null | Out-String).Trim() "pikaraoke\Scripts\python.exe"
+        $toolPython = Join-Path (uv tool dir 2>$null | Out-String).Trim() "ganja\Scripts\python.exe"
         if (Test-Path $toolPython) {
             & $toolPython -c "import torch" 2>$null
             $hasAI = ($LASTEXITCODE -eq 0)
@@ -131,38 +131,38 @@ Write-Host "Checking for existing uv installations..." -ForegroundColor Yellow
 $uvPackages = ""
 $uvPackages = uv tool list | Out-String
 
-# 6. install pikaraoke with uv
-$wasInstalled = $uvPackages -match "pikaraoke"
+# 6. install ganja with uv
+$wasInstalled = $uvPackages -match "ganja"
 $source = if ($Local) { "." } else { $PackageSource }
 $extraArgs = @()
 if ($withAI) {
     Write-Host "Including the AI add-on..." -ForegroundColor Yellow
-    $source = if ($Local) { ".[ai]" } else { $PackageSource -replace "^pikaraoke @", "pikaraoke[ai] @" }
+    $source = if ($Local) { ".[ai]" } else { $PackageSource -replace "^ganja @", "ganja[ai] @" }
     # "auto" picks the CUDA build of PyTorch for an NVIDIA card, else the CPU one.
     # The vocal separator pins an old beartype that fails on new Pythons.
-    $overrides = Join-Path $env:TEMP "pikaraoke-overrides.txt"
+    $overrides = Join-Path $env:TEMP "ganja-overrides.txt"
     Set-Content -Path $overrides -Value "beartype>=0.22" -Encoding ASCII
     $extraArgs = @("--torch-backend", "auto", "--overrides", $overrides)
 }
 if ($wasInstalled) {
     # Reinstall rather than "uv tool upgrade": the archive URL never changes, so
     # only a refetch picks up new commits, and it also replaces a PyPI install.
-    Write-Host "Upgrading pikaraoke via uv..." -ForegroundColor Yellow
+    Write-Host "Upgrading ganja via uv..." -ForegroundColor Yellow
     uv tool install --force --reinstall @extraArgs $source
 } else {
-    Write-Host "Installing pikaraoke via uv..." -ForegroundColor Yellow
+    Write-Host "Installing ganja via uv..." -ForegroundColor Yellow
     uv tool install @extraArgs $source
 }
-if ($LASTEXITCODE -ne 0) { throw "Failed to install/upgrade pikaraoke via uv tool" }
+if ($LASTEXITCODE -ne 0) { throw "Failed to install/upgrade ganja via uv tool" }
 
 # 7. Locate the installed executable
-$pikaraokeExe = Resolve-PikaraokeExe
-if (!$pikaraokeExe) {
-    Write-Host "Could not find pikaraoke.exe after installation." -ForegroundColor Red
+$ganjaExe = Resolve-GanjaExe
+if (!$ganjaExe) {
+    Write-Host "Could not find ganja.exe after installation." -ForegroundColor Red
 }
-if ($ExePathOutFile -and $pikaraokeExe) {
+if ($ExePathOutFile -and $ganjaExe) {
     # ANSI: Inno Setup's LoadStringFromFile reads it that way.
-    Set-Content -Path $ExePathOutFile -Value $pikaraokeExe -Encoding Default -NoNewline
+    Set-Content -Path $ExePathOutFile -Value $ganjaExe -Encoding Default -NoNewline
 }
 
 # 8. Create Desktop Shortcuts
@@ -174,14 +174,14 @@ if ($NoShortcuts) {
         $desktopPath = [System.Environment]::GetFolderPath("Desktop")
         if ([string]::IsNullOrWhiteSpace($desktopPath)) { throw "Could not resolve Desktop path" }
 
-        if ($pikaraokeExe) {
+        if ($ganjaExe) {
             $WScriptShell = New-Object -ComObject WScript.Shell
 
             # Download Icon from GitHub once if needed
-            $iconPath = Join-Path ([System.IO.Path]::GetDirectoryName($pikaraokeExe)) "logo.ico"
+            $iconPath = Join-Path ([System.IO.Path]::GetDirectoryName($ganjaExe)) "logo.ico"
             $iconFound = $false
             try {
-                $iconUrl = "https://raw.githubusercontent.com/vicwomg/pikaraoke/refs/heads/master/pikaraoke/static/icons/logo.ico"
+                $iconUrl = "https://raw.githubusercontent.com/configure-ng/ganja/refs/heads/master/ganja/static/icons/logo.ico"
                 if (!(Test-Path $iconPath)) {
                     Invoke-WebRequest -Uri $iconUrl -OutFile $iconPath -ErrorAction Stop
                 }
@@ -192,17 +192,17 @@ if ($NoShortcuts) {
 
             # Create multiple shortcuts
             $shortcutConfigs = @(
-                @{ Name = "PiKaraoke"; Args = "" },
-                @{ Name = "PiKaraoke (headless)"; Args = "--headless" }
+                @{ Name = "Ganja"; Args = "" },
+                @{ Name = "Ganja (headless)"; Args = "--headless" }
             )
 
             foreach ($config in $shortcutConfigs) {
                 $sName = $config.Name
                 $shortcutPath = Join-Path $desktopPath "$sName.lnk"
                 $shortcut = $WScriptShell.CreateShortcut($shortcutPath)
-                $shortcut.TargetPath = $pikaraokeExe
+                $shortcut.TargetPath = $ganjaExe
                 $shortcut.Arguments = $config.Args
-                $shortcut.WorkingDirectory = [System.IO.Path]::GetDirectoryName($pikaraokeExe)
+                $shortcut.WorkingDirectory = [System.IO.Path]::GetDirectoryName($ganjaExe)
                 if ($iconFound) {
                     $shortcut.IconLocation = "$iconPath,0"
                 }
@@ -210,7 +210,7 @@ if ($NoShortcuts) {
                 Write-Host "Created shortcut: $sName" -ForegroundColor Green
             }
         } else {
-            Write-Host "Could not find pikaraoke.exe to create shortcuts." -ForegroundColor Red
+            Write-Host "Could not find ganja.exe to create shortcuts." -ForegroundColor Red
         }
     } catch {
         Write-Host "Failed to create desktop shortcuts: $($_.Exception.Message)" -ForegroundColor Red
@@ -221,16 +221,16 @@ Write-Host "`n--------------------------------------------------------" -Foregro
 Write-Host "Installation complete!" -ForegroundColor Green
 Write-Host "Please restart your terminal (PowerShell) to ensure all PATH changes are loaded."
 Write-Host "USB microphones are picked up automatically: plug one in and sing."
-Write-Host "Then, simply run: `pikaraoke` or launch PiKaraoke from the desktop shortcuts."
-Write-Host "`nTIP: Put your karaoke files in: $(Join-Path $HOME 'pikaraoke-songs')" -ForegroundColor Cyan
+Write-Host "Then, simply run: `ganja` or launch Ganja from the desktop shortcuts."
+Write-Host "`nTIP: Put your karaoke files in: $(Join-Path $HOME 'ganja-songs')" -ForegroundColor Cyan
 Write-Host "--------------------------------------------------------"
 
 # Offer to set an admin password while the box is still open to everyone.
 # -NoConfirm (used by the Inno bootstrapper and the CI smoketest) skips it,
 # leaving the open-by-default state untouched.
-if (!$NoConfirm -and $pikaraokeExe) {
+if (!$NoConfirm -and $ganjaExe) {
     $appData = if ($env:APPDATA) { $env:APPDATA } else { $HOME }
-    $defaultConfig = Join-Path $appData "pikaraoke\config.ini"
+    $defaultConfig = Join-Path $appData "ganja\config.ini"
     $offerPassword = $true
     if ($wasInstalled) {
         if (!(Test-Path $defaultConfig)) {
@@ -238,18 +238,18 @@ if (!$NoConfirm -and $pikaraokeExe) {
             # default-path password would orphan a file the server never reads.
             $offerPassword = $false
         } else {
-            & $pikaraokeExe set-admin-password --status 2>$null | Out-Null
+            & $ganjaExe set-admin-password --status 2>$null | Out-Null
             if ($LASTEXITCODE -eq 0) { $offerPassword = $false }
         }
     }
     if ($offerPassword) {
-        Write-Host "`nSetting an admin password is recommended to secure PiKaraoke. Without one," -ForegroundColor Yellow
+        Write-Host "`nSetting an admin password is recommended to secure Ganja. Without one," -ForegroundColor Yellow
         Write-Host "anyone on your network can control playback, edit songs and shut the system down."
         $reply = Read-Host "Set an admin password? [Y/n]"
         if ($reply -match '^(n|no)$') {
-            Write-Host "Skipped. PiKaraoke stays open to everyone on the network."
+            Write-Host "Skipped. Ganja stays open to everyone on the network."
         } else {
-            & $pikaraokeExe set-admin-password
+            & $ganjaExe set-admin-password
         }
     }
 }

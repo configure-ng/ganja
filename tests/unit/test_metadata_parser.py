@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.lib.metadata_parser import (
+from ganja.lib.metadata_parser import (
     clean_search_query,
     clear_song_name_cache,
     get_best_result,
@@ -23,14 +23,14 @@ from pikaraoke.lib.metadata_parser import (
 class TestSanitizeFilename:
     def test_path_separators_go_on_posix_too(self, monkeypatch):
         """A name of '../../x' on a Pi used to move the song out of the library."""
-        monkeypatch.setattr("pikaraoke.lib.metadata_parser.is_windows", lambda: False)
+        monkeypatch.setattr("ganja.lib.metadata_parser.is_windows", lambda: False)
         assert sanitize_filename("../../home/pi/x") == "..-..-home-pi-x"
         assert sanitize_filename("a\\b") == "a-b"
 
     def test_illegal_characters_get_the_stand_in_they_deserve(self, monkeypatch):
         """A dash for everything reads as corruption: Bobby -Boris- Pickett for a
         nickname, What Does the Fox Say- for a question."""
-        monkeypatch.setattr("pikaraoke.lib.metadata_parser.is_windows", lambda: True)
+        monkeypatch.setattr("ganja.lib.metadata_parser.is_windows", lambda: True)
         assert sanitize_filename('Bobby "Boris" Pickett') == "Bobby 'Boris' Pickett"
         assert sanitize_filename("Ylvis - What Does the Fox Say?") == (
             "Ylvis - What Does the Fox Say"
@@ -42,21 +42,21 @@ class TestSanitizeFilename:
     def test_a_dropped_character_leaves_no_dangling_separator(self, monkeypatch):
         """The substitution runs at the end as readily as the middle, and a name
         ending in a stray dash looks truncated rather than sanitized."""
-        monkeypatch.setattr("pikaraoke.lib.metadata_parser.is_windows", lambda: True)
+        monkeypatch.setattr("ganja.lib.metadata_parser.is_windows", lambda: True)
         assert sanitize_filename("Blondie - Rip Her to Shreds*") == "Blondie - Rip Her to Shreds"
         assert sanitize_filename("Prince - 1999?") == "Prince - 1999"
 
     def test_a_name_is_never_sanitized_away_to_nothing(self, monkeypatch):
         """The rename route checks for an empty name before sanitizing, so a name
         emptied here would build a path of bare extension -- a hidden file."""
-        monkeypatch.setattr("pikaraoke.lib.metadata_parser.is_windows", lambda: True)
+        monkeypatch.setattr("ganja.lib.metadata_parser.is_windows", lambda: True)
         assert sanitize_filename("---") == "---"
         assert sanitize_filename("?") == "-"
         assert sanitize_filename("") == ""
 
     def test_posix_legal_characters_survive(self, monkeypatch):
         """Colons and question marks are legal on POSIX and appear in real titles."""
-        monkeypatch.setattr("pikaraoke.lib.metadata_parser.is_windows", lambda: False)
+        monkeypatch.setattr("ganja.lib.metadata_parser.is_windows", lambda: False)
         assert sanitize_filename("Who's Next: Part 2?") == "Who's Next: Part 2?"
 
 
@@ -458,7 +458,7 @@ RATE_LIMIT_RESPONSE = {"error": 29, "message": "Rate limit exceeded"}
 class TestRateLimiting:
     """Tests for Last.fm rate limiting, retry, and cache-skip behavior."""
 
-    @patch("pikaraoke.lib.metadata_parser.time.sleep")
+    @patch("ganja.lib.metadata_parser.time.sleep")
     @patch("requests.get")
     def test_error_29_triggers_retry_and_succeeds(self, mock_get, mock_sleep):
         rate_limit_resp = MagicMock(status_code=200)
@@ -473,7 +473,7 @@ class TestRateLimiting:
         assert "Viva La Vida" in result
         assert mock_get.call_count == 2
 
-    @patch("pikaraoke.lib.metadata_parser.time.sleep")
+    @patch("ganja.lib.metadata_parser.time.sleep")
     @patch("requests.get")
     def test_http_429_triggers_retry_and_succeeds(self, mock_get, mock_sleep):
         http_429_resp = MagicMock(status_code=429)
@@ -486,7 +486,7 @@ class TestRateLimiting:
         assert result is not None
         assert "Viva La Vida" in result
 
-    @patch("pikaraoke.lib.metadata_parser.time.sleep")
+    @patch("ganja.lib.metadata_parser.time.sleep")
     @patch("requests.get")
     def test_rate_limited_result_not_cached(self, mock_get, mock_sleep):
         rate_limit_resp = MagicMock(status_code=200)
@@ -503,7 +503,7 @@ class TestRateLimiting:
         assert result is not None
         assert "Viva La Vida" in result
 
-    @patch("pikaraoke.lib.metadata_parser.time.sleep")
+    @patch("ganja.lib.metadata_parser.time.sleep")
     @patch("requests.get")
     def test_genuine_no_results_is_cached(self, mock_get, mock_sleep):
         ok_resp = MagicMock(status_code=200)
@@ -516,7 +516,7 @@ class TestRateLimiting:
         assert result2 is None
         assert mock_get.call_count == 1
 
-    @patch("pikaraoke.lib.metadata_parser.time.sleep")
+    @patch("ganja.lib.metadata_parser.time.sleep")
     @patch("requests.get")
     def test_max_retries_exhausted(self, mock_get, mock_sleep):
         rate_limit_resp = MagicMock(status_code=200)
@@ -528,7 +528,7 @@ class TestRateLimiting:
         assert mock_get.call_count == 3
 
     @patch("requests.get")
-    @patch("pikaraoke.lib.metadata_parser.time.sleep")
+    @patch("ganja.lib.metadata_parser.time.sleep")
     def test_backoff_timing(self, mock_sleep, mock_get):
         rate_limit_resp = MagicMock(status_code=200)
         rate_limit_resp.json.return_value = RATE_LIMIT_RESPONSE
@@ -830,7 +830,7 @@ class TestRegexTidy:
 class TestYoutubeIdSuffix:
     """Tests for the youtube_id_suffix function."""
 
-    def test_pikaraoke_format(self):
+    def test_ganja_format(self):
         assert youtube_id_suffix("/songs/Artist - Song---dQw4w9WgXcQ.mp4") == "---dQw4w9WgXcQ"
 
     def test_ytdlp_bracket_format(self):
@@ -846,7 +846,7 @@ class TestYoutubeIdSuffix:
 class TestHasYoutubeId:
     """Tests for the has_youtube_id function."""
 
-    def test_pikaraoke_format(self):
+    def test_ganja_format(self):
         assert has_youtube_id("Artist - Song---dQw4w9WgXcQ.mp4") is True
 
     def test_ytdlp_format(self):
@@ -858,7 +858,7 @@ class TestHasYoutubeId:
     def test_short_id(self):
         assert has_youtube_id("Artist - Song---short.mp4") is False
 
-    def test_full_path_pikaraoke(self):
+    def test_full_path_ganja(self):
         assert has_youtube_id("/songs/Artist - Song---dQw4w9WgXcQ.mp4") is True
 
     def test_full_path_ytdlp(self):
@@ -881,7 +881,7 @@ class TestHasArtistTitleSeparator:
 class TestGetSongCorrectName:
     """Every song is looked up; provenance decides only the fallback."""
 
-    @patch("pikaraoke.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_lastfm")
     def test_a_youtube_file_with_a_separator_is_still_looked_up(self, mock_lookup):
         """The filename's own order is not evidence of which half is the artist."""
         mock_lookup.return_value = "Artist - Song Title"
@@ -891,7 +891,7 @@ class TestGetSongCorrectName:
         mock_lookup.assert_called_once_with("Song Title - Artist", artist_first=True)
         assert result == "Artist - Song Title"
 
-    @patch("pikaraoke.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_lastfm")
     def test_a_failed_lookup_falls_back_to_the_tidied_name(self, mock_lookup):
         """A lookup that finds nothing costs the ordering, not the suggestion."""
         mock_lookup.return_value = None
@@ -901,7 +901,7 @@ class TestGetSongCorrectName:
         )
         assert result == "Artist - Song Title"
 
-    @patch("pikaraoke.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_lastfm")
     def test_youtube_file_without_separator_falls_through(self, mock_lookup):
         mock_lookup.return_value = "Sweet Caroline - Neil Diamond"
         result = get_song_correct_name(
@@ -910,27 +910,27 @@ class TestGetSongCorrectName:
         mock_lookup.assert_called_once_with("Sweet Caroline", artist_first=True)
         assert result == "Sweet Caroline - Neil Diamond"
 
-    @patch("pikaraoke.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_lastfm")
     def test_a_non_youtube_file_has_no_tidy_fallback(self, mock_lookup):
         """Only YouTube filenames carry the noise regex_tidy exists to strip."""
         mock_lookup.return_value = None
         result = get_song_correct_name("Artist - Song", raw_filename="/songs/Artist - Song.mp4")
         assert result is None
 
-    @patch("pikaraoke.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_lastfm")
     def test_non_youtube_file_always_uses_lastfm(self, mock_lookup):
         mock_lookup.return_value = "Artist - Song"
         result = get_song_correct_name("Artist - Song", raw_filename="/songs/Artist - Song.mp4")
         mock_lookup.assert_called_once_with("Artist - Song", artist_first=True)
         assert result == "Artist - Song"
 
-    @patch("pikaraoke.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_lastfm")
     def test_no_raw_filename_uses_lastfm(self, mock_lookup):
         mock_lookup.return_value = "Artist - Song"
         result = get_song_correct_name("Artist - Song")
         mock_lookup.assert_called_once_with("Artist - Song", artist_first=True)
 
-    @patch("pikaraoke.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_lastfm")
     def test_youtube_bracket_format_falls_back_too(self, mock_lookup):
         mock_lookup.return_value = None
         result = get_song_correct_name(

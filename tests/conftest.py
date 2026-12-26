@@ -1,4 +1,4 @@
-"""Pytest fixtures for PiKaraoke tests."""
+"""Pytest fixtures for Ganja tests."""
 
 import threading
 from pathlib import Path, PurePath
@@ -9,14 +9,14 @@ import pytest
 from flask import Flask
 from flask_babel import Babel
 
-from pikaraoke.lib.auth import document_auth, install_auth_gate, public
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.preference_manager import PreferenceManager
-from pikaraoke.lib.queue_manager import QueueManager
-from pikaraoke.lib.song_manager import SongManager
+from ganja.lib.auth import document_auth, install_auth_gate, public
+from ganja.lib.events import EventSystem
+from ganja.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.preference_manager import PreferenceManager
+from ganja.lib.queue_manager import QueueManager
+from ganja.lib.song_manager import SongManager
 
-PIKARAOKE_PACKAGE = Path(__file__).resolve().parent.parent / "pikaraoke"
+GANJA_PACKAGE = Path(__file__).resolve().parent.parent / "ganja"
 
 
 # What base.html itself url_for()s on every render, independent of which
@@ -67,7 +67,7 @@ def make_route_app(blueprint, linked_endpoints, admin: bool = True):
     but the blueprint under test does not itself define, so they need stubs.
     `admin` decides what the authorization gate makes of the caller.
     """
-    app = Flask(__name__, template_folder=str(PIKARAOKE_PACKAGE / "templates"))
+    app = Flask(__name__, template_folder=str(GANJA_PACKAGE / "templates"))
     app.secret_key = "test"
     app.config["ADMIN_AUTH"] = StubAdminAuth(admin)
     Babel(app)
@@ -117,11 +117,11 @@ def real_app():
     # and only these tests need it.
     from flask_smorest import Api
 
-    from pikaraoke.routes import API_BLUEPRINTS, INTERNAL_BLUEPRINTS
+    from ganja.routes import API_BLUEPRINTS, INTERNAL_BLUEPRINTS
 
     app = Flask(__name__)
     app.config.update(
-        API_TITLE="PiKaraoke", API_VERSION="test", OPENAPI_VERSION="3.0.2", OPENAPI_URL_PREFIX="/"
+        API_TITLE="Ganja", API_VERSION="test", OPENAPI_VERSION="3.0.2", OPENAPI_URL_PREFIX="/"
     )
     api = Api(app)
     for bp in API_BLUEPRINTS:
@@ -348,7 +348,7 @@ class MockKaraoke:
         self._socketio = value
 
     # Import the actual methods we want to test
-    from pikaraoke.karaoke import Karaoke
+    from ganja.karaoke import Karaoke
 
     # Bind the real methods to our mock class
     keep_awake = Karaoke.keep_awake

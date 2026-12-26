@@ -2,7 +2,7 @@
 
 import pytest
 
-from pikaraoke.karaoke import SongInUseError
+from ganja.karaoke import SongInUseError
 
 
 class TestEnqueue:
@@ -55,12 +55,12 @@ class TestEnqueue:
         assert result[0] is False
         assert len(mock_karaoke.queue_manager.queue) == 2
 
-    def test_enqueue_user_limit_not_applied_to_pikaraoke(self, mock_karaoke):
-        """Test that Pikaraoke user bypasses song limit."""
+    def test_enqueue_user_limit_not_applied_to_ganja(self, mock_karaoke):
+        """Test that Ganja user bypasses song limit."""
         mock_karaoke.preferences.set("limit_user_songs_by", 1)
 
-        mock_karaoke.queue_manager.enqueue("/songs/song1---abc.mp4", "Pikaraoke")
-        result = mock_karaoke.queue_manager.enqueue("/songs/song2---def.mp4", "Pikaraoke")
+        mock_karaoke.queue_manager.enqueue("/songs/song1---abc.mp4", "Ganja")
+        result = mock_karaoke.queue_manager.enqueue("/songs/song2---def.mp4", "Ganja")
 
         assert result[0] is True
         assert len(mock_karaoke.queue_manager.queue) == 2
@@ -524,7 +524,7 @@ class TestRenameSinger:
         mock_karaoke.singer_manager.rename.assert_not_called()
 
     def test_a_placeholder_name_is_reserved(self, mock_karaoke):
-        assert mock_karaoke.rename_singer("Dvae", "Pikaraoke") == "reserved"
+        assert mock_karaoke.rename_singer("Dvae", "Ganja") == "reserved"
         assert mock_karaoke.rename_singer("Randomizer", "Davey") == "reserved"
 
     def test_a_change_of_casing_renames_the_row(self, mock_karaoke):
@@ -559,7 +559,7 @@ class TestMergeSingers:
         assert mock_karaoke.queue_manager.queue[0]["user"] == "Dvae"
 
     def test_a_placeholder_is_reserved(self, mock_karaoke):
-        assert mock_karaoke.merge_singers("Dvae", "Pikaraoke") == "reserved"
+        assert mock_karaoke.merge_singers("Dvae", "Ganja") == "reserved"
         assert mock_karaoke.merge_singers("Randomizer", "Dave") == "reserved"
         mock_karaoke.singer_manager.merge.assert_not_called()
 
@@ -583,10 +583,10 @@ class TestDeleteSinger:
         mock_karaoke.singer_manager.delete_singer.assert_not_called()
 
     def test_a_placeholder_is_refused_before_its_plays_are_cleared(self, mock_karaoke):
-        # Randomizer and Pikaraoke have plays of their own; the refusal has to come
+        # Randomizer and Ganja have plays of their own; the refusal has to come
         # before clear_singer_plays, or their history would be wiped regardless.
         assert mock_karaoke.delete_singer("Randomizer") is False
-        assert mock_karaoke.delete_singer("Pikaraoke") is False
+        assert mock_karaoke.delete_singer("Ganja") is False
         assert mock_karaoke.play_history.cleared_singer_plays is None
         mock_karaoke.singer_manager.find.assert_not_called()
         mock_karaoke.singer_manager.delete_singer.assert_not_called()

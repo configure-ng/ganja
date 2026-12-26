@@ -1,6 +1,6 @@
 """Unit tests for stream route helpers."""
 
-from pikaraoke.routes.stream import _parse_byte_range
+from ganja.routes.stream import _parse_byte_range
 
 SIZE = 1000
 

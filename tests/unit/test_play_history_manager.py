@@ -4,10 +4,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.play_history_manager import STALE_SESSION_HOURS, PlayHistoryManager
-from pikaraoke.lib.singer_manager import SingerManager
+from ganja.lib.events import EventSystem
+from ganja.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.play_history_manager import STALE_SESSION_HOURS, PlayHistoryManager
+from ganja.lib.singer_manager import SingerManager
 
 
 @pytest.fixture

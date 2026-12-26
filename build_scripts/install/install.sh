@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# PiKaraoke One-Line Installer
+# Ganja One-Line Installer
 # Supports macOS (Homebrew) and Linux (apt-get, pacman)
 
 set -e
@@ -8,7 +8,7 @@ set -o pipefail
 
 # This fork (native mic passthrough) is not on PyPI, so install it from GitHub.
 # A source archive rather than git+https: uv needs git for that.
-PACKAGE_SOURCE="pikaraoke @ https://github.com/configure-ng/pikaraoke/archive/refs/heads/master.zip"
+PACKAGE_SOURCE="ganja @ https://github.com/configure-ng/ganja/archive/refs/heads/master.zip"
 
 # Handle flags
 CONFIRM="y"
@@ -17,7 +17,7 @@ AI="ask"
 while [[ "$#" -gt 0 ]]; do
     case $1 in
         -y|--yes) CONFIRM="n" ;;
-        -l|--local) LOCAL="y" ;; # this installs pikaraoke from local source
+        -l|--local) LOCAL="y" ;; # this installs ganja from local source
         --ai) AI="y" ;; # also install the AI add-on (karaoke tracks, note charts)
         --no-ai) AI="n" ;;
         *) echo "Unknown parameter passed: $1"; exit 1 ;;
@@ -27,7 +27,7 @@ done
 
 # Detect OS
 OS_TYPE="$(uname -s)"
-echo "--- PiKaraoke Installer ---"
+echo "--- Ganja Installer ---"
 echo "Detected OS: $OS_TYPE"
 
 # Determine packages to install
@@ -71,9 +71,9 @@ fi
 
 DISPLAY_LIST=$(IFS=", "; echo "${DISPLAY_PKGS[*]}")
 if [ -z "$DISPLAY_LIST" ]; then
-    INSTALL_LIST="pikaraoke (via uv)"
+    INSTALL_LIST="ganja (via uv)"
 else
-    INSTALL_LIST="$DISPLAY_LIST, pikaraoke (via uv)"
+    INSTALL_LIST="$DISPLAY_LIST, ganja (via uv)"
 fi
 
 echo "The following packages will be installed/updated: $INSTALL_LIST"
@@ -91,8 +91,8 @@ fi
 # is asked for; an upgrade of an install that has it (or the note chart add-on
 # it grew from) keeps it.
 HAS_AI=0
-if command -v uv &> /dev/null && [ -x "$(uv tool dir 2>/dev/null)/pikaraoke/bin/python" ] \
-    && "$(uv tool dir)/pikaraoke/bin/python" -c "import torch" &> /dev/null; then
+if command -v uv &> /dev/null && [ -x "$(uv tool dir 2>/dev/null)/ganja/bin/python" ] \
+    && "$(uv tool dir)/ganja/bin/python" -c "import torch" &> /dev/null; then
     HAS_AI=1
 fi
 if [ "$AI" == "ask" ]; then
@@ -205,14 +205,14 @@ else
     exit 1
 fi
 
-# Install pikaraoke
-echo "Installing pikaraoke via uv..."
+# Install ganja
+echo "Installing ganja via uv..."
 
 if [ "$LOCAL" == "y" ]; then SOURCE="."; else SOURCE="$PACKAGE_SOURCE"; fi
 EXTRA_ARGS=()
 if [ "$AI" == "y" ]; then
     echo "Including the AI add-on..."
-    if [ "$LOCAL" == "y" ]; then SOURCE=".[ai]"; else SOURCE="${PACKAGE_SOURCE/pikaraoke @/pikaraoke[ai] @}"; fi
+    if [ "$LOCAL" == "y" ]; then SOURCE=".[ai]"; else SOURCE="${PACKAGE_SOURCE/ganja @/ganja[ai] @}"; fi
     # PyTorch is built separately for each kind of graphics card.
     TORCH_BACKEND="auto"
     if [ "$OS_TYPE" == "Linux" ]; then
@@ -234,9 +234,9 @@ if [ "$AI" == "y" ]; then
     fi
     EXTRA_ARGS=(--torch-backend "$TORCH_BACKEND" --overrides "$OVERRIDES")
 fi
-if uv tool list | grep -q "pikaraoke"; then
+if uv tool list | grep -q "ganja"; then
     WAS_INSTALLED=1
-    echo "PiKaraoke is already installed. Upgrading..."
+    echo "Ganja is already installed. Upgrading..."
     # Reinstall rather than "uv tool upgrade": the archive URL never changes, so
     # only a refetch picks up new commits, and it also replaces a PyPI install.
     uv tool install --force --reinstall "${EXTRA_ARGS[@]}" "$SOURCE"
@@ -248,13 +248,13 @@ fi
 # 6. Create Desktop Shortcuts
 if [ $INSTALL_SHORTCUTS -eq 1 ]; then
     echo "Creating Desktop Shortcuts..."
-    PIKARAOKE_BIN=$(command -v pikaraoke || echo "$HOME/.local/bin/pikaraoke")
-    SHARE_DIR="$HOME/.local/share/pikaraoke"
+    GANJA_BIN=$(command -v ganja || echo "$HOME/.local/bin/ganja")
+    SHARE_DIR="$HOME/.local/share/ganja"
     mkdir -p "$SHARE_DIR"
     # Linux launchers render PNG; macOS app icons take .icns.
     if [ "$OS_TYPE" == "Darwin" ]; then ICON_FILE="logo.icns"; else ICON_FILE="logo.png"; fi
     ICON_PATH="$SHARE_DIR/$ICON_FILE"
-    ICON_URL="https://raw.githubusercontent.com/configure-ng/pikaraoke/refs/heads/master/pikaraoke/static/icons/$ICON_FILE"
+    ICON_URL="https://raw.githubusercontent.com/configure-ng/ganja/refs/heads/master/ganja/static/icons/$ICON_FILE"
     if [ ! -f "$ICON_PATH" ]; then
         curl -fsSL "$ICON_URL" -o "$ICON_PATH" || echo "Warning: Could not download icon"
     fi
@@ -270,7 +270,7 @@ if [ $INSTALL_SHORTCUTS -eq 1 ]; then
             # We use 'do script' to ensure it runs in a shell with user paths (ffmpeg, etc)
             osacompile -o "$app_path" -e "tell application \"Terminal\"
                 activate
-                do script \"$PIKARAOKE_BIN $args\"
+                do script \"$GANJA_BIN $args\"
             end tell"
 
             if [ -f "$ICON_PATH" ]; then
@@ -288,8 +288,8 @@ EOF
             fi
         }
 
-        create_macos_app "PiKaraoke" ""
-        create_macos_app "PiKaraoke (headless)" "--headless"
+        create_macos_app "Ganja" ""
+        create_macos_app "Ganja (headless)" "--headless"
         echo "macOS shortcuts created on Desktop."
 
     elif [ "$OS_TYPE" == "Linux" ]; then
@@ -305,7 +305,7 @@ EOF
 Version=1.0
 Type=Application
 Name=$name
-Exec=$PIKARAOKE_BIN $args
+Exec=$GANJA_BIN $args
 Icon=$ICON_PATH
 Terminal=true
 Categories=AudioVideo;Player;
@@ -317,12 +317,12 @@ EOF
         # there may be no Desktop folder at all.
         APPS_DIR="$HOME/.local/share/applications"
         mkdir -p "$APPS_DIR"
-        create_linux_desktop "PiKaraoke" "" "PiKaraoke.desktop" "$APPS_DIR"
-        create_linux_desktop "PiKaraoke (headless)" "--headless" "PiKaraoke-headless.desktop" "$APPS_DIR"
-        echo "PiKaraoke added to the application launcher."
+        create_linux_desktop "Ganja" "" "Ganja.desktop" "$APPS_DIR"
+        create_linux_desktop "Ganja (headless)" "--headless" "Ganja-headless.desktop" "$APPS_DIR"
+        echo "Ganja added to the application launcher."
         if [ -d "$HOME/Desktop" ]; then
-            create_linux_desktop "PiKaraoke" "" "PiKaraoke.desktop" "$HOME/Desktop"
-            create_linux_desktop "PiKaraoke (headless)" "--headless" "PiKaraoke-headless.desktop" "$HOME/Desktop"
+            create_linux_desktop "Ganja" "" "Ganja.desktop" "$HOME/Desktop"
+            create_linux_desktop "Ganja (headless)" "--headless" "Ganja-headless.desktop" "$HOME/Desktop"
             echo "Linux shortcuts created on Desktop."
         fi
     fi
@@ -332,7 +332,7 @@ echo ""
 echo "--------------------------------------------------------"
 echo "Installation complete!"
 echo "Please restart your terminal or run 'source ~/.bashrc' (or ~/.zshrc) for PATH changes to take effect."
-echo "Then, simply run: pikaraoke"
+echo "Then, simply run: ganja"
 if [ $INSTALL_SHORTCUTS -eq 1 ]; then
     echo "Or use the shortcuts created on the Desktop."
 fi
@@ -341,25 +341,25 @@ echo "--------------------------------------------------------"
 # Offer to set an admin password while the box is still open to everyone.
 # Skipped for -y/--yes and for a non-interactive shell (curl | bash), both of
 # which leave the open-by-default state untouched.
-PIKARAOKE_BIN=$(command -v pikaraoke || echo "$HOME/.local/bin/pikaraoke")
-DEFAULT_CONFIG="$HOME/.pikaraoke/config.ini"
+GANJA_BIN=$(command -v ganja || echo "$HOME/.local/bin/ganja")
+DEFAULT_CONFIG="$HOME/.ganja/config.ini"
 OFFER_PASSWORD=1
 if [ "$WAS_INSTALLED" -eq 1 ]; then
     if [ ! -f "$DEFAULT_CONFIG" ]; then
         # An existing install keeping its config elsewhere, or never run: a
         # default-path password would orphan a file the server never reads.
         OFFER_PASSWORD=0
-    elif "$PIKARAOKE_BIN" set-admin-password --status >/dev/null 2>&1; then
+    elif "$GANJA_BIN" set-admin-password --status >/dev/null 2>&1; then
         OFFER_PASSWORD=0
     fi
 fi
 if [ "$OFFER_PASSWORD" -eq 1 ] && [ "$CONFIRM" == "y" ] && [ -t 0 ]; then
     echo ""
-    echo "Setting an admin password is recommended to secure PiKaraoke. Without one,"
+    echo "Setting an admin password is recommended to secure Ganja. Without one,"
     echo "anyone on your network can control playback, edit songs and shut the system down."
     read -r -p "Set an admin password? [Y/n]: " REPLY_PW
     case "$REPLY_PW" in
-        [Nn]*) echo "Skipped. PiKaraoke stays open to everyone on the network." ;;
-        *) "$PIKARAOKE_BIN" set-admin-password || true ;;
+        [Nn]*) echo "Skipped. Ganja stays open to everyone on the network." ;;
+        *) "$GANJA_BIN" set-admin-password || true ;;
     esac
 fi

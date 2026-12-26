@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from pikaraoke.lib import pitch
+from ganja.lib import pitch
 
 
 def _tone(midi: float, rate: int, seconds: float = 0.2) -> np.ndarray:

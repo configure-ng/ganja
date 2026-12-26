@@ -15,13 +15,13 @@ import sys
 import time
 from pathlib import Path
 
-# Add project root to path so we can import pikaraoke modules
+# Add project root to path so we can import ganja modules
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import requests
 
-from pikaraoke.lib.metadata_parser import regex_tidy, youtube_id_suffix
-from pikaraoke.lib.metadata_providers import ITunesProvider, suggest_metadata
+from ganja.lib.metadata_parser import regex_tidy, youtube_id_suffix
+from ganja.lib.metadata_providers import ITunesProvider, suggest_metadata
 
 VALID_EXTENSIONS = {".mp4", ".mp3", ".zip", ".mkv", ".avi", ".webm", ".mov"}
 

@@ -1,8 +1,8 @@
 """Unit tests for Karaoke utility methods."""
 
-from pikaraoke.lib.chart import Note
-from pikaraoke.lib.playback_controller import PlaybackController
-from pikaraoke.lib.score_keeper import Melody
+from ganja.lib.chart import Note
+from ganja.lib.playback_controller import PlaybackController
+from ganja.lib.score_keeper import Melody
 
 
 class TestConvertPreferenceValue:
@@ -10,7 +10,7 @@ class TestConvertPreferenceValue:
 
     def test_convert_true_values(self):
         """Test conversion of truthy string values."""
-        from pikaraoke.lib.preference_manager import PreferenceManager
+        from ganja.lib.preference_manager import PreferenceManager
 
         prefs = PreferenceManager()
         assert prefs.convert_value("true") is True
@@ -21,7 +21,7 @@ class TestConvertPreferenceValue:
 
     def test_convert_false_values(self):
         """Test conversion of falsy string values."""
-        from pikaraoke.lib.preference_manager import PreferenceManager
+        from ganja.lib.preference_manager import PreferenceManager
 
         prefs = PreferenceManager()
         assert prefs.convert_value("false") is False
@@ -32,7 +32,7 @@ class TestConvertPreferenceValue:
 
     def test_convert_integer_values(self):
         """Test conversion of integer string values."""
-        from pikaraoke.lib.preference_manager import PreferenceManager
+        from ganja.lib.preference_manager import PreferenceManager
 
         prefs = PreferenceManager()
         assert prefs.convert_value("42") == 42
@@ -41,7 +41,7 @@ class TestConvertPreferenceValue:
 
     def test_convert_float_values(self):
         """Test conversion of float string values."""
-        from pikaraoke.lib.preference_manager import PreferenceManager
+        from ganja.lib.preference_manager import PreferenceManager
 
         prefs = PreferenceManager()
         assert prefs.convert_value("3.14") == 3.14
@@ -50,7 +50,7 @@ class TestConvertPreferenceValue:
 
     def test_convert_string_passthrough(self):
         """Test that non-special strings pass through unchanged."""
-        from pikaraoke.lib.preference_manager import PreferenceManager
+        from ganja.lib.preference_manager import PreferenceManager
 
         prefs = PreferenceManager()
         assert prefs.convert_value("hello") == "hello"
@@ -59,7 +59,7 @@ class TestConvertPreferenceValue:
 
     def test_convert_non_string_passthrough(self):
         """Test that non-string values pass through unchanged."""
-        from pikaraoke.lib.preference_manager import PreferenceManager
+        from ganja.lib.preference_manager import PreferenceManager
 
         prefs = PreferenceManager()
         assert prefs.convert_value(42) == 42
@@ -139,7 +139,7 @@ class TestGetNowPlaying:
 
     def test_get_now_playing_carries_cued_song_duration(self, mock_karaoke):
         """The focus bar needs the waiting song's stored length before it starts."""
-        from pikaraoke.lib.library_scanner import build_song_record
+        from ganja.lib.library_scanner import build_song_record
 
         path = "/songs/Next Song---dQw4w9WgXcQ.mp4"
         mock_karaoke.db.insert_songs([build_song_record(path)])
@@ -531,7 +531,7 @@ class TestRegisterDownloadedSong:
     """Tests for the register_downloaded_song method."""
 
     def _call(self, k):
-        from pikaraoke.karaoke import Karaoke
+        from ganja.karaoke import Karaoke
 
         Karaoke.register_downloaded_song(k, "/songs/Song---abc12345678.mp4", "abc12345678")
 

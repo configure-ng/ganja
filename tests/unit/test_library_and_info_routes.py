@@ -5,8 +5,8 @@ from unittest.mock import patch
 import psutil
 import pytest
 
-from pikaraoke.routes.info import info_bp
-from pikaraoke.routes.library_api import library_bp
+from ganja.routes.info import info_bp
+from ganja.routes.library_api import library_bp
 from tests.conftest import make_route_app
 
 
@@ -19,7 +19,7 @@ def client():
 
 @pytest.fixture
 def k():
-    with patch("pikaraoke.routes.library_api.get_karaoke_instance") as get:
+    with patch("ganja.routes.library_api.get_karaoke_instance") as get:
         yield get.return_value
 
 
@@ -37,7 +37,7 @@ def test_a_sync_is_started_unless_one_runs(client, k, started, status):
 
 
 def test_system_stats_survive_a_system_that_will_not_say_its_cpu_use(client):
-    with patch("pikaraoke.routes.info.psutil.cpu_percent", side_effect=psutil.AccessDenied()):
+    with patch("ganja.routes.info.psutil.cpu_percent", side_effect=psutil.AccessDenied()):
         stats = client.get("/api/info/stats").json
 
     assert "unsupported" in stats["cpu"]

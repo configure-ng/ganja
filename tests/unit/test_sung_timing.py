@@ -2,8 +2,8 @@
 
 import pytest
 
-from pikaraoke.lib.chart import Note
-from pikaraoke.lib.sung_timing import fit_to_singing, sung_stretches
+from ganja.lib.chart import Note
+from ganja.lib.sung_timing import fit_to_singing, sung_stretches
 
 # The opening of Suki Sa: "好きさ" is sung at 1.16-2.76 s and "しびれるほど" at
 # 4.96-7.52 s, as the chart's notes have it.

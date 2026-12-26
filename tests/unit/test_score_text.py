@@ -4,7 +4,7 @@ import pytest
 from flask import Flask
 from flask_babel import Babel
 
-from pikaraoke.lib.score_text import describe_mics, describe_record, note_name
+from ganja.lib.score_text import describe_mics, describe_record, note_name
 
 DETAILS = {
     "pitch": 90,

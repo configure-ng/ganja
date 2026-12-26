@@ -2,7 +2,7 @@
 
 import pytest
 
-from pikaraoke.lib.mcg import decode_mcg
+from ganja.lib.mcg import decode_mcg
 
 PACKET = 24
 

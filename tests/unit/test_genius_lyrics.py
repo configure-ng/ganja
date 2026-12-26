@@ -1,7 +1,7 @@
-"""Unit tests for pikaraoke.lib.genius_lyrics — parse_lyric_lines,
+"""Unit tests for ganja.lib.genius_lyrics — parse_lyric_lines,
 normalize_lyric_line, clean_srt_line."""
 
-from pikaraoke.lib.genius_lyrics import (
+from ganja.lib.genius_lyrics import (
     clean_srt_line,
     normalize_lyric_line,
     parse_lyric_lines,

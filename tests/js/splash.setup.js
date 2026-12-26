@@ -24,7 +24,7 @@ const SPLASH_JS = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
   "..",
-  "pikaraoke",
+  "ganja",
   "static",
   "js",
   "splash.js",
@@ -152,12 +152,12 @@ beforeAll(async () => {
   vi.useFakeTimers();
 
   // The template-injected configuration objects.
-  window.pikaraokeConfig = {
+  window.ganjaConfig = {
     basePath: "",
     socketioPath: "/socket.io",
     cookiePath: "/",
   };
-  globalThis.PikaraokeConfig = {
+  globalThis.GanjaConfig = {
     bgVideoChoices: ["/static/video/bg_one.mp4", "/static/video/bg_two.mp4"],
     disableScore: false,
     bgMusicVolume: 0.8,

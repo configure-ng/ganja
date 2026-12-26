@@ -3,7 +3,7 @@
 from contextlib import ExitStack, contextmanager
 from unittest import mock
 
-from pikaraoke.lib.keep_awake import (
+from ganja.lib.keep_awake import (
     _ES_CONTINUOUS,
     _ES_DISPLAY_REQUIRED,
     _ES_SYSTEM_REQUIRED,
@@ -11,7 +11,7 @@ from pikaraoke.lib.keep_awake import (
     unsupported_reason,
 )
 
-_POPEN = "pikaraoke.lib.keep_awake.subprocess.Popen"
+_POPEN = "ganja.lib.keep_awake.subprocess.Popen"
 
 
 @contextmanager
@@ -20,14 +20,14 @@ def _platform(target: str, in_docker: bool = False, tool_installed: bool = True)
     with ExitStack() as stack:
         for name in ("is_windows", "is_macos", "is_linux"):
             stack.enter_context(
-                mock.patch(f"pikaraoke.lib.keep_awake.{name}", return_value=(name == target))
+                mock.patch(f"ganja.lib.keep_awake.{name}", return_value=(name == target))
             )
         stack.enter_context(
-            mock.patch("pikaraoke.lib.keep_awake.is_running_in_docker", return_value=in_docker)
+            mock.patch("ganja.lib.keep_awake.is_running_in_docker", return_value=in_docker)
         )
         stack.enter_context(
             mock.patch(
-                "pikaraoke.lib.keep_awake.shutil.which",
+                "ganja.lib.keep_awake.shutil.which",
                 return_value="/usr/bin/inhibitor" if tool_installed else None,
             )
         )

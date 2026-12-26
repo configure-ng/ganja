@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const require = createRequire(import.meta.url);
 
 const load = () => {
-  const path = require.resolve("../../pikaraoke/static/js/lyrics-display.js");
+  const path = require.resolve("../../ganja/static/js/lyrics-display.js");
   delete require.cache[path];
   return require(path);
 };
@@ -165,7 +165,7 @@ describe("on the TV", () => {
       '<div id="lyrics-card"></div><div id="lyrics-overlay" style="display: none">' +
       '<div id="lyrics-countdown"></div>' +
       '<div class="lyrics-line"></div><div class="lyrics-line"></div></div>';
-    globalThis.PikaraokeConfig = {
+    globalThis.GanjaConfig = {
       lyricsUrl: "/api/lyrics",
       translations: { interlude: "Interlude" },
     };

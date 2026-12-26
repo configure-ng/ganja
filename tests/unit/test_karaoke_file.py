@@ -8,11 +8,11 @@ from pathlib import Path
 import ffmpeg
 import pytest
 
-from pikaraoke.lib import karaoke_file
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.karaoke_file import Contents
-from pikaraoke.lib.karaoke_files import KaraokeFiles
+from ganja.lib import karaoke_file
+from ganja.lib.events import EventSystem
+from ganja.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.karaoke_file import Contents
+from ganja.lib.karaoke_files import KaraokeFiles
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -245,10 +245,22 @@ def test_a_file_brings_its_karaoke_track_to_another_library(tmp_path, song):
     assert json.loads(other.db.get_chart(song)["chart"]) == CHART
 
 
+def test_a_file_from_before_the_rename_still_brings_its_chart(tmp_path, song):
+    _packed(song)
+    file = karaoke_file.MP4(song)
+    file.tags["----:com.pikaraoke:song"] = file.tags.pop("----:com.ganja:song")
+    file.save()
+    other = _Library(tmp_path, song)
+
+    assert other.files.adopt([song]) == 1
+
+    assert json.loads(other.db.get_chart(song)["chart"]) == CHART
+
+
 def test_a_file_from_another_player_brings_its_lyrics(tmp_path, song):
     _packed(song)
     file = karaoke_file.MP4(song)
-    del file.tags["----:com.pikaraoke:song"]
+    del file.tags["----:com.ganja:song"]
     file.save()
     other = _Library(tmp_path, song)
 

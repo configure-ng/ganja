@@ -6,11 +6,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pikaraoke.lib import lyrics, pitch
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.lyrics import Found, LyricsManager
-from pikaraoke.lib.youtube_dl import SearchResult
+from ganja.lib import lyrics, pitch
+from ganja.lib.events import EventSystem
+from ganja.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.lyrics import Found, LyricsManager
+from ganja.lib.youtube_dl import SearchResult
 
 SONG = "/songs/夜に駆ける - YOASOBI---1ZWHwwtxB3s.mp4"
 OTHER = "/songs/Lemon - 米津玄師---aaaaaaaaaaa.mp4"
@@ -374,21 +374,21 @@ def test_one_failing_lookup_does_not_stop_the_rest(tmp_path):
 
 class TestNextInLine:
     def test_the_song_playing_comes_first(self):
-        from pikaraoke.lib.lyrics import next_in_line
+        from ganja.lib.lyrics import next_in_line
 
         pending = ["a", "b", "c"]
         assert next_in_line(pending, "c", {"b": 0}.get) == "c"
         assert pending == ["a", "b"]
 
     def test_then_queued_songs_in_queue_order(self):
-        from pikaraoke.lib.lyrics import next_in_line
+        from ganja.lib.lyrics import next_in_line
 
         pending = ["a", "b", "c"]
         assert next_in_line(pending, None, {"c": 0, "b": 1}.get) == "c"
         assert next_in_line(pending, None, {"c": 0, "b": 1}.get) == "b"
 
     def test_then_the_rest_as_they_came(self):
-        from pikaraoke.lib.lyrics import next_in_line
+        from ganja.lib.lyrics import next_in_line
 
         pending = ["a", "b"]
         assert next_in_line(pending, None, lambda song: None) == "a"

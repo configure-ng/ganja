@@ -1,11 +1,11 @@
-"""Unit tests for pikaraoke.lib.genius — GeniusClient and sidecar I/O."""
+"""Unit tests for ganja.lib.genius — GeniusClient and sidecar I/O."""
 
 import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.lib.genius import (
+from ganja.lib.genius import (
     GeniusClient,
     GeniusHit,
     GeniusUnavailable,
@@ -26,7 +26,7 @@ class TestGeniusClientConstruction:
         assert client._genius is None
 
     def test_nonempty_token_creates_genius_instance(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="test-token-123")
@@ -34,27 +34,27 @@ class TestGeniusClientConstruction:
             assert client._genius is mock_inst
 
     def test_default_timeout(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_cls.return_value = MagicMock()
             client = GeniusClient(api_token="tok")
             mock_cls.assert_called_once_with("tok", timeout=15.0)
 
     def test_custom_timeout(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_cls.return_value = MagicMock()
             client = GeniusClient(api_token="tok", timeout=30.0)
             mock_cls.assert_called_once_with("tok", timeout=30.0)
 
     def test_remove_section_headers_true(self):
         """Genius client strips section headers so the aligner sees only sung text."""
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             GeniusClient(api_token="tok")
             assert mock_inst.remove_section_headers is True
 
     def test_skip_non_songs_true(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             GeniusClient(api_token="tok")
@@ -75,7 +75,7 @@ class TestGeniusClientSearch:
         assert result == []
 
     def test_search_returns_filtered_hits(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -122,7 +122,7 @@ class TestGeniusClientSearch:
 
     def test_search_drops_translation_artist_when_query_has_genius(self):
         """When the query contains 'genius', drop hits with 'translation' in artist."""
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -158,7 +158,7 @@ class TestGeniusClientSearch:
 
     def test_search_drops_genius_artist_when_query_has_no_genius(self):
         """When the query doesn't contain 'genius', drop hits with 'genius' in artist."""
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -193,7 +193,7 @@ class TestGeniusClientSearch:
             assert hits[0].id == 2
 
     def test_search_respects_limit(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -216,7 +216,7 @@ class TestGeniusClientSearch:
             assert len(hits) == 3
 
     def test_search_returns_empty_on_exception(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -226,7 +226,7 @@ class TestGeniusClientSearch:
             assert hits == []
 
     def test_search_returns_empty_on_none_response(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -236,7 +236,7 @@ class TestGeniusClientSearch:
             assert hits == []
 
     def test_search_returns_empty_on_empty_sections(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -260,7 +260,7 @@ class TestGeniusClientSearch:
             {"sections": [{"hits": [{"type": "song", "result": {"artist_names": "X"}}]}]},
         ]
         for payload in malformed:
-            with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+            with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
                 mock_inst = MagicMock()
                 mock_cls.return_value = mock_inst
                 client = GeniusClient(api_token="tok")
@@ -282,7 +282,7 @@ class TestGeniusClientFetchLyrics:
             client.fetch_song(123)
 
     def test_fetch_returns_lyrics_text(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -296,7 +296,7 @@ class TestGeniusClientFetchLyrics:
             assert "Hello world" in text
 
     def test_fetch_raises_on_empty_lyrics(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -309,7 +309,7 @@ class TestGeniusClientFetchLyrics:
                 client.fetch_song(456)
 
     def test_fetch_raises_on_none_song(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -320,7 +320,7 @@ class TestGeniusClientFetchLyrics:
                 client.fetch_song(456)
 
     def test_fetch_raises_on_exception(self):
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -332,7 +332,7 @@ class TestGeniusClientFetchLyrics:
 
     def test_fetch_uses_song_id_not_song_name(self):
         """fetch_song must call search_song(song_id=) — the page-scraping path."""
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")
@@ -360,7 +360,7 @@ class TestGeniusClientThreadSafety:
     def test_search_acquires_lock(self):
         """Verify search() acquires the lock — confirmed by it not crashing
         when two threads call it concurrently (basic smoke)."""
-        with patch("pikaraoke.lib.genius.lyricsgenius.Genius") as mock_cls:
+        with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             client = GeniusClient(api_token="tok")

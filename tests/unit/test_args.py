@@ -2,7 +2,7 @@
 
 import pytest
 
-from pikaraoke.lib.args import arg_path_parse, parse_pikaraoke_args, parse_volume
+from ganja.lib.args import arg_path_parse, parse_ganja_args, parse_volume
 
 
 class TestArgPathParse:
@@ -77,44 +77,44 @@ class TestParseVolume:
         assert result == 0.333
 
 
-class TestParsePikaraokeArgs:
-    """Tests for parse_pikaraoke_args."""
+class TestParseGanjaArgs:
+    """Tests for parse_ganja_args."""
 
     def test_skip_youtubedl_upgrade_default(self, monkeypatch):
-        monkeypatch.setattr("sys.argv", ["pikaraoke"])
-        args = parse_pikaraoke_args()
+        monkeypatch.setattr("sys.argv", ["ganja"])
+        args = parse_ganja_args()
         assert args.skip_youtubedl_upgrade is False
 
     def test_skip_youtubedl_upgrade_flag(self, monkeypatch):
-        monkeypatch.setattr("sys.argv", ["pikaraoke", "--skip-youtubedl-upgrade"])
-        args = parse_pikaraoke_args()
+        monkeypatch.setattr("sys.argv", ["ganja", "--skip-youtubedl-upgrade"])
+        args = parse_ganja_args()
         assert args.skip_youtubedl_upgrade is True
 
     def test_skip_ytdl_upgrade_alias(self, monkeypatch):
-        monkeypatch.setattr("sys.argv", ["pikaraoke", "--skip-ytdl-upgrade"])
-        args = parse_pikaraoke_args()
+        monkeypatch.setattr("sys.argv", ["ganja", "--skip-ytdl-upgrade"])
+        args = parse_ganja_args()
         assert args.skip_youtubedl_upgrade is True
 
     def test_omitting_admin_password_keeps_the_stored_one(self, monkeypatch):
-        monkeypatch.setattr("sys.argv", ["pikaraoke"])
-        args = parse_pikaraoke_args()
+        monkeypatch.setattr("sys.argv", ["ganja"])
+        args = parse_ganja_args()
         assert args.admin_password is None
 
     def test_admin_password_with_no_value_clears_it(self, monkeypatch):
         """A bare flag, because not every shell can pass an empty string."""
-        monkeypatch.setattr("sys.argv", ["pikaraoke", "--admin-password"])
-        args = parse_pikaraoke_args()
+        monkeypatch.setattr("sys.argv", ["ganja", "--admin-password"])
+        args = parse_ganja_args()
         assert args.admin_password == ""
 
     def test_admin_password_sets_it(self, monkeypatch):
-        monkeypatch.setattr("sys.argv", ["pikaraoke", "--admin-password", "hunter2"])
-        args = parse_pikaraoke_args()
+        monkeypatch.setattr("sys.argv", ["ganja", "--admin-password", "hunter2"])
+        args = parse_ganja_args()
         assert args.admin_password == "hunter2"
 
     def test_a_background_video_path_that_does_not_exist_is_dropped(self, monkeypatch, tmp_path):
         """The message always claimed this; nothing used to reassign the path."""
-        monkeypatch.setattr("sys.argv", ["pikaraoke", "--bg-video-path", str(tmp_path / "nope")])
-        args = parse_pikaraoke_args()
+        monkeypatch.setattr("sys.argv", ["ganja", "--bg-video-path", str(tmp_path / "nope")])
+        args = parse_ganja_args()
         assert args.bg_video_path is None
 
     @pytest.mark.parametrize("names_a_directory", [True, False])
@@ -124,8 +124,8 @@ class TestParsePikaraokeArgs:
         video = tmp_path / "clip.mp4"
         video.write_bytes(b"video")
         path = tmp_path if names_a_directory else video
-        monkeypatch.setattr("sys.argv", ["pikaraoke", "--bg-video-path", str(path)])
-        args = parse_pikaraoke_args()
+        monkeypatch.setattr("sys.argv", ["ganja", "--bg-video-path", str(path)])
+        args = parse_ganja_args()
         assert args.bg_video_path == str(path)
 
 
@@ -134,23 +134,23 @@ class TestMicPassthroughFlag:
 
     @staticmethod
     def _on(monkeypatch, platform):
-        monkeypatch.setattr("pikaraoke.lib.args.is_windows", lambda: platform == "windows")
-        monkeypatch.setattr("pikaraoke.lib.args.is_linux", lambda: platform == "linux")
+        monkeypatch.setattr("ganja.lib.args.is_windows", lambda: platform == "windows")
+        monkeypatch.setattr("ganja.lib.args.is_linux", lambda: platform == "linux")
 
     @pytest.mark.parametrize(
         "platform, expected", [("windows", True), ("linux", True), ("macos", False)]
     )
     def test_default_follows_platform(self, monkeypatch, platform, expected):
         self._on(monkeypatch, platform)
-        monkeypatch.setattr("sys.argv", ["pikaraoke"])
-        assert parse_pikaraoke_args().enable_mic_passthrough is expected
+        monkeypatch.setattr("sys.argv", ["ganja"])
+        assert parse_ganja_args().enable_mic_passthrough is expected
 
     def test_opt_out_on_linux(self, monkeypatch):
         self._on(monkeypatch, "linux")
-        monkeypatch.setattr("sys.argv", ["pikaraoke", "--no-enable-mic-passthrough"])
-        assert parse_pikaraoke_args().enable_mic_passthrough is False
+        monkeypatch.setattr("sys.argv", ["ganja", "--no-enable-mic-passthrough"])
+        assert parse_ganja_args().enable_mic_passthrough is False
 
     def test_opt_in_on_macos(self, monkeypatch):
         self._on(monkeypatch, "macos")
-        monkeypatch.setattr("sys.argv", ["pikaraoke", "--enable-mic-passthrough"])
-        assert parse_pikaraoke_args().enable_mic_passthrough is True
+        monkeypatch.setattr("sys.argv", ["ganja", "--enable-mic-passthrough"])
+        assert parse_ganja_args().enable_mic_passthrough is True

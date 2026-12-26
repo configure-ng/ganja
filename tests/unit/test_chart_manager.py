@@ -2,12 +2,12 @@
 
 import pytest
 
-from pikaraoke.lib import chart_manager as cm
-from pikaraoke.lib.chart import Note
-from pikaraoke.lib.chart_manager import ChartManager
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.lyrics import Aligned
+from ganja.lib import chart_manager as cm
+from ganja.lib.chart import Note
+from ganja.lib.chart_manager import ChartManager
+from ganja.lib.events import EventSystem
+from ganja.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.lyrics import Aligned
 
 SONG = "/songs/夜に駆ける - YOASOBI---abc.mp4"
 
@@ -19,7 +19,7 @@ class _Room:
     def __init__(
         self, tmp_path, original=None, located=None, makes=True, available=True, deferred=()
     ):
-        self.db = KaraokeDatabase(str(tmp_path / "pikaraoke.db"))
+        self.db = KaraokeDatabase(str(tmp_path / "ganja.db"))
         self.db.insert_songs([{"file_path": SONG, "youtube_id": "abc", "format": "mp4"}])
         if original:
             self.db.set_original(SONG, original, 7.5)

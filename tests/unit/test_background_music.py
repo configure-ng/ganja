@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.routes.background_music import background_music_bp
+from ganja.routes.background_music import background_music_bp
 from tests.conftest import make_route_app
 
 CANARY = "TOP-SECRET-CANARY"
@@ -19,7 +19,7 @@ def app():
 def karaoke():
     """A karaoke instance whose bg_music_path each test sets for itself."""
     k = MagicMock()
-    with patch("pikaraoke.routes.background_music.get_karaoke_instance", return_value=k):
+    with patch("ganja.routes.background_music.get_karaoke_instance", return_value=k):
         yield k
 
 
@@ -40,7 +40,7 @@ def music_dir(tmp_path):
 
     k = MagicMock()
     k.bg_music_path = str(music)
-    with patch("pikaraoke.routes.background_music.get_karaoke_instance", return_value=k):
+    with patch("ganja.routes.background_music.get_karaoke_instance", return_value=k):
         yield tmp_path
 
 

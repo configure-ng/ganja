@@ -4,8 +4,8 @@ import json
 
 import numpy as np
 
-from pikaraoke.lib.chart import MelodyIndex, Note
-from pikaraoke.lib.singing_analysis import Voice, analyse
+from ganja.lib.chart import MelodyIndex, Note
+from ganja.lib.singing_analysis import Voice, analyse
 
 HOP = 0.02
 RNG = np.random.default_rng(5)

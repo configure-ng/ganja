@@ -9,7 +9,7 @@ import gevent
 import pytest
 from gevent.lock import Semaphore
 
-from pikaraoke.pipeline.workers.protocol import (
+from ganja.pipeline.workers.protocol import (
     Worker,
     WorkerCancelled,
     WorkerDied,
@@ -48,9 +48,7 @@ def _worker(*replies, logs=(), **options):
 
     lines = []
     return (
-        Worker(
-            "pikaraoke.pipeline.workers.stem_worker", ["/models"], lines.append, popen, **options
-        ),
+        Worker("ganja.pipeline.workers.stem_worker", ["/models"], lines.append, popen, **options),
         process,
         started,
         lines,
@@ -62,7 +60,7 @@ def test_a_job_is_sent_and_its_result_returned():
 
     assert worker.call("separate", wav="/tmp/song.wav") == {"vocals_db": -3.8}
     assert process.sent() == [{"op": "separate", "wav": "/tmp/song.wav"}]
-    assert started[0][1:] == ["-m", "pikaraoke.pipeline.workers.stem_worker", "/models"]
+    assert started[0][1:] == ["-m", "ganja.pipeline.workers.stem_worker", "/models"]
 
 
 def test_a_worker_warmed_up_is_the_one_its_first_job_uses():
@@ -156,7 +154,7 @@ def test_a_job_cancelled_before_it_started_is_cancelled_as_it_starts():
 
 _CHILD = """
 import sys
-from pikaraoke.pipeline.workers.protocol import Cancelled, serve
+from ganja.pipeline.workers.protocol import Cancelled, serve
 
 class Fatal(Exception):
     pass

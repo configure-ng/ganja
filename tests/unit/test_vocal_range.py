@@ -2,8 +2,8 @@
 
 import pytest
 
-from pikaraoke.lib.chart import Note
-from pikaraoke.lib.vocal_range import chart_range, suggest_key
+from ganja.lib.chart import Note
+from ganja.lib.vocal_range import chart_range, suggest_key
 
 
 def test_the_range_is_of_the_notes_held_not_of_a_stray():

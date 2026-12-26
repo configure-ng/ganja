@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.routes.lyrics import lyrics_bp
+from ganja.routes.lyrics import lyrics_bp
 from tests.conftest import make_route_app
 
 PLAYING = "/songs/夜に駆ける---1ZWHwwtxB3s.mp4"
@@ -14,7 +14,7 @@ PLAYING = "/songs/夜に駆ける---1ZWHwwtxB3s.mp4"
 def k():
     k = MagicMock()
     k.playback_controller.now_playing_filename = PLAYING
-    with patch("pikaraoke.routes.lyrics.get_karaoke_instance", return_value=k):
+    with patch("ganja.routes.lyrics.get_karaoke_instance", return_value=k):
         yield k
 
 

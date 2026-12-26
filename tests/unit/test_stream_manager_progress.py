@@ -9,7 +9,7 @@ would treat a healthy MP4 transcode as stalled.
 
 from unittest.mock import MagicMock
 
-from pikaraoke.lib.stream_manager import StreamManager
+from ganja.lib.stream_manager import StreamManager
 
 STREAM_UID = "17264398115502847361"
 OTHER_UID = "4820159763348201975"

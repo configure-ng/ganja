@@ -11,12 +11,12 @@ import pytest
 from flask import Flask
 from flask_babel import Babel
 
-from pikaraoke.lib.admin_auth import AdminAuth
-from pikaraoke.lib.auth import install_auth_gate, public
-from pikaraoke.lib.play_history_manager import SESSION_NAME_MAX_LENGTH
-from pikaraoke.lib.preference_manager import PreferenceManager
-from pikaraoke.routes.sessions import sessions_bp
-from pikaraoke.routes.sessions_api import sessions_api_bp
+from ganja.lib.admin_auth import AdminAuth
+from ganja.lib.auth import install_auth_gate, public
+from ganja.lib.play_history_manager import SESSION_NAME_MAX_LENGTH
+from ganja.lib.preference_manager import PreferenceManager
+from ganja.routes.sessions import sessions_bp
+from ganja.routes.sessions_api import sessions_api_bp
 
 ADMIN_PASSWORD = "secret"
 
@@ -33,7 +33,7 @@ def app(admin_auth):
     test_app = Flask(__name__)
     test_app.secret_key = admin_auth.secret_key
     test_app.config["ADMIN_AUTH"] = admin_auth
-    test_app.config["SITE_NAME"] = "PiKaraoke"
+    test_app.config["SITE_NAME"] = "Ganja"
     Babel(test_app)
     test_app.register_blueprint(sessions_api_bp)
     test_app.register_blueprint(sessions_bp)
@@ -60,7 +60,7 @@ def admin_client(app, admin_auth):
 
 @pytest.fixture
 def karaoke():
-    with patch("pikaraoke.routes.sessions_api.get_karaoke_instance") as get_instance:
+    with patch("ganja.routes.sessions_api.get_karaoke_instance") as get_instance:
         k = MagicMock()
         get_instance.return_value = k
         yield k
@@ -69,7 +69,7 @@ def karaoke():
 @pytest.fixture
 def karaoke_page():
     """Patch the karaoke instance for the page blueprint (history), not the api."""
-    with patch("pikaraoke.routes.sessions.get_karaoke_instance") as get_instance:
+    with patch("ganja.routes.sessions.get_karaoke_instance") as get_instance:
         k = MagicMock()
         get_instance.return_value = k
         yield k
@@ -128,7 +128,7 @@ class TestPublicPlayLog:
     def test_guests_can_open_the_reporting_pages(self, client, karaoke_page, path):
         karaoke_page.play_history.get_sessions.return_value = []
 
-        with patch("pikaraoke.routes.sessions.render_template", return_value="ok"):
+        with patch("ganja.routes.sessions.render_template", return_value="ok"):
             assert client.get(path).status_code == 200
 
     def test_guests_cannot_delete_an_entry(self, client, karaoke):
@@ -141,7 +141,7 @@ class TestPublicPlayLog:
         """The menu only shows Delete to the host; the API refuses it either way."""
         karaoke_page.play_history.get_sessions.return_value = []
 
-        with patch("pikaraoke.routes.sessions.render_template", return_value="ok") as render:
+        with patch("ganja.routes.sessions.render_template", return_value="ok") as render:
             admin_client.get("/history")
             assert render.call_args.kwargs["admin"] is True
 
@@ -152,7 +152,7 @@ class TestPublicPlayLog:
         """The filter is a link, so the uuid arrives in the query string."""
         karaoke_page.play_history.get_sessions.return_value = [{"uuid": "abc", "name": "Fri"}]
 
-        with patch("pikaraoke.routes.sessions.render_template", return_value="ok") as render:
+        with patch("ganja.routes.sessions.render_template", return_value="ok") as render:
             client.get("/history?session=abc")
 
         assert render.call_args.kwargs["selected_session"] == "abc"
@@ -162,7 +162,7 @@ class TestPublicPlayLog:
         """Reached from a name on the rankings or in a session's singer list."""
         karaoke_page.play_history.get_sessions.return_value = []
 
-        with patch("pikaraoke.routes.sessions.render_template", return_value="ok") as render:
+        with patch("ganja.routes.sessions.render_template", return_value="ok") as render:
             client.get("/history?performer=Alice")
 
         assert render.call_args.kwargs["selected_performer"] == "Alice"
@@ -194,7 +194,7 @@ class TestPublicPlayLog:
     def test_the_page_carries_the_song_filter(self, client, karaoke_page):
         karaoke_page.play_history.get_sessions.return_value = []
 
-        with patch("pikaraoke.routes.sessions.render_template", return_value="ok") as render:
+        with patch("ganja.routes.sessions.render_template", return_value="ok") as render:
             client.get("/history?song=A+Song&youtube_id=dQw4w9WgXcQ")
 
         assert render.call_args.kwargs["selected_song"] == "A Song"
@@ -239,7 +239,7 @@ class TestExport:
 
         assert response.status_code == 200
         assert response.mimetype == "text/plain"
-        assert 'filename="pikaraoke-abc.txt"' in response.headers["Content-Disposition"]
+        assert 'filename="ganja-abc.txt"' in response.headers["Content-Disposition"]
         # A numbered, human-readable set list: minutes only, no CSV commas.
         assert "1. 2026-03-05 21:00  Alice - Artist - Song" in body
         assert "2. 2026-03-05 21:05  Bob - Another Song" in body
@@ -406,7 +406,7 @@ class TestRankingsSizes:
     """The rankings lists are top-N, so a row-count selector stands in for paging."""
 
     def test_honors_selected_sizes(self, admin_client, karaoke_page):
-        with patch("pikaraoke.routes.sessions.render_template", return_value="ok") as render:
+        with patch("ganja.routes.sessions.render_template", return_value="ok") as render:
             response = admin_client.get("/rankings?songs=50&performers=10")
 
         assert response.status_code == 200
@@ -420,7 +420,7 @@ class TestRankingsSizes:
         assert kwargs["limits"]["performers"] == 10
 
     def test_defaults_when_unset(self, admin_client, karaoke_page):
-        with patch("pikaraoke.routes.sessions.render_template", return_value="ok"):
+        with patch("ganja.routes.sessions.render_template", return_value="ok"):
             admin_client.get("/rankings")
 
         karaoke_page.play_history.get_top_songs.assert_called_once_with(20, None)
@@ -440,7 +440,7 @@ class TestRankingsSessionFilter:
     dropdown the play log uses."""
 
     def test_every_session_is_the_default(self, admin_client, karaoke_page):
-        with patch("pikaraoke.routes.sessions.render_template", return_value="ok") as render:
+        with patch("ganja.routes.sessions.render_template", return_value="ok") as render:
             admin_client.get("/rankings")
 
         assert render.call_args.kwargs["selected_session"] == ""
@@ -450,7 +450,7 @@ class TestRankingsSessionFilter:
         )
 
     def test_a_session_filters_both_charts(self, admin_client, karaoke_page):
-        with patch("pikaraoke.routes.sessions.render_template", return_value="ok") as render:
+        with patch("ganja.routes.sessions.render_template", return_value="ok") as render:
             admin_client.get("/rankings?session=abc")
 
         karaoke_page.play_history.get_top_songs.assert_called_once_with(20, "abc")
@@ -462,7 +462,7 @@ class TestRankingsSessionFilter:
     def test_the_dropdown_is_offered_every_session(self, admin_client, karaoke_page):
         karaoke_page.play_history.get_sessions.return_value = [{"uuid": "abc", "name": "Fri"}]
 
-        with patch("pikaraoke.routes.sessions.render_template", return_value="ok") as render:
+        with patch("ganja.routes.sessions.render_template", return_value="ok") as render:
             admin_client.get("/rankings")
 
         assert render.call_args.kwargs["sessions"][0]["name"] == "Fri"

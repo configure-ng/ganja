@@ -20,10 +20,10 @@ import pytest
 from flask import Flask, render_template
 from flask_babel import Babel, force_locale
 
-from pikaraoke.constants import LANGUAGES
+from ganja.constants import LANGUAGES
 
-PIKARAOKE = Path(__file__).resolve().parents[2] / "pikaraoke"
-TEMPLATES = PIKARAOKE / "templates"
+GANJA = Path(__file__).resolve().parents[2] / "ganja"
+TEMPLATES = GANJA / "templates"
 
 TRANSLATIONS_OBJECT = re.compile(r"window\.translations\s*=\s*\{(.*?)\n\s*\};", re.DOTALL)
 TRANSLATION_VALUE = re.compile(r"^\s*\w+:\s*(.+?),?$", re.MULTILINE)
@@ -39,7 +39,7 @@ BARE_TOKEN = re.compile(r"\b[A-Z][A-Z0-9_]{2,}\b")
 
 # Minified bundles substitute uppercase strings of their own, which would read as offenders.
 OWN_SOURCES = sorted(TEMPLATES.glob("**/*.html")) + sorted(
-    path for path in (PIKARAOKE / "static").glob("*.js") if not path.name.endswith(".min.js")
+    path for path in (GANJA / "static").glob("*.js") if not path.name.endswith(".min.js")
 )
 
 
@@ -47,7 +47,7 @@ OWN_SOURCES = sorted(TEMPLATES.glob("**/*.html")) + sorted(
 def app() -> Flask:
     app = Flask(__name__, template_folder=str(TEMPLATES))
     app.jinja_env.add_extension("jinja2.ext.i18n")
-    app.config["BABEL_TRANSLATION_DIRECTORIES"] = str(PIKARAOKE / "translations")
+    app.config["BABEL_TRANSLATION_DIRECTORIES"] = str(GANJA / "translations")
     Babel(app)
     return app
 
@@ -56,7 +56,7 @@ def app() -> Flask:
 def test_window_translations_are_valid_js_string_literals(app, locale):
     """Render base.html per locale (blank_page skips the nav's url_for endpoints)."""
     with app.test_request_context(), force_locale(locale):
-        html = render_template("base.html", blank_page=True, site_title="PiKaraoke")
+        html = render_template("base.html", blank_page=True, site_title="Ganja")
 
     body = TRANSLATIONS_OBJECT.search(html)
     assert body, "window.translations object not found in base.html"

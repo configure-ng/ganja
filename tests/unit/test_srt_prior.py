@@ -1,6 +1,6 @@
 """Tests for the SRT timing prior (lib/srt_prior.py)."""
 
-from pikaraoke.lib.srt_prior import apply_srt_prior, cue_spans_from_srt
+from ganja.lib.srt_prior import apply_srt_prior, cue_spans_from_srt
 
 KNOBS = dict(margin_s=0.3, max_edit_ratio=0.75)
 

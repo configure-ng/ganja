@@ -1,12 +1,12 @@
-"""Tests for the `pikaraoke set-admin-password` subcommand."""
+"""Tests for the `ganja set-admin-password` subcommand."""
 
 import os
 
 import pytest
 
-from pikaraoke.lib.admin_auth import AdminAuth
-from pikaraoke.lib.preference_manager import PreferenceManager
-from pikaraoke.lib.set_admin_password import set_admin_password_command
+from ganja.lib.admin_auth import AdminAuth
+from ganja.lib.preference_manager import PreferenceManager
+from ganja.lib.set_admin_password import set_admin_password_command
 
 
 @pytest.fixture

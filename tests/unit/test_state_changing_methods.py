@@ -10,13 +10,13 @@ prefetchers, previews and proxy retries are free to replay unasked.
 import pytest
 from flask import Flask
 
-from pikaraoke.routes.admin import admin_bp
-from pikaraoke.routes.controller import controller_bp
-from pikaraoke.routes.files import files_bp
-from pikaraoke.routes.library_api import library_bp
-from pikaraoke.routes.preferences import preferences_bp
-from pikaraoke.routes.queue_api import queue_api_bp
-from pikaraoke.routes.singers_api import singers_api_bp
+from ganja.routes.admin import admin_bp
+from ganja.routes.controller import controller_bp
+from ganja.routes.files import files_bp
+from ganja.routes.library_api import library_bp
+from ganja.routes.preferences import preferences_bp
+from ganja.routes.queue_api import queue_api_bp
+from ganja.routes.singers_api import singers_api_bp
 
 STATE_CHANGING_ENDPOINTS = {
     "admin.update_ytdl",

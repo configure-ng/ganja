@@ -8,11 +8,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.karaoke import SongInUseError
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.metadata_parser import sanitize_filename
-from pikaraoke.lib.song_manager import SongManager
-from pikaraoke.routes.files import files_bp
+from ganja.karaoke import SongInUseError
+from ganja.lib.events import EventSystem
+from ganja.lib.metadata_parser import sanitize_filename
+from ganja.lib.song_manager import SongManager
+from ganja.routes.files import files_bp
 from tests.conftest import StubAdminAuth, make_route_app
 
 
@@ -78,8 +78,8 @@ def _browse(
         client.set_cookie("browse_per_page", cookie)
     app.config["ADMIN_AUTH"] = StubAdminAuth(admin)
     with (
-        patch("pikaraoke.routes.files.get_karaoke_instance", return_value=k),
-        patch("pikaraoke.routes.files.get_site_name", return_value="PiKaraoke"),
+        patch("ganja.routes.files.get_karaoke_instance", return_value=k),
+        patch("ganja.routes.files.get_site_name", return_value="Ganja"),
     ):
         return client.get("/browse" + query)
 
@@ -337,7 +337,7 @@ class TestFavouritesView:
 
     def test_shows_only_starred_songs(self, client, app):
         with patch(
-            "pikaraoke.routes.files.favourite_paths",
+            "ganja.routes.files.favourite_paths",
             return_value={"/songs/Abba - Waterloo.mp4"},
         ):
             body = _browse(client, app, self.SONGS, "?view=favourites").data.decode()
@@ -347,7 +347,7 @@ class TestFavouritesView:
     def test_favourites_compose_with_the_query(self, client, app):
         songs = self.SONGS + ["/songs/Abba - Dancing Queen.mp4"]
         with patch(
-            "pikaraoke.routes.files.favourite_paths",
+            "ganja.routes.files.favourite_paths",
             return_value={"/songs/Abba - Waterloo.mp4", "/songs/Queen - Bohemian Rhapsody.mp4"},
         ):
             body = _browse(client, app, songs, "?view=favourites&q=abba").data.decode()
@@ -357,7 +357,7 @@ class TestFavouritesView:
         assert "Bohemian" not in body
 
     def test_empty_favourites_show_the_notice(self, client, app):
-        with patch("pikaraoke.routes.files.favourite_paths", return_value=set()):
+        with patch("ganja.routes.files.favourite_paths", return_value=set()):
             body = _browse(client, app, self.SONGS, "?view=favourites").data.decode()
         assert "No favourites yet" in body
         assert "Waterloo" not in body
@@ -365,7 +365,7 @@ class TestFavouritesView:
     def test_alpha_bar_reflects_only_favourite_letters(self, client, app):
         """The bar lights the starred set's letters, like it does for folders."""
         with patch(
-            "pikaraoke.routes.files.favourite_paths",
+            "ganja.routes.files.favourite_paths",
             return_value={"/songs/Abba - Waterloo.mp4"},
         ):
             body = _browse(client, app, self.SONGS, "?view=favourites").data.decode()
@@ -377,7 +377,7 @@ class TestFavouritesView:
     def test_partial_carries_the_rebuilt_bar_for_the_unstar_refresh(self, client, app):
         """The Favourites fragment ferries the rebuilt A-Z strip to the live one."""
         with patch(
-            "pikaraoke.routes.files.favourite_paths",
+            "ganja.routes.files.favourite_paths",
             return_value={"/songs/Abba - Waterloo.mp4"},
         ):
             body = _browse(client, app, self.SONGS, "?view=favourites&partial=1").data.decode()
@@ -390,7 +390,7 @@ class TestFavouritesView:
     def test_full_page_does_not_duplicate_the_bar(self, client, app):
         """Only the ?partial=1 fetch ferries the bar; a full load already has the live one."""
         with patch(
-            "pikaraoke.routes.files.favourite_paths",
+            "ganja.routes.files.favourite_paths",
             return_value={"/songs/Abba - Waterloo.mp4"},
         ):
             body = _browse(client, app, self.SONGS, "?view=favourites").data.decode()
@@ -398,7 +398,7 @@ class TestFavouritesView:
 
     def test_emptied_favourites_fragment_drops_the_bar(self, client, app):
         """No template means no favourites remain, so the handler removes the strip."""
-        with patch("pikaraoke.routes.files.favourite_paths", return_value=set()):
+        with patch("ganja.routes.files.favourite_paths", return_value=set()):
             body = _browse(client, app, self.SONGS, "?view=favourites&partial=1").data.decode()
         assert '<template id="alpha-bar-fresh">' not in body
 
@@ -436,8 +436,8 @@ def _patched(client, k, admin=True):
     """The gate and the route both read ADMIN_AUTH, so `admin` is set once."""
     client.application.config["ADMIN_AUTH"] = StubAdminAuth(admin)
     return (
-        patch("pikaraoke.routes.files.get_karaoke_instance", return_value=k),
-        patch("pikaraoke.routes.files.get_site_name", return_value="PiKaraoke"),
+        patch("ganja.routes.files.get_karaoke_instance", return_value=k),
+        patch("ganja.routes.files.get_site_name", return_value="Ganja"),
     )
 
 
@@ -828,8 +828,8 @@ class TestSongMenu:
         k = MagicMock()
         k.is_song_in_use.return_value = False
         with (
-            patch("pikaraoke.routes.files.get_karaoke_instance", return_value=k),
-            patch("pikaraoke.routes.files.flash"),
+            patch("ganja.routes.files.get_karaoke_instance", return_value=k),
+            patch("ganja.routes.files.flash"),
         ):
             client.post("/files/delete?song=/songs/a.mp4&referrer=/browse")
         k.processing_manager.cancel.assert_called_once_with("/songs/a.mp4")

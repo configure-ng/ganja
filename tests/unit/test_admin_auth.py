@@ -2,8 +2,8 @@
 
 import pytest
 
-from pikaraoke.lib.admin_auth import AdminAuth
-from pikaraoke.lib.preference_manager import PreferenceManager
+from ganja.lib.admin_auth import AdminAuth
+from ganja.lib.preference_manager import PreferenceManager
 
 
 @pytest.fixture

@@ -1,6 +1,6 @@
 """Unit tests for the joint alignment DP matcher."""
 
-from pikaraoke.lib.joint_match import (
+from ganja.lib.joint_match import (
     _align_agreement_for_window,
     _alpha_weight,
     _best_tiling_by_time,

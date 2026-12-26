@@ -4,8 +4,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.playback_controller import (
+from ganja.lib.events import EventSystem
+from ganja.lib.playback_controller import (
     MAX_TEMPO,
     OVERRUN_MARGIN_S,
     START_WATCHDOG_HARD_S,
@@ -13,7 +13,7 @@ from pikaraoke.lib.playback_controller import (
     PlaybackController,
     PlaybackResult,
 )
-from pikaraoke.lib.preference_manager import PreferenceManager
+from ganja.lib.preference_manager import PreferenceManager
 
 # Stream uids are hashes of the file path and a timestamp, so playback ids
 # look like these rather than small integers.
@@ -79,8 +79,8 @@ class TestPlaybackControllerInit:
 class TestPlaybackControllerPlayFile:
     """Tests for PlaybackController.play_file method."""
 
-    @patch("pikaraoke.lib.playback_controller.os.path.isfile", return_value=True)
-    @patch("pikaraoke.lib.playback_controller.time.sleep")
+    @patch("ganja.lib.playback_controller.os.path.isfile", return_value=True)
+    @patch("ganja.lib.playback_controller.time.sleep")
     def test_play_file_success(self, mock_sleep, mock_isfile, test_prefs):
         """Test successful playback."""
         events = EventSystem()
@@ -112,10 +112,10 @@ class TestPlaybackControllerPlayFile:
         assert pc.now_playing_duration == 180
         assert pc.is_paused is False
 
-    @patch("pikaraoke.lib.playback_controller.time.monotonic")
-    @patch("pikaraoke.lib.playback_controller.delete_stream_files")
-    @patch("pikaraoke.lib.playback_controller.os.path.isfile", return_value=True)
-    @patch("pikaraoke.lib.playback_controller.time.sleep")
+    @patch("ganja.lib.playback_controller.time.monotonic")
+    @patch("ganja.lib.playback_controller.delete_stream_files")
+    @patch("ganja.lib.playback_controller.os.path.isfile", return_value=True)
+    @patch("ganja.lib.playback_controller.time.sleep")
     @patch("flask_babel._", side_effect=lambda x: x)
     def test_play_file_timeout(
         self, mock_gettext, mock_sleep, mock_isfile, mock_delete, mock_monotonic, test_prefs
@@ -148,7 +148,7 @@ class TestPlaybackControllerPlayFile:
         assert result.success is False
         assert result.error is not None
 
-    @patch("pikaraoke.lib.playback_controller.os.path.isfile", return_value=True)
+    @patch("ganja.lib.playback_controller.os.path.isfile", return_value=True)
     def test_play_file_stream_failure(self, mock_isfile, test_prefs):
         """Test playback when stream setup fails."""
         events = EventSystem()
@@ -169,8 +169,8 @@ class TestPlaybackControllerPlayFile:
 class TestPlaybackControllerClaim:
     """The claim is what a rename request consults, so it must outlast no window."""
 
-    @patch("pikaraoke.lib.playback_controller.os.path.isfile", return_value=True)
-    @patch("pikaraoke.lib.playback_controller.time.sleep")
+    @patch("ganja.lib.playback_controller.os.path.isfile", return_value=True)
+    @patch("ganja.lib.playback_controller.time.sleep")
     def test_claims_before_delegating_to_the_stream(self, mock_sleep, mock_isfile, test_prefs):
         """play_file sleeps through transcoding, and gevent serves renames meanwhile."""
         pc = PlaybackController(test_prefs, EventSystem(), lambda x, remove_youtube_id=True: x)
@@ -185,7 +185,7 @@ class TestPlaybackControllerClaim:
 
         assert claimed == ["/songs/test.mp4"]
 
-    @patch("pikaraoke.lib.playback_controller.os.path.isfile", return_value=True)
+    @patch("ganja.lib.playback_controller.os.path.isfile", return_value=True)
     def test_a_failed_stream_releases_the_claim(self, mock_isfile, test_prefs):
         pc = PlaybackController(test_prefs, EventSystem(), lambda x, remove_youtube_id=True: x)
         pc.stream_manager.play_file = MagicMock(
@@ -224,7 +224,7 @@ class TestPlaybackControllerMissingFile:
         assert "not found" in result.error
         pc.stream_manager.play_file.assert_not_called()
 
-    @patch("pikaraoke.lib.playback_controller.time.sleep")
+    @patch("ganja.lib.playback_controller.time.sleep")
     def test_existing_file_proceeds_normally(self, mock_sleep, test_prefs, tmp_path):
         events = EventSystem()
         filename_fn = lambda x, remove_youtube_id=True: "Test Song"
@@ -301,8 +301,8 @@ class TestPlaybackControllerStartSong:
 class TestPlaybackControllerEndSong:
     """Tests for PlaybackController.end_song method."""
 
-    @patch("pikaraoke.lib.playback_controller.time.sleep")
-    @patch("pikaraoke.lib.playback_controller.delete_stream_files")
+    @patch("ganja.lib.playback_controller.time.sleep")
+    @patch("ganja.lib.playback_controller.delete_stream_files")
     def test_end_song_cleans_up(self, mock_delete, mock_sleep, test_prefs):
         """Test that end_song cleans up resources."""
         events = EventSystem()
@@ -328,8 +328,8 @@ class TestPlaybackControllerEndSong:
         mock_sleep.assert_called_once()
         assert emitted_reasons == [None]
 
-    @patch("pikaraoke.lib.playback_controller.time.sleep")
-    @patch("pikaraoke.lib.playback_controller.delete_stream_files")
+    @patch("ganja.lib.playback_controller.time.sleep")
+    @patch("ganja.lib.playback_controller.delete_stream_files")
     def test_end_song_emits_reason(self, mock_delete, mock_sleep, test_prefs):
         """The end reason reaches listeners; play history derives 'completed' from it."""
         events = EventSystem()
@@ -346,8 +346,8 @@ class TestPlaybackControllerEndSong:
 
         assert emitted_reasons == ["complete"]
 
-    @patch("pikaraoke.lib.playback_controller.time.sleep")
-    @patch("pikaraoke.lib.playback_controller.delete_stream_files")
+    @patch("ganja.lib.playback_controller.time.sleep")
+    @patch("ganja.lib.playback_controller.delete_stream_files")
     def test_end_song_ignores_stale_playback_id(self, mock_delete, mock_sleep, test_prefs):
         """A player ending the previous song must not tear down its successor."""
         events = EventSystem()
@@ -366,8 +366,8 @@ class TestPlaybackControllerEndSong:
         pc.stream_manager.kill_ffmpeg.assert_not_called()
         mock_delete.assert_not_called()
 
-    @patch("pikaraoke.lib.playback_controller.time.sleep")
-    @patch("pikaraoke.lib.playback_controller.delete_stream_files")
+    @patch("ganja.lib.playback_controller.time.sleep")
+    @patch("ganja.lib.playback_controller.delete_stream_files")
     def test_end_song_is_idempotent(self, mock_delete, mock_sleep, test_prefs):
         """A second end for an already-ended song is a no-op, not another teardown."""
         events = EventSystem()
@@ -389,8 +389,8 @@ class TestPlaybackControllerEndSong:
 class TestPlaybackControllerSkip:
     """Tests for PlaybackController.skip method."""
 
-    @patch("pikaraoke.lib.playback_controller.time.sleep")
-    @patch("pikaraoke.lib.playback_controller.delete_stream_files")
+    @patch("ganja.lib.playback_controller.time.sleep")
+    @patch("ganja.lib.playback_controller.delete_stream_files")
     @patch("flask_babel._", side_effect=lambda x: x)
     def test_skip_when_playing(self, mock_gettext, mock_delete, mock_sleep, test_prefs):
         """Test skip when a song is playing."""
@@ -456,9 +456,9 @@ class TestPlaybackControllerPause:
         assert result is False
 
 
-@patch("pikaraoke.lib.playback_controller.time.sleep")
-@patch("pikaraoke.lib.playback_controller.delete_stream_files")
-@patch("pikaraoke.lib.playback_controller.time.monotonic")
+@patch("ganja.lib.playback_controller.time.sleep")
+@patch("ganja.lib.playback_controller.delete_stream_files")
+@patch("ganja.lib.playback_controller.time.monotonic")
 class TestPlaybackControllerDeadline:
     """The server ends a song no player reported ending, once it has overrun."""
 
@@ -652,8 +652,8 @@ class TestPlaybackControllerResetNowPlaying:
         assert pc.start_requested is False
 
 
-@patch("pikaraoke.lib.playback_controller.time.sleep")
-@patch("pikaraoke.lib.playback_controller.time.monotonic")
+@patch("ganja.lib.playback_controller.time.sleep")
+@patch("ganja.lib.playback_controller.time.monotonic")
 class TestPlaybackControllerStartWatchdog:
     """play_file waits for a confirmed start, staying asleep while FFmpeg keeps
     producing segments and giving up only on a stall or the hard cap."""

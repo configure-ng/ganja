@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from pikaraoke.lib import ytdlp_binary
+from ganja.lib import ytdlp_binary
 
 
 def _set_platform(

@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.routes import cheers
+from ganja.routes import cheers
 from tests.conftest import make_route_app
 
 
@@ -14,8 +14,8 @@ def k(monkeypatch):
     k = MagicMock()
     k.playback_controller.is_playing = True
     with (
-        patch("pikaraoke.routes.cheers.get_karaoke_instance", return_value=k),
-        patch("pikaraoke.routes.cheers.broadcast_event") as broadcast,
+        patch("ganja.routes.cheers.get_karaoke_instance", return_value=k),
+        patch("ganja.routes.cheers.broadcast_event") as broadcast,
     ):
         k.broadcast = broadcast
         yield k

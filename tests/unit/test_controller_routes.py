@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from flask import Flask
 
-from pikaraoke.routes.controller import controller_bp
+from ganja.routes.controller import controller_bp
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ def client(app):
 class TestControllerRoutes:
     """Tests for playback control routes."""
 
-    @patch("pikaraoke.routes.controller.get_karaoke_instance")
+    @patch("ganja.routes.controller.get_karaoke_instance")
     def test_play_arms_manual_start(self, mock_get_instance, client):
         """POST /api/play arms the waiting song without touching the player."""
         mock_karaoke = MagicMock()
@@ -40,8 +40,8 @@ class TestControllerRoutes:
 @pytest.fixture
 def k():
     with (
-        patch("pikaraoke.routes.controller.get_karaoke_instance") as get,
-        patch("pikaraoke.routes.controller.broadcast_event") as broadcast,
+        patch("ganja.routes.controller.get_karaoke_instance") as get,
+        patch("ganja.routes.controller.broadcast_event") as broadcast,
     ):
         get.return_value.broadcast = broadcast
         yield get.return_value

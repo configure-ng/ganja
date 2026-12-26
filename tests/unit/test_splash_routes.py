@@ -7,7 +7,7 @@ import pytest
 from flask import Flask
 from flask_babel import Babel
 
-from pikaraoke.routes.splash import (
+from ganja.routes.splash import (
     _default_score_phrases,
     _get_active_score_phrases,
     splash_bp,
@@ -90,7 +90,7 @@ class TestGetActiveScorePhrases:
 class TestScorePhrasesEndpoint:
     """Tests for GET /splash/score_phrases."""
 
-    @patch("pikaraoke.routes.splash.get_karaoke_instance")
+    @patch("ganja.routes.splash.get_karaoke_instance")
     def test_returns_json_with_all_tiers(self, mock_get_instance, client):
         mock_get_instance.return_value = _make_karaoke(low="Bad|Terrible")
 
@@ -122,8 +122,8 @@ class TestHidingTheUrlAndQrCode:
         k = MagicMock(is_raspberry_pi=False, bg_video_path=None, hide_url=False, hide_qr_code=False)
         k.configure_mock(**hidden)
         with (
-            patch("pikaraoke.routes.splash.get_karaoke_instance", return_value=k),
-            patch("pikaraoke.routes.splash.get_site_name", return_value="PiKaraoke"),
+            patch("ganja.routes.splash.get_karaoke_instance", return_value=k),
+            patch("ganja.routes.splash.get_site_name", return_value="Ganja"),
         ):
             page = client.get("/splash").get_data(as_text=True)
         tags = re.findall(rf'<[^<]*class="{css_class}[^<]*>', page)
@@ -141,7 +141,7 @@ class TestHidingTheUrlAndQrCode:
 class TestScoreEndpoint:
     """GET /api/splash/score: the real scores the score screen shows."""
 
-    @patch("pikaraoke.routes.splash.get_karaoke_instance")
+    @patch("ganja.routes.splash.get_karaoke_instance")
     def test_names_each_mic_by_its_number(self, mock_get_instance, client):
         k = MagicMock()
         k.score_keeper.result.return_value = {
@@ -166,7 +166,7 @@ class TestScoreEndpoint:
             "record": "New high score for this song!",
         }
 
-    @patch("pikaraoke.routes.splash.get_karaoke_instance")
+    @patch("ganja.routes.splash.get_karaoke_instance")
     def test_null_when_there_is_nothing_to_score(self, mock_get_instance, client):
         mock_get_instance.return_value.score_keeper.result.return_value = None
 

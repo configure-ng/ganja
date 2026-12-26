@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
-from pikaraoke.lib.ffmpeg import (
+from ganja.lib.ffmpeg import (
     AudioTracks,
     KaraokeVersion,
     build_ffmpeg_cmd,
@@ -12,7 +12,7 @@ from pikaraoke.lib.ffmpeg import (
     is_transpose_enabled,
     supports_hardware_h264_encoding,
 )
-from pikaraoke.lib.karaoke_file import Stems
+from ganja.lib.karaoke_file import Stems
 
 
 class TestGetFfmpegVersion:
@@ -82,13 +82,13 @@ class TestBuildFfmpegCmdCdg:
         fr.segment_pattern = "/tmp/1_segment_%03d.m4s"
         return fr
 
-    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_reads_cdg_file(self, mock_hw):
         args = build_ffmpeg_cmd(self._fr(cdg_file_path="/songs/song.cdg")).get_args()
         assert "/songs/song.cdg" in args
         assert "pipe:" not in args
 
-    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_reads_decoded_mcg_from_stdin(self, mock_hw):
         args = build_ffmpeg_cmd(self._fr(cdg_stream=b"cdg stream")).get_args()
         pipe = args.index("pipe:")
@@ -110,21 +110,21 @@ class TestBuildFfmpegCmdKaraokeVersion:
     def _args(self, karaoke, fr=None):
         return build_ffmpeg_cmd(fr or self._fr(), karaoke=karaoke).get_args()
 
-    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_the_karaoke_track_replaces_the_audio(self, mock_hw):
         tracks = AudioTracks(self.LOOSE)
         args = self._args(KaraokeVersion("black", tracks))
         assert "/data/7/karaoke.m4a" in args and "/data/7/vocals.m4a" not in args
         assert args[args.index("-acodec") + 1] == "aac"
 
-    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_guide_vocals_are_mixed_back_in(self, mock_hw):
         tracks = AudioTracks(self.LOOSE, vocals_volume=0.2)
         args = self._args(KaraokeVersion("black", tracks))
         graph = args[args.index("-filter_complex") + 1]
         assert "/data/7/vocals.m4a" in args and "volume=0.2" in graph and "amix" in graph
 
-    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_a_karaoke_files_stems_are_mixed_from_the_one_file(self, mock_hw):
         song = "/songs/song.mp4"
         stems = Stems(tuple((song, f"a:{i}") for i in (1, 2, 3)), (song, "a:4"))
@@ -132,7 +132,7 @@ class TestBuildFfmpegCmdKaraokeVersion:
         graph = args[args.index("-filter_complex") + 1]
         assert args.count(song) == 1 and "amix=inputs=4" in graph and "a:4]volume=0.2" in graph
 
-    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_a_plain_background_replaces_the_video_for_the_song_length(self, mock_hw):
         args = self._args(KaraokeVersion("black"))
         assert "color=c=black:s=1280x720:r=25" in args
@@ -141,12 +141,12 @@ class TestBuildFfmpegCmdKaraokeVersion:
         # No karaoke track yet (a song with no vocals of its own): its own audio.
         assert args.count("-i") == 2 and "/songs/song.mp4" in args
 
-    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_a_background_of_unknown_length_ends_with_the_song(self, mock_hw):
         args = self._args(KaraokeVersion("black"), self._fr(duration=None))
         assert "-shortest" in args and "-t" not in args
 
-    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_a_song_as_is_keeps_its_video(self, mock_hw):
         args = build_ffmpeg_cmd(self._fr()).get_args()
         assert not any("color=" in a for a in args)
@@ -210,35 +210,35 @@ class TestGetMediaDuration:
 
     def test_returns_exact_duration(self):
         """Duration is returned unrounded: the CDG -t trim needs sub-second precision."""
-        with patch("pikaraoke.lib.ffmpeg.ffmpeg.probe") as mock_probe:
+        with patch("ganja.lib.ffmpeg.ffmpeg.probe") as mock_probe:
             mock_probe.return_value = {"format": {"duration": "183.456"}}
             result = get_media_duration("/path/to/video.mp4")
             assert result == 183.456
 
     def test_returns_none_on_probe_error(self):
         """Test that None is returned when probe fails."""
-        with patch("pikaraoke.lib.ffmpeg.ffmpeg.probe") as mock_probe:
+        with patch("ganja.lib.ffmpeg.ffmpeg.probe") as mock_probe:
             mock_probe.side_effect = Exception("Probe failed")
             result = get_media_duration("/path/to/invalid.mp4")
             assert result is None
 
     def test_returns_none_on_missing_duration(self):
         """Test that None is returned when duration key is missing."""
-        with patch("pikaraoke.lib.ffmpeg.ffmpeg.probe") as mock_probe:
+        with patch("ganja.lib.ffmpeg.ffmpeg.probe") as mock_probe:
             mock_probe.return_value = {"format": {}}
             result = get_media_duration("/path/to/video.mp4")
             assert result is None
 
     def test_handles_integer_duration(self):
         """Test handling of integer duration value."""
-        with patch("pikaraoke.lib.ffmpeg.ffmpeg.probe") as mock_probe:
+        with patch("ganja.lib.ffmpeg.ffmpeg.probe") as mock_probe:
             mock_probe.return_value = {"format": {"duration": "120"}}
             result = get_media_duration("/path/to/video.mp4")
             assert result == 120
 
     def test_refuses_leading_dash_without_calling_ffprobe(self):
         """A filename starting with '-' would be parsed by ffprobe as an option."""
-        with patch("pikaraoke.lib.ffmpeg.ffmpeg.probe") as mock_probe:
+        with patch("ganja.lib.ffmpeg.ffmpeg.probe") as mock_probe:
             assert get_media_duration("-version") is None
             mock_probe.assert_not_called()
 

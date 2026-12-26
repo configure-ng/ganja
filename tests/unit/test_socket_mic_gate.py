@@ -14,8 +14,8 @@ import pytest
 from flask import Flask
 from flask_socketio import SocketIO
 
-from pikaraoke.routes import socket_events
-from pikaraoke.routes.socket_events import setup_socket_events
+from ganja.routes import socket_events
+from ganja.routes.socket_events import setup_socket_events
 from tests.conftest import StubAdminAuth
 
 # Host-only handlers, with the arguments each takes.

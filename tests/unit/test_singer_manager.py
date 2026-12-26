@@ -5,9 +5,9 @@ import sqlite3
 
 import pytest
 
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.singer_manager import SingerManager, normalize_name
+from ganja.lib.events import EventSystem
+from ganja.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.singer_manager import SingerManager, normalize_name
 
 
 def _display_name(path):

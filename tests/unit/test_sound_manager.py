@@ -4,9 +4,9 @@ from array import array
 
 import pytest
 
-from pikaraoke.lib import sound_manager as sm
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.preference_manager import PreferenceManager
+from ganja.lib import sound_manager as sm
+from ganja.lib.events import EventSystem
+from ganja.lib.preference_manager import PreferenceManager
 
 
 @pytest.fixture(autouse=True)
@@ -318,7 +318,7 @@ def test_pactl_source_names_ignore_our_own_sources(monkeypatch):
 
 
 def test_pactl_volume_sets_the_loopback_not_the_system_mic(tmp_path, monkeypatch):
-    """The mic slider changes what PiKaraoke plays, not the mic level other apps record."""
+    """The mic slider changes what Ganja plays, not the mic level other apps record."""
     monkeypatch.setattr(sm, "_HAS_PACTL", True)
     sink_inputs = "Sink Input #300\n\tDriver: PipeWire\n\tOwner Module: 42\n"
     calls = []

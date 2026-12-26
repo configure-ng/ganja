@@ -5,12 +5,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from flask import Flask
 
-from pikaraoke.lib.auth import install_auth_gate
-from pikaraoke.lib.preference_manager import PreferenceManager
-from pikaraoke.routes.preferences import preferences_bp
+from ganja.lib.auth import install_auth_gate
+from ganja.lib.preference_manager import PreferenceManager
+from ganja.routes.preferences import preferences_bp
 from tests.conftest import StubAdminAuth
 
-ROUTE_PREFIX = "pikaraoke.routes.preferences"
+ROUTE_PREFIX = "ganja.routes.preferences"
 
 
 @pytest.fixture

@@ -2,9 +2,9 @@
 
 import pytest
 
-from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.processing_estimate import ProcessingEstimate, Step, StepRates
-from pikaraoke.pipeline.context import Phase
+from ganja.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.processing_estimate import ProcessingEstimate, Step, StepRates
+from ganja.pipeline.context import Phase
 
 EXPECTED = {Step.EXTRACT: 2.0, Step.SEPARATE: 40.0, Step.LYRICS: 50.0, Step.CHART: 8.0}
 
@@ -79,7 +79,7 @@ def test_a_run_for_the_chart_alone_ends_with_it():
 
 
 def test_what_songs_took_is_learned_by_their_length(tmp_path):
-    db = KaraokeDatabase(str(tmp_path / "pikaraoke.db"))
+    db = KaraokeDatabase(str(tmp_path / "ganja.db"))
     StepRates(db).learn({Step.LYRICS: 100.0}, 200)
     assert StepRates(db).expected([Step.LYRICS], 300) == {Step.LYRICS: 150}
 
@@ -88,7 +88,7 @@ def test_what_songs_took_is_learned_by_their_length(tmp_path):
 
 
 def test_a_song_of_unknown_length_teaches_nothing(tmp_path):
-    db = KaraokeDatabase(str(tmp_path / "pikaraoke.db"))
+    db = KaraokeDatabase(str(tmp_path / "ganja.db"))
     before = StepRates(db).expected([Step.LYRICS], 100)
 
     StepRates(db).learn({Step.LYRICS: 100.0}, None)

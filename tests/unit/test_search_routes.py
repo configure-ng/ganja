@@ -7,10 +7,10 @@ import pytest
 from flask import Flask
 from flask_babel import Babel
 
-from pikaraoke.lib.singer_manager import SINGER_NAME_MAX_LENGTH
-from pikaraoke.lib.youtube_dl import SearchResult
-from pikaraoke.routes.search import search_bp
-from pikaraoke.routes.search_api import search_api_bp
+from ganja.lib.singer_manager import SINGER_NAME_MAX_LENGTH
+from ganja.lib.youtube_dl import SearchResult
+from ganja.routes.search import search_bp
+from ganja.routes.search_api import search_api_bp
 from tests.conftest import make_route_app
 
 HELD = SearchResult("Held Song", "https://youtu.be/aaaaaaaaaaa", "aaaaaaaaaaa", "Chan", "3:21")
@@ -57,9 +57,9 @@ def _search(client, results, library_matches, karaoke_available=False):
     k.db.get_paths_by_youtube_ids.return_value = library_matches
     k.processing_manager.available = karaoke_available
     with (
-        patch("pikaraoke.routes.search.get_karaoke_instance", return_value=k),
-        patch("pikaraoke.routes.search.get_site_name", return_value="PiKaraoke"),
-        patch("pikaraoke.routes.search.get_search_results", return_value=results),
+        patch("ganja.routes.search.get_karaoke_instance", return_value=k),
+        patch("ganja.routes.search.get_site_name", return_value="Ganja"),
+        patch("ganja.routes.search.get_search_results", return_value=results),
     ):
         return client.get("/search?search_string=whatever"), k
 
@@ -86,8 +86,8 @@ class TestLibraryMatches:
 
     def test_not_queried_when_there_are_no_results(self, client):
         with (
-            patch("pikaraoke.routes.search.get_karaoke_instance") as get_k,
-            patch("pikaraoke.routes.search.get_site_name", return_value="PiKaraoke"),
+            patch("ganja.routes.search.get_karaoke_instance") as get_k,
+            patch("ganja.routes.search.get_site_name", return_value="Ganja"),
         ):
             client.get("/search")
             get_k.return_value.db.get_paths_by_youtube_ids.assert_not_called()
@@ -148,7 +148,7 @@ class TestDownloadRequiresName:
         return client.post("/api/download", data=json.dumps(body), content_type="application/json")
 
     @pytest.mark.parametrize("name", ["", "   ", "\t"])
-    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    @patch("ganja.routes.search_api.get_karaoke_instance")
     def test_blank_name_refused(self, mock_get_instance, api_client, name):
         body = {
             "song_url": "https://youtu.be/dQw4w9WgXcQ",
@@ -160,7 +160,7 @@ class TestDownloadRequiresName:
         # Validation refuses before the view runs, so no download is queued.
         mock_get_instance.assert_not_called()
 
-    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    @patch("ganja.routes.search_api.get_karaoke_instance")
     def test_absent_name_refused(self, mock_get_instance, api_client):
         body = {"song_url": "https://youtu.be/dQw4w9WgXcQ", "song_title": "T"}
 
@@ -176,7 +176,7 @@ class TestDownloadRequiresName:
             "x" * (SINGER_NAME_MAX_LENGTH + 1),
         ],
     )
-    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    @patch("ganja.routes.search_api.get_karaoke_instance")
     def test_angle_brackets_or_overlong_name_refused(self, mock_get_instance, api_client, bad_name):
         body = {
             "song_url": "https://youtu.be/dQw4w9WgXcQ",
@@ -197,7 +197,7 @@ class TestDownloadRequiresName:
             "https://www.youtube.com/watch?v=short",
         ],
     )
-    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    @patch("ganja.routes.search_api.get_karaoke_instance")
     def test_non_youtube_or_option_song_url_refused_on_download(
         self, mock_get_instance, api_client, bad_url
     ):
@@ -214,7 +214,7 @@ class TestDownloadRequiresName:
             "https://evil.com/watch?v=dQw4w9WgXcQ",
         ],
     )
-    @patch("pikaraoke.routes.search_api.get_stream_url")
+    @patch("ganja.routes.search_api.get_stream_url")
     def test_non_youtube_or_option_url_refused_on_preview(
         self, mock_get_stream_url, api_client, bad_url
     ):
@@ -230,7 +230,7 @@ class TestDownloadRequiresName:
             "dQw4w9WgXcQ",
         ],
     )
-    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    @patch("ganja.routes.search_api.get_karaoke_instance")
     def test_valid_youtube_url_or_id_canonicalized_on_download(
         self, mock_get_instance, api_client, input_url
     ):
@@ -259,7 +259,7 @@ class TestAsIsOrKaraoke:
         resp, _ = _search(client, [], {})
         assert 'id="version-modal"' not in resp.get_data(as_text=True)
 
-    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    @patch("ganja.routes.search_api.get_karaoke_instance")
     def test_the_choice_reaches_the_download(self, mock_get_instance, api_client):
         body = {
             "song_url": "dQw4w9WgXcQ",
@@ -275,7 +275,7 @@ class TestAsIsOrKaraoke:
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ", False, "Tester", "T", True, None
         )
 
-    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    @patch("ganja.routes.search_api.get_karaoke_instance")
     def test_the_name_is_tidied_as_a_queue_add_tidies_it(self, mock_get_instance, api_client):
         body = {"song_url": "dQw4w9WgXcQ", "song_title": "T", "song_added_by": "  Ann\u200b  Lee "}
 
@@ -294,7 +294,7 @@ class TestAsIsOrKaraoke:
             ),
         ],
     )
-    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    @patch("ganja.routes.search_api.get_karaoke_instance")
     def test_picked_lyrics_reach_the_download(self, mock_get_instance, api_client, picked, choice):
         body = {"song_url": "dQw4w9WgXcQ", "song_title": "T", "song_added_by": "Tester"}
 
@@ -312,7 +312,7 @@ class TestAsIsOrKaraoke:
 
         assert api_client.post("/api/download", json={**body, **picked}).status_code == 422
 
-    @patch("pikaraoke.routes.search_api.search_lrclib")
+    @patch("ganja.routes.search_api.search_lrclib")
     def test_lyrics_search_lists_matches(self, mock_search, api_client):
         mock_search.return_value = [
             {

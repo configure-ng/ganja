@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from pikaraoke.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.karaoke_database import KaraokeDatabase
 
 # The songs table exactly as shipped by 1.20.0, before play history existed.
 _SCHEMA_1_20_0 = """
@@ -98,7 +98,7 @@ def db(tmp_path):
 
 class TestInit:
     def test_creates_db_file(self, tmp_path):
-        db_path = str(tmp_path / "pikaraoke.db")
+        db_path = str(tmp_path / "ganja.db")
         db = KaraokeDatabase(db_path)
         db.close()
         assert os.path.exists(db_path)
@@ -136,7 +136,7 @@ class TestUpgradeFromExistingDatabase:
 
     @pytest.fixture
     def legacy_db_path(self, tmp_path):
-        path = str(tmp_path / "pikaraoke.db")
+        path = str(tmp_path / "ganja.db")
         conn = sqlite3.connect(path)
         conn.executescript(_SCHEMA_1_20_0)
         conn.execute(
@@ -173,7 +173,7 @@ class TestSchemaV2Migration:
 
     @pytest.fixture
     def legacy_db_path(self, tmp_path):
-        path = str(tmp_path / "pikaraoke.db")
+        path = str(tmp_path / "ganja.db")
         conn = sqlite3.connect(path)
         conn.executescript(_SCHEMA_1_20_0)
         conn.execute(
@@ -249,7 +249,7 @@ class TestSchemaV2PlaysMigration:
 
     @pytest.fixture
     def legacy_db_with_play_history(self, tmp_path):
-        path = str(tmp_path / "pikaraoke.db")
+        path = str(tmp_path / "ganja.db")
         conn = sqlite3.connect(path)
         conn.executescript(_SCHEMA_1_20_0)
         conn.executescript(_PLAY_HISTORY_PRE_V2)
@@ -301,7 +301,7 @@ class TestSchemaV3Migration:
 
     @pytest.fixture
     def v2_db_path(self, tmp_path):
-        path = str(tmp_path / "pikaraoke.db")
+        path = str(tmp_path / "ganja.db")
         conn = sqlite3.connect(path)
         conn.executescript(_SCHEMA_1_20_0)
         conn.executescript(_PLAY_HISTORY_PRE_V2)
@@ -333,7 +333,7 @@ class TestSchemaV3Migration:
             db.close()
 
     def test_columns_another_build_already_added_are_skipped(self, v2_db_path):
-        # Another PiKaraoke build sharing the data directory can add newer
+        # Another Ganja build sharing the data directory can add newer
         # columns and still stamp version 2.
         conn = sqlite3.connect(v2_db_path)
         conn.execute("ALTER TABLE singers ADD COLUMN merged_into INTEGER")
@@ -361,7 +361,7 @@ class TestSchemaV4Migration:
 
     @pytest.fixture
     def v3_db_path(self, tmp_path):
-        path = str(tmp_path / "pikaraoke.db")
+        path = str(tmp_path / "ganja.db")
         db = KaraokeDatabase(path)
         db.insert_songs([{"file_path": "/songs/a.mp4", "youtube_id": None, "format": "mp4"}])
         db.close()
@@ -405,7 +405,7 @@ class TestSchemaV5Migration:
 
     @pytest.fixture
     def v4_db_path(self, tmp_path):
-        path = str(tmp_path / "pikaraoke.db")
+        path = str(tmp_path / "ganja.db")
         db = KaraokeDatabase(path)
         db.insert_songs([{"file_path": "/songs/a.mp4", "youtube_id": None, "format": "mp4"}])
         db.set_lyrics("/songs/a.mp4", '{"lines": []}', 7.5)
@@ -791,7 +791,7 @@ class TestSchemaV6Migration:
 
     @pytest.fixture
     def v5_db_path(self, tmp_path):
-        path = str(tmp_path / "pikaraoke.db")
+        path = str(tmp_path / "ganja.db")
         db = KaraokeDatabase(path)
         db.insert_songs([{"file_path": "/songs/a.mp4", "youtube_id": None, "format": "mp4"}])
         db.close()
@@ -814,7 +814,7 @@ class TestSchemaV7Migration:
     """Karaoke or as is: a v6 songs table gains the karaoke flag by ALTER."""
 
     def test_an_existing_song_plays_as_is(self, tmp_path):
-        path = str(tmp_path / "pikaraoke.db")
+        path = str(tmp_path / "ganja.db")
         db = KaraokeDatabase(path)
         db.insert_songs([{"file_path": "/songs/a.mp4", "youtube_id": None, "format": "mp4"}])
         db.close()

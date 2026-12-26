@@ -5,11 +5,11 @@ import zipfile
 import numpy as np
 import pytest
 
-from pikaraoke.lib import pitch
-from pikaraoke.lib import score_keeper as sk
-from pikaraoke.lib.chart import Note
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.score_keeper import Melody, PlaybackState, ScoreKeeper
+from ganja.lib import pitch
+from ganja.lib import score_keeper as sk
+from ganja.lib.chart import Note
+from ganja.lib.events import EventSystem
+from ganja.lib.score_keeper import Melody, PlaybackState, ScoreKeeper
 
 MIC_RATE = 16000
 CHUNK = 800  # 50 ms, as the sound manager delivers it

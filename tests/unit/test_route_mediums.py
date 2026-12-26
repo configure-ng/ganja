@@ -48,7 +48,7 @@ def _routes(app):
     @bp.arguments, which wraps the real function in flask_smorest's."""
     for rule in app.url_map.iter_rules():
         view = inspect.unwrap(app.view_functions[rule.endpoint])
-        if view.__module__.startswith("pikaraoke.routes"):
+        if view.__module__.startswith("ganja.routes"):
             yield rule.rule, rule.endpoint, _medium_source(view)
 
 
@@ -80,7 +80,7 @@ def test_the_published_api_holds_no_pages(real_app):
     """A blueprint is documented whole, so one page in a published blueprint
     puts an HTML route in /apidocs as though a program could call it.
     """
-    from pikaraoke.routes import API_BLUEPRINTS
+    from ganja.routes import API_BLUEPRINTS
 
     published = {bp.name for bp in API_BLUEPRINTS}
     stray = sorted(

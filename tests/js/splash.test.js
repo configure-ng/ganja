@@ -30,9 +30,9 @@ beforeEach(() => {
   video = getVideoElement();
   // The config object is file-scoped; the tests change it, so restore the
   // defaults the same way the state is restored.
-  globalThis.PikaraokeConfig.disableScore = false;
-  globalThis.PikaraokeConfig.disableBgMusic = false;
-  globalThis.PikaraokeConfig.disableBgVideo = false;
+  globalThis.GanjaConfig.disableScore = false;
+  globalThis.GanjaConfig.disableBgMusic = false;
+  globalThis.GanjaConfig.disableBgVideo = false;
 });
 
 // Put the fake in the four states isMediaPlaying reads.
@@ -231,7 +231,7 @@ describe("endSong", () => {
   });
 
   it("skips the score screen when the preference disables it", async () => {
-    globalThis.PikaraokeConfig.disableScore = true;
+    globalThis.GanjaConfig.disableScore = true;
     scoreEndpoint.result = { mics: [{ name: "Mic 1", score: 82 }], combined: null };
     try {
       state().isMaster = true;
@@ -241,7 +241,7 @@ describe("endSong", () => {
       expect(startScoreCalls).toEqual([]);
       expect(scoreEndpoint.requests).toEqual([]);
     } finally {
-      globalThis.PikaraokeConfig.disableScore = false;
+      globalThis.GanjaConfig.disableScore = false;
     }
   });
 
@@ -381,8 +381,8 @@ describe("handleNowPlayingUpdate", () => {
     expect(document.getElementById("permissions-modal").classList).toContain("is-active");
 
     // The Confirm click is the gesture: the loaded song plays from it.
-    globalThis.PikaraokeConfig.disableBgMusic = true;
-    globalThis.PikaraokeConfig.disableBgVideo = true;
+    globalThis.GanjaConfig.disableBgMusic = true;
+    globalThis.GanjaConfig.disableBgVideo = true;
     const calls = getVideoFake().playCalls;
     getVideoFake().play = function () {
       this.playCalls += 1;
@@ -554,15 +554,15 @@ describe("preference updates", () => {
 
   it("updates the config for the background media switches", () => {
     splash.applyPreferenceUpdate({ key: "disable_bg_video", value: "True" });
-    expect(globalThis.PikaraokeConfig.disableBgVideo).toBe(true);
+    expect(globalThis.GanjaConfig.disableBgVideo).toBe(true);
 
     splash.applyPreferenceUpdate({ key: "disable_bg_music", value: "False" });
-    expect(globalThis.PikaraokeConfig.disableBgMusic).toBe(false);
+    expect(globalThis.GanjaConfig.disableBgMusic).toBe(false);
   });
 
   it("stores the screensaver timeout as a number", () => {
     splash.applyPreferenceUpdate({ key: "screensaver_timeout", value: "5" });
-    expect(globalThis.PikaraokeConfig.screensaverTimeout).toBe(5);
+    expect(globalThis.GanjaConfig.screensaverTimeout).toBe(5);
   });
 
   it("applies the splash scale to the ui targets", () => {
@@ -659,7 +659,7 @@ describe("slave drift sync", () => {
 
 describe("ui scaling", () => {
   it("uses the stored preference when the url carries no scale", () => {
-    globalThis.PikaraokeConfig.splashScale = 2;
+    globalThis.GanjaConfig.splashScale = 2;
     expect(splash.effectiveUIScale()).toBe(2);
   });
 

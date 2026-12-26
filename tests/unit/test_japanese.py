@@ -2,7 +2,7 @@
 
 import pytest
 
-from pikaraoke.lib import japanese
+from ganja.lib import japanese
 
 
 @pytest.mark.parametrize(

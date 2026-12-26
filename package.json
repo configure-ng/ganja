@@ -1,8 +1,8 @@
 {
-  "name": "pikaraoke-js-tests",
+  "name": "ganja-js-tests",
   "version": "0.0.0",
   "private": true,
-  "description": "Unit tests for the first-party JavaScript (pikaraoke/static/js/). Not part of the Python package.",
+  "description": "Unit tests for the first-party JavaScript (ganja/static/js/). Not part of the Python package.",
   "scripts": {
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"

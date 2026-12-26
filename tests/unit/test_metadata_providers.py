@@ -5,8 +5,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.lib.metadata_parser import regex_tidy, sanitize_filename
-from pikaraoke.lib.metadata_providers import (
+from ganja.lib.metadata_parser import regex_tidy, sanitize_filename
+from ganja.lib.metadata_providers import (
     _ALREADY_CORRECT,
     _UNCONFIRMED_CEILING,
     ITUNES_MAX_RETRIES,
@@ -72,7 +72,7 @@ ITUNES_RESPONSE = {
 @pytest.fixture(autouse=True)
 def _reset_rate_limit():
     """Reset the module-level rate limit timestamp between tests."""
-    from pikaraoke.lib.metadata_providers import ITunesProvider
+    from ganja.lib.metadata_providers import ITunesProvider
 
     ITunesProvider._last_request_time = 0.0
     yield
@@ -87,7 +87,7 @@ def provider():
 class TestITunesProvider:
     """Tests for ITunesProvider.search()."""
 
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_search_returns_structured_results(self, mock_get, provider):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = ITUNES_RESPONSE
@@ -101,13 +101,13 @@ class TestITunesProvider:
             "source": "itunes",
         }
 
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_search_returns_empty_on_http_error(self, mock_get, provider):
         mock_get.return_value.status_code = 500
         results = provider.search("Queen")
         assert results == []
 
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_search_returns_empty_on_timeout(self, mock_get, provider):
         import requests
 
@@ -115,7 +115,7 @@ class TestITunesProvider:
         results = provider.search("Queen")
         assert results == []
 
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_search_returns_empty_on_request_error(self, mock_get, provider):
         import requests
 
@@ -123,7 +123,7 @@ class TestITunesProvider:
         results = provider.search("Queen")
         assert results == []
 
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_search_filters_non_track_results(self, mock_get, provider):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = {
@@ -147,7 +147,7 @@ class TestITunesProvider:
         assert len(results) == 1
         assert results[0]["title"] == "Bohemian Rhapsody"
 
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_search_returns_empty_on_invalid_json(self, mock_get, provider):
         import requests
 
@@ -158,9 +158,9 @@ class TestITunesProvider:
         results = provider.search("Queen")
         assert results == []
 
-    @patch("pikaraoke.lib.metadata_providers.time.sleep")
-    @patch("pikaraoke.lib.metadata_providers.time.time")
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.time.sleep")
+    @patch("ganja.lib.metadata_providers.time.time")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_rate_limiting_enforced(self, mock_get, mock_time, mock_sleep, provider):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = {"resultCount": 0, "results": []}
@@ -171,7 +171,7 @@ class TestITunesProvider:
         # Should have slept for the remaining 1.5s
         mock_sleep.assert_called_once_with(pytest.approx(1.5, abs=0.1))
 
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_search_passes_country_param(self, mock_get):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = {"resultCount": 0, "results": []}
@@ -180,7 +180,7 @@ class TestITunesProvider:
         params = mock_get.call_args[1]["params"]
         assert params["country"] == "JP"
 
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_search_defaults_country_to_us(self, mock_get, provider):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = {"resultCount": 0, "results": []}
@@ -188,7 +188,7 @@ class TestITunesProvider:
         params = mock_get.call_args[1]["params"]
         assert params["country"] == "US"
 
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_search_handles_missing_release_date(self, mock_get, provider):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = {
@@ -209,8 +209,8 @@ class TestITunesProvider:
 class TestITunesProviderRetry:
     """Tests for ITunesProvider retry behavior."""
 
-    @patch("pikaraoke.lib.metadata_providers.time.sleep")
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.time.sleep")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_retries_on_timeout(self, mock_get, mock_sleep, provider):
         import requests as req
 
@@ -222,8 +222,8 @@ class TestITunesProviderRetry:
         assert len(results) == 2
         assert mock_get.call_count == 2
 
-    @patch("pikaraoke.lib.metadata_providers.time.sleep")
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.time.sleep")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_retries_on_retryable_status(self, mock_get, mock_sleep, provider):
         fail_response = MagicMock()
         fail_response.status_code = 503
@@ -234,16 +234,16 @@ class TestITunesProviderRetry:
         results = provider.search("Queen", max_retries=1)
         assert len(results) == 2
 
-    @patch("pikaraoke.lib.metadata_providers.time.sleep")
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.time.sleep")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_no_retry_on_non_retryable_status(self, mock_get, mock_sleep, provider):
         mock_get.return_value.status_code = 400
         results = provider.search("Queen", max_retries=3)
         assert results == []
         assert mock_get.call_count == 1
 
-    @patch("pikaraoke.lib.metadata_providers.time.sleep")
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.time.sleep")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_no_retry_on_connection_error(self, mock_get, mock_sleep, provider):
         import requests as req
 
@@ -252,16 +252,16 @@ class TestITunesProviderRetry:
         assert results == []
         assert mock_get.call_count == 1
 
-    @patch("pikaraoke.lib.metadata_providers.time.sleep")
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.time.sleep")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_gives_up_after_max_retries(self, mock_get, mock_sleep, provider):
         mock_get.return_value.status_code = 429
         results = provider.search("Queen", max_retries=2)
         assert results == []
         assert mock_get.call_count == 3  # initial + 2 retries
 
-    @patch("pikaraoke.lib.metadata_providers.time.sleep")
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.time.sleep")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_backoff_delay_increases(self, mock_get, mock_sleep, provider):
         mock_get.return_value.status_code = 503
         provider.search("Queen", max_retries=2)
@@ -272,8 +272,8 @@ class TestITunesProviderRetry:
         assert len(backoff_sleeps) == 2
         assert backoff_sleeps[1] > backoff_sleeps[0]
 
-    @patch("pikaraoke.lib.metadata_providers.time.sleep")
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.time.sleep")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_search_default_no_retries(self, mock_get, mock_sleep, provider):
         mock_get.return_value.status_code = 503
         results = provider.search("Queen")
@@ -351,7 +351,7 @@ class TestSuggestMetadata:
         results = suggest_metadata("A - B", provider=mock_provider)
         assert all("source" in r for r in results)
 
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
+    @patch("ganja.lib.metadata_providers.requests.get")
     def test_defaults_to_itunes_when_no_provider(self, mock_get):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = ITUNES_RESPONSE

@@ -1,0 +1,473 @@
+{% extends 'base.html' %} {% block scripts %}
+{% if can_process %}{% include 'partials/lyrics_choice_script.html' %}{% endif %}
+<script>
+	$(function () {
+		loadSingerList();
+
+		const BROWSE_URL = "{{ url_for('files.browse') }}";
+
+		// The view menu reloads the page scoped to All, Favourites or Folders. It
+		// carries the sort and query and drops letter/page/folder -- a new view is a
+		// new listing. Bound before the folder-landing early return below, because
+		// that page still shows the menu; delegated and namespaced for SPA re-runs.
+		$(document)
+			.off("change.viewselect")
+			.on("change.viewselect", "#view-select", function () {
+				const params = new URLSearchParams();
+				const chosen = $(this).val();
+				if (chosen && chosen !== "all") params.set("view", chosen);
+				const sort = new URLSearchParams(window.location.search).get("sort");
+				if (sort) params.set("sort", sort);
+				const box = document.getElementById("song-filter");
+				const typed = box ? box.value.trim() : "";
+				if (typed) params.set("q", typed);
+				const query = params.toString();
+				window.location.href = BROWSE_URL + (query ? "?" + query : "");
+			});
+
+		{% if can_process %}
+		// Make a song karaoke, or again, with lyrics picked here. Delegated and
+		// namespaced for SPA re-runs, as above.
+		$(document)
+			.off("click.karaoke")
+			.on("click.karaoke", "#opt-karaoke", function (e) {
+				e.preventDefault();
+				const $options = $("#song-options-modal").removeClass("is-active");
+				const song = decodeURIComponent($options.data("song"));
+				const $modal = $("#karaoke-modal").addClass("is-active").off(".karaokeclose");
+				const close = function () {
+					$modal.removeClass("is-active").off(".lyrics .karaokeclose");
+				};
+				$("#karaoke-title").text($("#song-options-title").text());
+				$modal.on("click.karaokeclose", ".delete, .modal-background", close);
+				window.chooseLyrics($modal, $("#song-options-title").text()).done(function (lyrics) {
+					close();
+					// {# MSG: Notification when a song could not be made karaoke, or processed again. #}
+					const failed = {{ _("Could not process the song") | tojson }};
+					$.ajax({
+						url: {{ url_for('processing.make_karaoke') | tojson }},
+						type: "POST",
+						contentType: "application/json",
+						data: JSON.stringify(Object.assign({ song: song }, lyrics)),
+					}).done(function (r) {
+						// {# MSG: Notification after a song is picked to be made karaoke, or processed again. #}
+						const started = {{ _("Processing the song. Follow it on the Processing page.") | tojson }};
+						showNotification(r.success ? started : failed, r.success ? "is-success" : "is-danger");
+					}).fail(function () {
+						showNotification(failed, "is-danger");
+					});
+				});
+			});
+		{% endif %}
+
+		// The A-Z strip scrolls sideways on a phone, so bring the letter in use into view.
+		const activeLetter = document.querySelector("#alpha-bar .is-active");
+		if (activeLetter) activeLetter.scrollIntoView({ inline: "center", block: "nearest" });
+
+		const input = document.getElementById("song-filter");
+		const resultsDiv = document.getElementById("browse-results");
+		// A folder holding only subfolders renders neither control.
+		if (!input || !resultsDiv) return;
+
+		// --- Filter box -------------------------------------------------
+		// Hiragana/Katakana, CJK Ext A, CJK Unified, Hangul Syllables. Ranges mirror
+		// _CJK in metadata_parser.py. Compared numerically rather than written as a
+		// regex character class, so this file stays pure ASCII -- it is a Jinja
+		// template and must not depend on its own encoding surviving a round trip.
+		const CJK_RANGES = [
+			[0x3040, 0x30ff],
+			[0x3400, 0x4dbf],
+			[0x4e00, 0x9fff],
+			[0xac00, 0xd7af],
+		];
+
+		function hasCjk(text) {
+			for (const ch of text) {
+				const code = ch.codePointAt(0);
+				if (CJK_RANGES.some((r) => code >= r[0] && code <= r[1])) return true;
+			}
+			return false;
+		}
+
+		const VIEW = {{ view | tojson }};
+		const FOLDER = {{ folder | tojson }};
+
+		// Filtering and sorting act *within* the folder being browsed, so every URL
+		// built below has to carry the scope -- otherwise the first keystroke
+		// silently throws the user back out to the whole library.
+		function scopeParams() {
+			const params = new URLSearchParams();
+			if (VIEW) {
+				params.set("view", VIEW);
+				if (FOLDER) params.set("folder", FOLDER);
+			}
+			return params;
+		}
+		// What the server last rendered. A query that resolves to this needs no
+		// request, which is why typing one letter on an unfiltered page is free.
+		let renderedQuery = {{ q | tojson }};
+		let inflight = null;
+
+		// A single Latin character matches nearly everything -- maximum scan cost
+		// for no narrowing. A single CJK character is the opposite: often a whole
+		// word, and highly selective. So the gate is selectivity, not length.
+		function effectiveQuery(raw) {
+			return raw.length < 2 && !hasCjk(raw) ? "" : raw;
+		}
+
+		function buildParams(q) {
+			const params = scopeParams();
+			if (q) params.set("q", q);
+			// A user who chose ?sort=date and then typed has not asked to go back
+			// to alphabetical. page and letter are dropped: a new query is a new
+			// result set, and q takes precedence over letter server-side anyway.
+			const sort = new URLSearchParams(window.location.search).get("sort");
+			if (sort) params.set("sort", sort);
+			return params;
+		}
+
+		// The sort link sits outside the swapped fragment, so it is not re-rendered
+		// on a keystroke and would keep pointing at the query the page loaded with --
+		// switching sort would then silently drop what the user had typed.
+		function syncSortLinks(q) {
+			document.querySelectorAll("a.sort-link").forEach(function (a) {
+				const params = scopeParams();
+				if (q) params.set("q", q);
+				if (a.dataset.sort) params.set("sort", a.dataset.sort);
+				const query = params.toString();
+				a.href = BROWSE_URL + (query ? "?" + query : "");
+			});
+		}
+
+		// Fetch the browse fragment for `params` and swap it into #browse-results.
+		// Shared by the filter and the Favourites refresh, through one `inflight`
+		// controller so the two can never race into a stale table. Resolves true once
+		// this call's fragment is on screen, false if a newer call superseded it.
+		function swapBrowseFragment(params) {
+			if (inflight) {
+				inflight.abort();
+				inflight = null;
+			}
+			const controller = new AbortController();
+			inflight = controller;
+			const fetchParams = new URLSearchParams(params);
+			fetchParams.set("partial", "1");
+			return fetch(BROWSE_URL + "?" + fetchParams.toString(), { signal: controller.signal })
+				.then((r) => {
+					// A 500's HTML would otherwise render into the table as the fragment.
+					if (!r.ok) throw new Error("Browse request failed: " + r.status);
+					return r.text();
+				})
+				.then((html) => {
+					// abort() can lose the race, so the identity check is what holds.
+					if (inflight !== controller) return false;
+					inflight = null;
+					resultsDiv.innerHTML = html;
+					return true;
+				});
+		}
+
+		function applyFilter() {
+			const q = effectiveQuery(input.value.trim());
+
+			// Backspacing "ab" to "a" resolves to the query on screen: abort the stale
+			// "ab" request, issue nothing new. No fresh fetch follows to do it here.
+			if (q === renderedQuery) {
+				if (inflight) {
+					inflight.abort();
+					inflight = null;
+				}
+				return;
+			}
+
+			// Safe to move ahead of the response: these only matter once clicked,
+			// and clicking one navigates to a fresh server render of that query.
+			syncSortLinks(q);
+
+			const params = buildParams(q);
+			const query = params.toString();
+			const url = BROWSE_URL + (query ? "?" + query : "");
+
+			swapBrowseFragment(params)
+				.then((swapped) => {
+					if (!swapped) return;
+					renderedQuery = q;
+					// The URL is rewritten only once the table it names is on screen,
+					// so an abandoned query can never be left in the address bar. It
+					// carries the {path} state spa-navigation.js reads, or Back into
+					// this entry falls through to a full reload -- and currentPath has
+					// to move with it, or every link pointing here becomes a no-op.
+					history.replaceState({ path: url }, "", url);
+					if (window.spaNavigation) window.spaNavigation.setCurrentPath(url);
+					// Filtering drops `letter` from the URL and from the server-side
+					// query, so the heading's letter suffix is stale for good.
+					if (q) {
+						$("#letter-heading").remove();
+						$("#alpha-bar .is-active").removeClass("is-active");
+					}
+				})
+				.catch((e) => {
+					if (e.name === "AbortError") return;
+					console.error(e);
+				});
+		}
+
+		// In the Favourites view a row's membership *is* its starred state, so an
+		// unstar has to drop the row (in All/Folders the star just toggles in place).
+		// Refetch rather than splice: the server owns the empty-state, count and page
+		// boundaries. Only removals reach here -- you cannot star from inside the view.
+		$(document)
+			.off("favourite:changed.favview")
+			.on("favourite:changed.favview", function (e) {
+				// Bound to document, so it outlives this page -- do nothing once gone.
+				if (!document.getElementById("browse-results")) return;
+				// jQuery wraps the native CustomEvent; the payload is on originalEvent.
+				if (VIEW !== "favourites" || e.originalEvent.detail.starred) return;
+				swapBrowseFragment(new URLSearchParams(window.location.search))
+					.then((swapped) => {
+						if (swapped) refreshAlphaBar();
+					})
+					.catch((err) => {
+						if (err.name === "AbortError") return;
+						console.error(err);
+					});
+			});
+
+		// Swap the fragment's rebuilt slots into the live bar. No template means no
+		// favourites remain, so the bar goes with the list.
+		function refreshAlphaBar() {
+			const liveBar = document.getElementById("alpha-bar");
+			if (!liveBar) return;
+			const fresh = resultsDiv.querySelector("#alpha-bar-fresh");
+			if (fresh) {
+				liveBar.innerHTML = fresh.innerHTML;
+				fresh.remove();
+			} else {
+				liveBar.remove();
+			}
+		}
+
+		const runFilter = debounce(applyFilter, 250);
+
+		input.addEventListener("input", function (e) {
+			// With an IME, "input" fires on every intermediate romaji state.
+			// Each one is a wasted round trip returning noise.
+			if (e.isComposing) return;
+			runFilter();
+		});
+		input.addEventListener("compositionend", runFilter);
+
+		// `letter` and `page` narrow the list too but live only in the URL, so
+		// emptying the box resolves to the query already rendered and applyFilter
+		// returns early. The href hands those cases to the SPA layer instead.
+		const clearLink = document.getElementById("clear-filter");
+
+		$("#clear-filter").on("click", function (e) {
+			input.value = "";
+			if (inflight) {
+				inflight.abort();
+				inflight = null;
+			}
+			// Compared as sorted, decoded pairs: the date sort link puts `sort` first,
+			// and url_for leaves the "/" of a nested folder unescaped where a raw
+			// query string carries %2F.
+			const key = (params) => [...params].sort().join("&");
+			const target = new URL(clearLink.href);
+			if (
+				target.pathname === window.location.pathname &&
+				key(target.searchParams) === key(new URLSearchParams(window.location.search))
+			) {
+				e.preventDefault();
+				input.focus();
+			}
+		});
+
+		// A cookie, not the preference Settings edits, which everyone shares. Not
+		// localStorage: the page is rendered server-side, and the browser sends this
+		// with the pager links and filter fetches so Flask can size what it builds.
+		//
+		// Delegated because the dropdown rides inside the fragment a filter keystroke
+		// replaces, and namespaced and unbound first because SPA navigation re-runs
+		// this script on every visit.
+		$(document)
+			.off("change.perpage")
+			.on("change.perpage", "#pager-per-page", function () {
+				Cookies.set("browse_per_page", $(this).val(), {
+					expires: 3650,
+					path: window.ganjaConfig.cookiePath,
+				});
+				// Read from the address bar rather than the URL this page was rendered
+				// with, which a filter keystroke may since have replaced. A new size
+				// invalidates the offset, so this restarts at page one.
+				const target = new URL(window.location.href);
+				target.searchParams.set("page", "1");
+				window.location.href = target.toString();
+			});
+	});
+</script>
+
+{% endblock %} {% block heading %}{{ title }}{% if letter %}<span id="letter-heading">: "{{ letter.upper() }}"</span>{% endif %}{% endblock %}
+
+{% block heading_action %}
+{% if admin %}
+<a class="button is-small" href="{{ url_for('batch_song_renamer.browse')}}" title="{{ _('Bulk rename') }}"
+	><span class="icon"><i class="ph ph-note-pencil"></i></span>{# MSG: Button to open the batch song renamer page. #} {% trans %}Bulk rename{%
+	endtrans %}</a
+>
+{% endif %}
+{% endblock %}
+
+{% block header %}
+{# MSG: Subtitle under the Songs heading, explaining that this page lists songs already downloaded. #}
+<p class="subtitle">{% trans %}Available in the library{% endtrans %}</p>
+{% endblock %} {% block content %}
+
+{% set in_favourites = view == 'favourites' %}
+{% set in_folders = view == 'folders' %}
+{# A folder holding only subfolders is navigation, not a result set: no singer
+   field, no filter box, no A-Z bar, no sort toggle and no empty table -- just the
+   folders. An active filter keeps them all, so a query matching nothing can still
+   be cleared. Favourites is a result set like the flat list, never a landing. #}
+{% set folder_landing = in_folders and not songs and not q and not letter %}
+{# Carried through the view and sort links so changing one keeps the other; the
+   default A-Z is the absent param. name_sort/date_sort are each button's toggle
+   target: Name flips A-Z<->Z-A, Date flips newest<->oldest, each defaulting the
+   other axis. asc is an up arrow, desc a down one, matching the play log. #}
+{% set sort_param = sort if sort != 'az' else None %}
+{% set name_sort = 'za' if sort == 'az' else 'az' %}
+{% set date_sort = 'date_asc' if sort == 'date' else 'date' %}
+
+{% if breadcrumbs %}
+<nav class="breadcrumb" aria-label="breadcrumbs">
+	<ul>
+		<li>
+			<a href="{{ url_for('files.browse', view='folders') }}">
+				<span class="icon"><i class="ph ph-folder-open"></i></span>
+				{# MSG: Breadcrumb link back to the top level of the folder view. #}
+				<span>{% trans %}All folders{% endtrans %}</span>
+			</a>
+		</li>
+		{% for crumb in breadcrumbs %}
+		<li{% if loop.last %} class="is-active"{% endif %}>
+			<a href="{{ url_for('files.browse', view='folders', folder=crumb.folder) }}">{{ crumb.name }}</a>
+		</li>
+		{% endfor %}
+	</ul>
+</nav>
+{% endif %}
+
+{% if not folder_landing %}
+{% include 'partials/singer_field.html' %}
+
+{# Filtering is server-side: the page is paginated, so a client-side filter over
+   the ~100 rows in the DOM would silently miss songs on every other page. #}
+<div class="search-box space-below">
+	<div class="control">
+		<span class="icon"><i class="ph ph-magnifying-glass"></i></span>
+		<input
+			id="song-filter"
+			class="input"
+			type="text"
+			autocomplete="off"
+			enterkeyhint="search"
+			value="{{ q }}"
+			{# MSG: Placeholder in the box that filters the songs already on this machine. #}
+			placeholder="{{ _('Search by title, artist...') }}"
+		/>
+	</div>
+	{# MSG: Button which empties the filter box and shows every song again. #}
+	<a id="clear-filter" class="button"
+		href="{{ url_for('files.browse', view=view or None, folder=folder or None, sort=sort_param) }}"
+		>{% trans %}Clear{% endtrans %}</a>
+</div>
+
+{# A folder listing only subfolders has no songs for the bar to narrow, so every
+   letter would be a dead end. Everywhere else it renders, scoped to what is on
+   screen -- the letters that would return nothing are greyed rather than dropped,
+   so the strip does not change shape as the user moves between folders. #}
+{% if not view or letters %}
+<div id="alpha-bar">
+	{% include 'partials/alpha_bar.html' %}
+</div>
+{% endif %}
+{% endif %}
+
+{% if subfolders %}
+{# Entering a folder deliberately drops q, letter and page: a folder is a new
+   listing, not a filtered continuation of the one being left. #}
+<div class="rows space-below">
+	{% for name in subfolders %}
+	<a class="row folder"
+		href="{{ url_for('files.browse', view='folders', folder=(folder ~ '/' ~ name) if folder else name) }}">
+		<span class="icon"><i class="ph ph-folder-open"></i></span>
+		<span class="row-main row-title">{{ name }}</span>
+		<span class="icon"><i class="ph ph-caret-right"></i></span>
+	</a>
+	{% endfor %}
+</div>
+{% endif %}
+
+{# Both controls sit with the results they describe rather than above the search box.
+   Sorting and the view are orthogonal to filtering, so both carry the active query
+   through -- the alpha bar above is the one control that clears it. #}
+<div id="browse-controls" class="toolbar">
+	<div class="select is-small">
+		{# All songs, the singer's favourites, or grouped by folder. A full reload on
+		   change, like the session filter -- the list is server-rendered. Folders is
+		   offered only where the library has any. #}
+		<select id="view-select">
+			{# MSG: Option in the Songs view menu which lists every song. #}
+			<option value="all" {% if not view %}selected{% endif %}>{% trans %}All songs{% endtrans %}</option>
+			{# MSG: Option in the Songs view menu which lists only the singer's starred songs. #}
+			<option value="favourites" {% if in_favourites %}selected{% endif %}>{% trans %}Your favourites{% endtrans %}</option>
+			{% if has_subfolders %}
+			{# MSG: Option in the Songs view menu which groups songs by their folder. #}
+			<option value="folders" {% if in_folders %}selected{% endif %}>{% trans %}Folders{% endtrans %}</option>
+			{% endif %}
+		</select>
+	</div>
+	{% if not folder_landing %}
+	<div class="segments push-right">
+		{# Two axes, each a toggle: the active button carries its direction arrow and
+		   flips it on a repeat click; the inactive one switches axis at its default
+		   direction. Labels stay on one line -- `trans` bakes whitespace into the msgid. #}
+		<a class="button sort-link is-small {% if sort in ['az', 'za'] %}is-selected{% endif %}" data-sort="{{ name_sort }}"
+			href="{{ url_for('files.browse', q=q or None, letter=letter or None, view=view or None, folder=folder or None, sort=name_sort) }}">
+			{# MSG: Button which sorts the songs by name. #}
+			<span>{% trans %}Name{% endtrans %}</span>
+			{% if sort == 'az' %}<span class="icon is-small"><i class="ph ph-caret-up"></i></span>
+			{% elif sort == 'za' %}<span class="icon is-small"><i class="ph ph-caret-down"></i></span>{% endif %}
+		</a>
+		<a class="button sort-link is-small {% if sort in ['date', 'date_asc'] %}is-selected{% endif %}" data-sort="{{ date_sort }}"
+			href="{{ url_for('files.browse', q=q or None, letter=letter or None, view=view or None, folder=folder or None, sort=date_sort) }}">
+			{# MSG: Button which sorts the songs by the date they were added. #}
+			<span>{% trans %}Date{% endtrans %}</span>
+			{% if sort == 'date_asc' %}<span class="icon is-small"><i class="ph ph-caret-up"></i></span>
+			{% elif sort == 'date' %}<span class="icon is-small"><i class="ph ph-caret-down"></i></span>{% endif %}
+		</a>
+	</div>
+	{% endif %}
+</div>
+
+{% if not folder_landing %}
+{# The filter input sits outside this div, so a keystroke swap never takes the
+   caret with it. #}
+<div id="browse-results">{% include 'partials/browse_results.html' %}</div>
+{% endif %}
+
+{% include 'partials/song_options_modal.html' %}
+{% if can_process %}
+<div class="modal" id="karaoke-modal">
+	<div class="modal-background"></div>
+	<div class="modal-card">
+		<header class="modal-card-head">
+			<p class="modal-card-title" id="karaoke-title"></p>
+			<button class="delete" aria-label="close"></button>
+		</header>
+		<section class="modal-card-body">
+			{% include 'partials/lyrics_choice.html' %}
+		</section>
+	</div>
+</div>
+{% endif %}
+{% endblock %}

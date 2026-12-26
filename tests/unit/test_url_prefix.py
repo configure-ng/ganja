@@ -1,6 +1,6 @@
 from flask import Flask, jsonify, request, url_for
 
-from pikaraoke.lib.url_prefix import (
+from ganja.lib.url_prefix import (
     BasePathMiddleware,
     append_base_path_to_url,
     normalize_url_base_path,
@@ -93,9 +93,7 @@ def test_static_file_urls_work_with_base_path():
     # by reading it directly from the filesystem
     import os
 
-    css_path = os.path.join(
-        os.path.dirname(__file__), "..", "..", "pikaraoke", "static", "splash.css"
-    )
+    css_path = os.path.join(os.path.dirname(__file__), "..", "..", "ganja", "static", "splash.css")
     with open(css_path, "r") as f:
         css_content = f.read()
 

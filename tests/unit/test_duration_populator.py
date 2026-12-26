@@ -4,8 +4,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.lib.duration_populator import DurationPopulator
-from pikaraoke.lib.events import EventSystem
+from ganja.lib.duration_populator import DurationPopulator
+from ganja.lib.events import EventSystem
 
 
 def _run_now(fn, *args):
@@ -51,9 +51,7 @@ class TestSongQueued:
     def test_probes_and_writes(self, db, events):
         db.get_duration.return_value = None
         self._populator(db, events)
-        with patch(
-            "pikaraoke.lib.duration_populator.get_media_duration", return_value=180.0
-        ) as probe:
+        with patch("ganja.lib.duration_populator.get_media_duration", return_value=180.0) as probe:
             events.emit("song_queued", "/songs/b.mp4")
         probe.assert_called_once_with("/songs/b.mp4")
         db.set_duration.assert_called_once_with("/songs/b.mp4", 180.0)
@@ -61,7 +59,7 @@ class TestSongQueued:
     def test_skips_write_when_probe_fails(self, db, events):
         db.get_duration.return_value = None
         self._populator(db, events)
-        with patch("pikaraoke.lib.duration_populator.get_media_duration", return_value=None):
+        with patch("ganja.lib.duration_populator.get_media_duration", return_value=None):
             events.emit("song_queued", "/songs/b.mp4")
         db.set_duration.assert_not_called()
 
@@ -69,7 +67,7 @@ class TestSongQueued:
         """A downloaded song fills its row at register, so queuing it must not re-probe."""
         db.get_duration.return_value = 200
         self._populator(db, events)
-        with patch("pikaraoke.lib.duration_populator.get_media_duration") as probe:
+        with patch("ganja.lib.duration_populator.get_media_duration") as probe:
             events.emit("song_queued", "/songs/b.mp4")
         probe.assert_not_called()
         db.set_duration.assert_not_called()
@@ -77,7 +75,7 @@ class TestSongQueued:
     def test_does_not_probe_a_zip(self, db, events):
         """A zip's audio is inside the archive; it is filled at play, not at queue."""
         self._populator(db, events)
-        with patch("pikaraoke.lib.duration_populator.get_media_duration") as probe:
+        with patch("ganja.lib.duration_populator.get_media_duration") as probe:
             events.emit("song_queued", "/songs/Song---abc12345678.zip")
         probe.assert_not_called()
         db.get_duration.assert_not_called()
@@ -89,7 +87,7 @@ class TestSongQueued:
         updates = []
         events.on("now_playing_update", lambda: updates.append(True))
         self._populator(db, events)
-        with patch("pikaraoke.lib.duration_populator.get_media_duration", return_value=180.0):
+        with patch("ganja.lib.duration_populator.get_media_duration", return_value=180.0):
             events.emit("song_queued", "/songs/b.mp4")
         assert updates == [True]
 
@@ -98,7 +96,7 @@ class TestSongQueued:
         updates = []
         events.on("now_playing_update", lambda: updates.append(True))
         self._populator(db, events)
-        with patch("pikaraoke.lib.duration_populator.get_media_duration", return_value=None):
+        with patch("ganja.lib.duration_populator.get_media_duration", return_value=None):
             events.emit("song_queued", "/songs/b.mp4")
         assert updates == []
 
@@ -106,9 +104,7 @@ class TestSongQueued:
         """Several songs queued together are all probed by the one worker."""
         db.get_duration.return_value = None
         self._populator(db, events)
-        with patch(
-            "pikaraoke.lib.duration_populator.get_media_duration", return_value=180.0
-        ) as probe:
+        with patch("ganja.lib.duration_populator.get_media_duration", return_value=180.0) as probe:
             events.emit("song_queued", "/songs/a.mp4")
             events.emit("song_queued", "/songs/b.mp4")
             events.emit("song_queued", "/songs/c.mp4")

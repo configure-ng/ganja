@@ -4,8 +4,8 @@ from unittest.mock import MagicMock, patch
 
 import requests
 
-from pikaraoke.lib import lrclib
-from pikaraoke.lib.lrclib import map_lines_to_cues, normalize_line
+from ganja.lib import lrclib
+from ganja.lib.lrclib import map_lines_to_cues, normalize_line
 
 _SYNCED_AB = "[00:01.00]hello world\n[00:05.00]goodbye world\n"
 
@@ -47,8 +47,8 @@ class TestCleanKey:
 
 
 class TestSearch:
-    @patch("pikaraoke.lib.lrclib.time.sleep")
-    @patch("pikaraoke.lib.lrclib.requests.get")
+    @patch("ganja.lib.lrclib.time.sleep")
+    @patch("ganja.lib.lrclib.requests.get")
     def test_parses_response_and_sends_cleaned_keys(self, mock_get, _sleep):
         resp = MagicMock()
         resp.json.return_value = [{"id": 1, "syncedLyrics": _SYNCED_AB}]
@@ -62,12 +62,12 @@ class TestSearch:
             "artist_name": "Artist",
         }
 
-    @patch("pikaraoke.lib.lrclib.requests.get", side_effect=requests.RequestException("boom"))
+    @patch("ganja.lib.lrclib.requests.get", side_effect=requests.RequestException("boom"))
     def test_network_error_returns_empty(self, _get):
         assert lrclib.search_track("T", "A") == []
 
-    @patch("pikaraoke.lib.lrclib.time.sleep")
-    @patch("pikaraoke.lib.lrclib.requests.get")
+    @patch("ganja.lib.lrclib.time.sleep")
+    @patch("ganja.lib.lrclib.requests.get")
     def test_non_list_response_returns_empty(self, mock_get, _sleep):
         resp = MagicMock()
         resp.json.return_value = {"message": "not found"}
@@ -184,7 +184,7 @@ class TestMapLinesToCues:
 
 
 class TestSearchLrclib:
-    @patch("pikaraoke.lib.lrclib.requests.get")
+    @patch("ganja.lib.lrclib.requests.get")
     def test_keeps_timed_lyrics_of_sung_tracks_only(self, mock_get):
         mock_get.return_value.json.return_value = [
             {"id": 1, "syncedLyrics": _SYNCED_AB},

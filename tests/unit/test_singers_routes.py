@@ -6,13 +6,13 @@ import pytest
 from flask import Flask
 from flask_babel import Babel
 
-from pikaraoke.lib.admin_auth import AdminAuth
-from pikaraoke.lib.auth import install_auth_gate, public
-from pikaraoke.lib.current_app import current_singer_name
-from pikaraoke.lib.preference_manager import PreferenceManager
-from pikaraoke.lib.singer_manager import SINGER_NAME_MAX_LENGTH
-from pikaraoke.routes.singers import singers_bp
-from pikaraoke.routes.singers_api import singers_api_bp
+from ganja.lib.admin_auth import AdminAuth
+from ganja.lib.auth import install_auth_gate, public
+from ganja.lib.current_app import current_singer_name
+from ganja.lib.preference_manager import PreferenceManager
+from ganja.lib.singer_manager import SINGER_NAME_MAX_LENGTH
+from ganja.routes.singers import singers_bp
+from ganja.routes.singers_api import singers_api_bp
 from tests.conftest import make_route_app
 
 
@@ -36,7 +36,7 @@ def client(app):
 
 @pytest.fixture
 def karaoke():
-    with patch("pikaraoke.routes.singers_api.get_karaoke_instance") as get_instance:
+    with patch("ganja.routes.singers_api.get_karaoke_instance") as get_instance:
         k = MagicMock()
         # The default singer is live: a MagicMock would read as a tombstone and
         # trip the merged-name guard in every test that does not set it.
@@ -115,7 +115,7 @@ class TestMergeSingers:
 
     def test_a_reserved_name_is_refused(self, client, karaoke):
         karaoke.merge_singers.return_value = "reserved"
-        assert self._post(client, "Dvae", "Pikaraoke").status_code == 409
+        assert self._post(client, "Dvae", "Ganja").status_code == 409
 
     def test_an_unknown_singer_is_a_404(self, client, karaoke):
         karaoke.merge_singers.return_value = "unknown"
@@ -160,14 +160,14 @@ class TestSingersPage:
 
     def test_renders_for_an_admin(self):
         app = make_route_app(singers_bp, self._LINKS)
-        with patch("pikaraoke.routes.singers.get_site_name", return_value="PiKaraoke"):
+        with patch("ganja.routes.singers.get_site_name", return_value="Ganja"):
             resp = app.test_client().get("/singers")
         assert resp.status_code == 200
         assert "singer-action-bar" in resp.data.decode()
 
     def test_redirects_a_non_admin(self):
         app = make_route_app(singers_bp, self._LINKS, admin=False)
-        with patch("pikaraoke.routes.singers.get_site_name", return_value="PiKaraoke"):
+        with patch("ganja.routes.singers.get_site_name", return_value="Ganja"):
             resp = app.test_client().get("/singers")
         assert resp.status_code == 302
 
@@ -219,7 +219,7 @@ class TestRenameSinger:
 
     def test_a_reserved_name_is_refused(self, client, karaoke):
         karaoke.rename_singer.return_value = "reserved"
-        resp = self._post(client, "Dvae", "Pikaraoke", cookie="Dvae")
+        resp = self._post(client, "Dvae", "Ganja", cookie="Dvae")
         assert resp.status_code == 409
 
     def test_you_cannot_rename_a_name_you_are_not_holding(self, client, karaoke):

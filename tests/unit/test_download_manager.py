@@ -5,15 +5,15 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.lib.download_manager import (
+from ganja.lib.download_manager import (
     MAX_DOWNLOAD_ATTEMPTS,
     STALE_PROGRESS_SECONDS,
     DownloadManager,
     _summarise_ytdl_failure,
 )
-from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.preference_manager import PreferenceManager
-from pikaraoke.lib.youtube_dl import PATH_PREFIX
+from ganja.lib.events import EventSystem
+from ganja.lib.preference_manager import PreferenceManager
+from ganja.lib.youtube_dl import PATH_PREFIX
 
 
 def make_request(
@@ -39,7 +39,7 @@ def make_request(
 @pytest.fixture(autouse=True)
 def no_reprioritize():
     """Keep psutil away from whatever pid a mocked Popen invents."""
-    with patch("pikaraoke.lib.download_manager._use_spare_capacity"):
+    with patch("ganja.lib.download_manager._use_spare_capacity"):
         yield
 
 
@@ -224,7 +224,7 @@ class TestDownloadManagerExecuteDownload:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_execute_download_success(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, song_manager, events
     ):
@@ -259,7 +259,7 @@ class TestDownloadManagerExecuteDownload:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_a_download_to_make_karaoke_says_so(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, song_manager, events
     ):
@@ -280,7 +280,7 @@ class TestDownloadManagerExecuteDownload:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_execute_download_uses_printed_path(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, song_manager, events
     ):
@@ -306,7 +306,7 @@ class TestDownloadManagerExecuteDownload:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_execute_download_falls_back_when_printed_path_unusable(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, song_manager, events
     ):
@@ -325,7 +325,7 @@ class TestDownloadManagerExecuteDownload:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_execute_download_with_enqueue(
         self,
         mock_build_cmd,
@@ -356,7 +356,7 @@ class TestDownloadManagerExecuteDownload:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_execute_download_enqueue_without_path(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, song_manager, events
     ):
@@ -407,7 +407,7 @@ class TestDownloadManagerRetry:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_requeues_on_failure(self, mock_build_cmd, mock_popen, mock_gettext, download_manager):
         """A first failure goes back on the queue rather than to an error card."""
         mock_build_cmd.return_value = ["yt-dlp", "url"]
@@ -439,7 +439,7 @@ class TestDownloadManagerRetry:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_stops_at_attempt_cap(self, mock_build_cmd, mock_popen, mock_gettext, download_manager):
         """A download that never succeeds is bounded, and its error keeps enqueue."""
         mock_build_cmd.return_value = ["yt-dlp", "url"]
@@ -459,7 +459,7 @@ class TestDownloadManagerRetry:
     @pytest.mark.parametrize(("updated", "more"), [(True, MAX_DOWNLOAD_ATTEMPTS - 1), (False, 0)])
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command", return_value=["yt-dlp"])
+    @patch("ganja.lib.download_manager.build_ytdl_download_command", return_value=["yt-dlp"])
     def test_an_outdated_ytdl_is_updated_and_tried_again(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, updated, more
     ):
@@ -477,7 +477,7 @@ class TestDownloadManagerRetry:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen", side_effect=OSError("cannot spawn"))
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_invocation_crash_becomes_a_visible_failure(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager
     ):
@@ -492,7 +492,7 @@ class TestDownloadManagerRetry:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_retry_is_silent(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, events
     ):
@@ -510,7 +510,7 @@ class TestDownloadManagerRetry:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_no_retry_on_success(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, song_manager
     ):
@@ -529,7 +529,7 @@ class TestDownloadManagerRetry:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_retry_goes_to_the_back_of_the_queue(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager
     ):
@@ -550,7 +550,7 @@ class TestDownloadManagerRetry:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_error_card_carries_only_the_error_line(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager
     ):
@@ -929,7 +929,7 @@ class TestDownloadManagerSpecialCharacters:
     )
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
-    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    @patch("ganja.lib.download_manager.build_ytdl_download_command")
     def test_execute_download_special_characters_enqueue(
         self,
         mock_build_cmd,

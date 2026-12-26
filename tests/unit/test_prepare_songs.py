@@ -3,7 +3,7 @@ to sing ahead of time: lyrics, then karaoke track, then note chart."""
 
 from unittest.mock import MagicMock
 
-from pikaraoke.karaoke import Karaoke
+from ganja.karaoke import Karaoke
 
 
 def _karaoke(lyrics_status, processed=False):

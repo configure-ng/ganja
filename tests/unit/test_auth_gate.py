@@ -6,7 +6,7 @@ import pytest
 from flask import Flask
 from flask_babel import Babel
 
-from pikaraoke.lib.auth import install_auth_gate, public
+from ganja.lib.auth import install_auth_gate, public
 from tests.conftest import StubAdminAuth
 
 # Every endpoint the room may reach. Opening a route to guests means editing

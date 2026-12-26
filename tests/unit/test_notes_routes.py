@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from pikaraoke.routes.notes import notes_bp
+from ganja.routes.notes import notes_bp
 from tests.conftest import make_route_app
 
 PLAYING = "/songs/夜に駆ける---1ZWHwwtxB3s.mp4"
@@ -15,8 +15,8 @@ def k():
     k = MagicMock()
     k.playback_controller.now_playing_filename = PLAYING
     with (
-        patch("pikaraoke.routes.notes.get_karaoke_instance", return_value=k),
-        patch("pikaraoke.routes.notes.broadcast_event") as broadcast,
+        patch("ganja.routes.notes.get_karaoke_instance", return_value=k),
+        patch("ganja.routes.notes.broadcast_event") as broadcast,
     ):
         k.broadcast = broadcast
         yield k

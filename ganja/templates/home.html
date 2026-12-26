@@ -1,0 +1,829 @@
+{% extends 'base.html' %} {% block scripts %}
+<script>
+	var volume = {{ volume|default(0.85) }};
+
+	// The song the pending-state controls act on (the queue head, not yet playing).
+	var focusPendingFile = null;
+	// The cued song the key reveal has judged, so it fires once per song.
+	var keyRevealedFor = null;
+	// Duration of the song the bar is tracking, held between position ticks; null
+	// when nothing is playing or the duration is unknown (the bar then hides).
+	var npDuration = null;
+	// Whether the focus song is actually playing. Position beacons only move the
+	// bar then; a cued song has a length to show but no position, and the splash
+	// beacons its idle background video's position while one waits.
+	var npPlaying = false;
+	// Last position the bar drew, to tell a one-second tick from a seek or a song
+	// change (which must snap, not slide across the gap).
+	var lastBarPosition = 0;
+	var NP_SNAP_THRESHOLD = 2;
+	// The last state received, for controls that redraw between updates.
+	var nowPlayingState = {};
+	// Bar nodes, cached so the per-second ticks don't re-query them.
+	var npFill, npBar, npElapsed, npRemaining;
+
+	// The heading a newcomer (or anyone on the idle lobby) sees; otherwise the
+	// heading is the playback state. Held here so joining can switch it without
+	// waiting for a now_playing event.
+	var welcomeHeading = {{ _('Welcome to %(name)s', name=site_title) | tojson }};
+	var currentStateTitle = "";
+	var currentStateLine = "";
+	var currentlyIdle = true;
+
+	// Ensure global socket exists
+	if (typeof window.socket === 'undefined') {
+		window.socket = io({ path: window.ganjaConfig.socketioPath });
+	}
+
+	function loadNowPlaying() {
+		console.log("Loading now playing data");
+		$.get('{{ url_for("now_playing.now_playing") }}', function (data) {
+			handleNowPlaying(data);
+		});
+	}
+
+	// Minutes and seconds, with an hours part only when a file needs one (a long
+	// background video, never a karaoke track). Unpadded minutes read better.
+	function formatTime(seconds) {
+		if (isNaN(seconds) || seconds < 0) return "0:00";
+		var total = Math.floor(seconds);
+		var hours = Math.floor(total / 3600);
+		var minutes = Math.floor((total % 3600) / 60);
+		var mm = hours ? String(minutes).padStart(2, "0") : String(minutes);
+		return (hours ? hours + ":" : "") + mm + ":" + String(total % 60).padStart(2, "0");
+	}
+
+	// Draw the bar. No duration -> an empty track at zero (a cued or unreadable
+	// song) so it is on screen before playback; snap past a jump (seed, song change,
+	// seek), else the 1s CSS transition carries the tick.
+	function renderBar(position, duration, snap) {
+		var clamped = duration ? Math.max(0, Math.min(position, duration)) : 0;
+		var ratio = duration ? clamped / duration : 0;
+		var snapNow = snap || !duration || Math.abs(clamped - lastBarPosition) > NP_SNAP_THRESHOLD;
+		var $moving = npFill.add("#focus-song").toggleClass("is-snapping", snapNow);
+		npFill.css("transform", "scaleX(" + ratio + ")");
+		// The title fills with colour along with the bar.
+		$("#focus-song")[0].style.setProperty("--sung", ratio * 100 + "%");
+		if (snapNow) {
+			npFill[0].offsetHeight; // commit the untransitioned value before re-enabling
+			$moving.removeClass("is-snapping");
+		}
+		npBar.attr("aria-valuenow", Math.round(clamped));
+		npElapsed.text(formatTime(clamped));
+		// Blank remaining until a duration is known, so the empty track reads as ready.
+		npRemaining.text(duration ? "-" + formatTime(duration - clamped) : "");
+		lastBarPosition = clamped;
+	}
+
+	var LYRICS_MODE_LABELS = {
+		// {# MSG: Lyrics mode: lyrics hidden. #}
+		off: {{ _('Off') | tojson }},
+		// {# MSG: Lyrics mode: lyrics shown as written (for Japanese, with kanji). #}
+		on: {{ _('On') | tojson }},
+		// {# MSG: Lyrics mode: Japanese lyrics written in the Latin alphabet. #}
+		romaji: {{ _('Romaji') | tojson }},
+		// {# MSG: Lyrics mode: Japanese lyrics with every kanji spelled out in kana. #}
+		kana: {{ _('Kana') | tojson }}
+	};
+
+	// The lyrics control for the playing song: modes once lyrics are found,
+	// otherwise what the lookup is doing.
+	function renderLyricsControl(lyrics) {
+		$("#lyrics-control").toggle(!!lyrics && !!lyrics.status);
+		if (!lyrics || !lyrics.status) return;
+		var found = lyrics.status === "found";
+		var $modes = $("#lyrics-modes").empty().toggle(found);
+		if (found) {
+			lyrics.modes.forEach(function (mode) {
+				$("<button>")
+					.addClass("button is-small js-lyrics-mode")
+					.toggleClass("is-selected", mode === lyrics.mode)
+					.attr("data-mode", mode)
+					.text(LYRICS_MODE_LABELS[mode] || mode)
+					.appendTo($modes);
+			});
+		}
+		var $status = $("#lyrics-status").empty();
+		if (lyrics.status === "searching") {
+			// {# MSG: Shown while lyrics for the playing song are looked up online. #}
+			$status.text({{ _('Looking for lyrics...') | tojson }});
+		} else if (lyrics.status === "missing") {
+			// {# MSG: Shown when no lyrics could be found online for the playing song. #}
+			$status.text({{ _('No lyrics found for this song.') | tojson }} + " ");
+			// {# MSG: Link to look up the playing song's lyrics again. #}
+			$("<a class='js-lyrics-retry'>").text({{ _('Try again') | tojson }}).appendTo($status);
+		}
+	}
+
+	// The note guide for the playing song: on or off for every song, and what
+	// the chart add-on is doing about this one's chart.
+	function renderNotesControl(np) {
+		var playing = !!np;
+		$("#notes-control").toggle(playing);
+		if (!playing) return;
+		var on = np.note_guide !== false;
+		$("#notes-control .js-notes-guide").each(function () {
+			var selected = ($(this).data("state") === "on") === on;
+			$(this).toggleClass("is-selected", selected);
+		});
+		var $status = $("#notes-status").empty();
+		var chart = np.now_playing_chart;
+		if (!np.charts_available) {
+			// {# MSG: Shown under the note guide control when the song has no note chart and charts cannot be made here. #}
+			$status.text({{ _('Shows each singer\'s pitch. Note bars need the chart add-on.') | tojson }});
+		} else if (chart === "making") {
+			// {# MSG: Shown while the note chart (the melody as notes to sing) is being made for the playing song. #}
+			$status.text({{ _('Making the note chart...') | tojson }});
+		} else if (chart === "missing" || chart === "failed") {
+			$status.text(chart === "missing"
+				// {# MSG: Shown when no original recording of the playing song could be found to make a note chart from. #}
+				? {{ _('No original recording found to make notes from.') | tojson }} + " "
+				// {# MSG: Shown when making the note chart for the playing song went wrong. #}
+				: {{ _('The note chart could not be made.') | tojson }} + " ");
+			// {# MSG: Link to try making the playing song's note chart again. #}
+			$("<a class='js-notes-retry'>").text({{ _('Try again') | tojson }}).appendTo($status);
+		}
+	}
+
+	// Fast or slow, and how loud the original singer is: both for the playing song.
+	function renderPerformanceControls(np) {
+		var percent = Math.round((np.now_playing_tempo || 1) * 100);
+		$("#tempo").val(percent);
+		$("#tempo-label").text(percent + "%");
+		var guided = np.guide_vocals !== null && np.guide_vocals !== undefined;
+		$("#guide-vocals-control").toggle(guided);
+		$(".js-guide-vocals").each(function () {
+			var selected = guided && $(this).data("percent") === Math.round(np.guide_vocals * 100);
+			$(this).toggleClass("is-selected", selected);
+		});
+	}
+
+	var NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+	// A MIDI note as "C4", the way the score screen writes the range sung.
+	function noteName(midi) {
+		return NOTE_NAMES[midi % 12] + (Math.floor(midi / 12) - 1);
+	}
+
+	// The notes the melody spans in the key on the slider, and the key that suits
+	// its singer. Only for songs with a note chart, and singers scored before.
+	function renderKeyAdvice(prefix, advice, singer) {
+		var $advice = $("#" + prefix + "key-advice").empty();
+		if (!advice) return;
+		var shift = parseInt($("#" + prefix + "transpose").val(), 10) || 0;
+		// {# MSG: The lowest and highest notes of a song's melody. #}
+		$("<span>").text({{ _('Range: {low} - {high}') | tojson }}
+			.replace("{low}", noteName(advice.low + shift))
+			.replace("{high}", noteName(advice.high + shift))).appendTo($advice);
+		if (advice.suggested === null) return;
+		$("<a>").addClass("js-suggested-key").attr({ "data-prefix": prefix, "data-key": advice.suggested })
+			// {# MSG: Link that sets the key change that suits a singer, judged by the notes they have sung before. #}
+			.text({{ _('Suggested for {name}: {key}') | tojson }}
+				.replace("{key}", keyName(advice.suggested))
+				.replace("{name}", singer)).appendTo($advice);
+	}
+
+	function keyName(semitones) {
+		// {# MSG: A song's key left as it is, as opposed to a number of semitones up or down. #}
+		if (semitones === 0) return {{ _('original key') | tojson }};
+		return (semitones > 0 ? "+" : "") + semitones;
+	}
+
+	// Earlier/Later move the lyrics and the note bars together: both follow the
+	// original recording, lined up with the video by the same offset.
+	function renderTimingControl(np) {
+		var lyrics = np && np.now_playing_lyrics;
+		var lyricsShowing = !!lyrics && lyrics.status === "found" && lyrics.mode !== "off";
+		var notesShowing = !!np && np.now_playing_chart === "found" && np.note_guide !== false;
+		$("#lyrics-timing").toggle(lyricsShowing || notesShowing);
+		var offset = (lyrics && lyrics.offset) || 0;
+		$("#lyrics-offset").text((offset > 0 ? "+" : "") + offset.toFixed(1) + "s");
+	}
+
+	function focusSongHtml(title, singer, extra) {
+		return `<h2 class="stage-title"><span>${escapeHtml(title)}</span></h2>
+			<p class="stage-singer"><span class="icon"><i class="ph ph-microphone-stage"></i></span>${escapeHtml(singer)}${extra}</p>`;
+	}
+
+	// The focus slot is one song at one point in its life. Three states, each a
+	// test on the payload: a song playing, a song cued but not started, or nothing.
+	function handleNowPlaying(np) {
+		nowPlayingState = np;
+		var playing = !!np.now_playing;
+		var pending = !playing && !!np.up_next;
+		var idle = !playing && !np.up_next;
+		// Autoplay's ~2s gap between songs: a song is cued and arriving on its own.
+		var gap = pending && np.autoplay;
+		// A song waiting on a manual Start (autoplay off).
+		var manualWait = pending && !np.autoplay;
+
+		focusPendingFile = np.up_next_file;
+
+		// A cued song already in a key got it from the singer's saved one, so the
+		// panel opens to show it. Once per song, so a collapse is not undone.
+		if (np.up_next_file !== keyRevealedFor) {
+			keyRevealedFor = np.up_next_file;
+			if (manualWait && np.up_next_transpose && !isAdvancedOpen()) {
+				setAdvancedOpen(true, true);
+			}
+		}
+
+		// The playback state in two registers: Title Case for when it is the main
+		// heading (a song is up and this device has joined), and a sentence for the
+		// secondary status line under the welcome. Idle is only ever the sub-line.
+		if (playing || gap) {
+			currentStateTitle = {{ _('Now Playing') | tojson }};
+			currentStateLine = {{ _('Now playing') | tojson }};
+		} else if (manualWait) {
+			currentStateTitle = {{ _('Ready to Start') | tojson }};
+			currentStateLine = {{ _('Ready to start') | tojson }};
+		} else {
+			currentStateTitle = {{ _('Nothing Playing') | tojson }};
+			currentStateLine = {{ _('Nothing is playing') | tojson }};
+		}
+		currentlyIdle = idle;
+		applyHeading();
+
+		// The focus song: the one playing, else the one about to play. Hidden only
+		// when idle, where the ways-in take the slot.
+		$("#stage").toggle(!idle);
+		if (playing) {
+			// {# MSG: Label for display of how many semitones the song has been shifted. #}
+			var key = np.now_playing_transpose != 0
+				? "<span class='tag'>Key: " + getSemitonesLabel(np.now_playing_transpose) + "</span>" : "";
+			$("#focus-song").html(focusSongHtml(np.now_playing, np.now_playing_user, key));
+		} else if (pending) {
+			$("#focus-song").html(focusSongHtml(np.up_next, np.next_user, ""));
+		}
+
+		// One control set fills the slot. Through the autoplay gap the transport
+		// stays mounted but inert (dimmed, non-interactive) so the stage holds its
+		// height and does not flash as the song changes.
+		$("#focus-playing").toggle(playing || gap).toggleClass("is-inert", gap);
+		renderLyricsControl(playing ? np.now_playing_lyrics : null);
+		renderNotesControl(playing ? np : null);
+		renderTimingControl(playing ? np : null);
+		$("#tv-controls").toggle(playing);
+		$("#focus-pending").toggle(manualWait);
+
+		// The ways-in: shown only on the idle screen, so a guest has somewhere to go.
+		$("#home-signpost").toggle(idle);
+
+		// Progress bar: on screen whenever there is a focus song - an empty track
+		// before playback, filling once a position and duration arrive. Seed from
+		// the payload (snap, so it lands exact on a load or a song change); the live
+		// socket ticks it between seeds.
+		// A playing song's live probed length; a cued one's stored length, if any.
+		npPlaying = playing;
+		npDuration = playing ? np.now_playing_duration : (pending ? np.up_next_duration : null);
+		renderBar(np.now_playing_position || 0, npDuration, true);
+
+		// Up Next. While playing, the queue head is the next song; while a song
+		// waits, the head is that song and the one after it is next.
+		var nextTitle = playing ? np.up_next : np.next_after;
+		var nextUser = playing ? np.next_user : np.next_after_user;
+		if (nextTitle) {
+			$("#up-next-title").text(nextTitle);
+			$("#up-next-singer").text(nextUser);
+			$("#next-song").show();
+		} else {
+			$("#next-song").hide();
+		}
+
+		// Each key slider reflects its own song.
+		setTranspose("#transpose", "#semitones-label", np.now_playing_transpose);
+		setTranspose("#pending-transpose", "#pending-semitones-label", np.up_next_transpose);
+
+		showKeyAdvice();
+		if (playing) renderPerformanceControls(np);
+		$("#cheer-control").toggle(playing);
+
+		// set the volume slider to the current volume
+		if (np.volume != volume) {
+			volume = np.volume;
+			console.log("setting volume to " + volume);
+			$("#volume-slider").val(volume);
+		}
+
+		// Paused: the button resumes rather than pauses.
+		setPauseIcon(window.isNowPlaying(np));
+	}
+
+	// The button shows what a press does: pause while playing, else play.
+	function setPauseIcon(isPlaying) {
+		$("#pause-resume .ph").toggleClass("ph-pause", isPlaying).toggleClass("ph-play", !isPlaying);
+	}
+
+	function isAdvancedOpen() {
+		return sessionStorage.getItem("homeAdvancedOpen") === "1";
+	}
+
+	function setAdvancedOpen(open, animate) {
+		sessionStorage.setItem("homeAdvancedOpen", open ? "1" : "0");
+		$(".js-show-advanced").attr("aria-expanded", open);
+		if (animate) {
+			$(".js-advanced-panel")[open ? "slideDown" : "slideUp"](120);
+		} else {
+			$(".js-advanced-panel").toggle(open);
+		}
+	}
+
+	function showKeyAdvice() {
+		var np = nowPlayingState;
+		renderKeyAdvice("", np.now_playing_key_advice, np.now_playing_user);
+		renderKeyAdvice("pending-", np.up_next_key_advice, np.next_user);
+	}
+
+	function setTranspose(sliderSel, labelSel, semitones) {
+		$(sliderSel).val(semitones);
+		$(labelSel).html(getSemitonesLabel(semitones));
+	}
+
+	// The welcome shows on the idle lobby (where the screen would otherwise be bare)
+	// and to anyone who has not joined; the Join button only when not joined. When a
+	// song is up and this device has joined, the state rides the big heading instead.
+	function applyHeading() {
+		var joined = !!getUserCookie();
+		var showWelcome = !joined || currentlyIdle;
+		$("#newcomer").toggle(showWelcome);
+		$("#newcomer-join").toggle(!joined);
+		if (showWelcome) {
+			$("#page-heading").text(welcomeHeading);
+			$("#newcomer-state").text(currentStateLine);
+		} else {
+			$("#page-heading").text(currentStateTitle);
+		}
+	}
+
+	// base.html calls this the moment a name is set, from either Join button.
+	window.onIdentitySet = applyHeading;
+
+	$(function () {
+		npFill = $("#np-progress .np-bar-fill");
+		npBar = $("#np-progress .np-bar");
+		npElapsed = $("#np-progress .np-elapsed");
+		npRemaining = $("#np-progress .np-remaining");
+
+		// The faders toggle reveals the less-used controls. Its open state is
+		// remembered across SPA page swaps (which rebuild this content), and both
+		// states' toggles and panels move together off the one flag.
+		setAdvancedOpen(isAdvancedOpen(), false);
+		$(".js-show-advanced").on("click", function (e) {
+			e.preventDefault();
+			setAdvancedOpen(!isAdvancedOpen(), true);
+		});
+
+		$("#transpose").on("input", function () {
+			$("#semitones-label").html(getSemitonesLabel(this.value));
+			showKeyAdvice();
+		});
+		$("#pending-transpose").on("input", function () {
+			$("#pending-semitones-label").html(getSemitonesLabel(this.value));
+			showKeyAdvice();
+		});
+		// Only moves the slider: Change (or Start) is still what applies a key.
+		$(document).off("click.suggestedKey").on("click.suggestedKey", ".js-suggested-key", function () {
+			$("#" + $(this).data("prefix") + "transpose").val($(this).data("key")).trigger("input");
+		});
+
+		$("#tempo").on("input", function () {
+			$("#tempo-label").text(this.value + "%");
+		}).on("change", function () {
+			$.post(window.ganjaConfig.basePath + "/api/tempo/" + this.value);
+		});
+
+		// Mixed in as the song is streamed, so it starts over with the change.
+		$(".js-guide-vocals").click(function () {
+			var url = window.ganjaConfig.basePath + "/api/guide_vocals/" + $(this).data("percent");
+			if ($(this).hasClass("is-selected")) return;
+			window.confirmAction({
+				// {# MSG: Title of the dialog confirming a change of how loud the original singer is. #}
+				title: {{ _('Guide vocals') | tojson }},
+				// {# MSG: Confirmation before changing how loud the original singer is, which starts the song over. #}
+				message: {{ _('The song will start over with the change. Go ahead?') | tojson }},
+				confirmLabel: window.translations.restartAction,
+				confirmIcon: "ph-user-sound"
+			}).done(function () {
+				$.post(url);
+			});
+		});
+
+		$(".js-cheer").click(function () {
+			$.post(window.ganjaConfig.basePath + "/api/cheer/" + $(this).data("cheer"));
+		});
+
+		$("#volume-slider").on(
+			"input",
+			debounce(function (event) {
+				const value = this.value;
+				$.post(window.ganjaConfig.basePath + "/api/volume/" + value);
+			}, 500)
+		);
+
+		function notifyKeyChanged(value) {
+			showNotification(
+				window.translations.keyChanged.replace("{label}", getSemitonesLabel(value)),
+				"is-success"
+			);
+		}
+
+		// Playing: transpose the current song, with a confirm because it restarts it.
+		$("#submit-transpose").click(function () {
+			var value = $("#transpose").val();
+			window.confirmAction({
+				title: window.translations.transposeTitle,
+				message: window.translations.confirmTranspose.replace("{label}", getSemitonesLabel(value)),
+				confirmLabel: window.translations.transposeAction,
+				confirmIcon: "ph-music-notes"
+			}).done(function () {
+				$.post(window.ganjaConfig.basePath + "/api/transpose/" + value)
+					.done(function () { notifyKeyChanged(value); });
+			}).always(function () {
+				// Slider springs back whether or not the change was made.
+				setTranspose("#transpose", "#semitones-label", 0);
+			});
+		});
+
+		// Pending: pre-set the cued song's key. Nothing is playing to restart, so
+		// no confirm, and it posts to the queue rather than the live transposer.
+		$("#submit-pending-transpose").click(function () {
+			var value = $("#pending-transpose").val();
+			$.post(window.ganjaConfig.basePath + "/api/queue/pitch?song="
+				+ encodeURIComponent(focusPendingFile) + "&semitones=" + value)
+				.done(function () { notifyKeyChanged(value); });
+		});
+
+		// The mode buttons are rebuilt on every update, so they are delegated.
+		$("#lyrics-control").on("click", ".js-lyrics-mode", function () {
+			$.post(window.ganjaConfig.basePath + "/api/lyrics/mode/" + $(this).data("mode"));
+		});
+		$("#lyrics-control").on("click", ".js-lyrics-retry", function () {
+			$.post(window.ganjaConfig.basePath + "/api/lyrics/retry");
+		});
+		$("#notes-control").on("click", ".js-notes-guide", function () {
+			$.post(window.ganjaConfig.basePath + "/api/notes/guide/" + $(this).data("state"));
+		});
+		$("#notes-control").on("click", ".js-notes-retry", function () {
+			$.post(window.ganjaConfig.basePath + "/api/notes/retry");
+		});
+		$(".js-lyrics-nudge").click(function () {
+			$.post(window.ganjaConfig.basePath + "/api/lyrics/nudge?seconds=" + $(this).data("seconds"));
+		});
+
+		$("#pause-resume").click(function () {
+			$.post(window.ganjaConfig.basePath + "/api/pause");
+			// Ahead of the server's word, so a press is felt at once.
+			setPauseIcon($("#pause-resume .ph").hasClass("ph-play"));
+		});
+
+		// Start the cued song in the key set on the pending slider, so the one
+		// transcode runs in the chosen key.
+		$("#start-song").click(function () {
+			var basePath = window.ganjaConfig.basePath;
+			var semitones = $("#pending-transpose").val();
+			$.post(basePath + "/api/queue/pitch?song="
+				+ encodeURIComponent(focusPendingFile) + "&semitones=" + semitones)
+				.always(function () {
+					$.post(basePath + "/api/play");
+				});
+		});
+
+		$("#vol-up").click(function () {
+			$.post(window.ganjaConfig.basePath + "/api/vol_up");
+		});
+
+		$("#vol-down").click(function () {
+			$.post(window.ganjaConfig.basePath + "/api/vol_down");
+		});
+
+		$("#restart").click(function () {
+			window.confirmAction({
+				title: window.translations.restartTitle,
+				message: window.translations.confirmRestartTrack,
+				confirmLabel: window.translations.restartAction,
+				confirmIcon: "ph-arrow-counter-clockwise"
+			}).done(function () {
+				$.post(window.ganjaConfig.basePath + "/api/restart");
+			});
+		});
+
+		// Playing: skipping stops a song mid-play, so it confirms first.
+		$("#skip").click(function () {
+			window.confirmAction({
+				title: window.translations.skipTitle,
+				message: window.translations.confirmSkipTrack,
+				confirmLabel: window.translations.skipAction,
+				confirmIcon: "ph-skip-forward"
+			}).done(function () {
+				$.post(window.ganjaConfig.basePath + "/api/skip");
+			});
+		});
+
+		// Pending: the cued song has not played, so skipping just drops it from the
+		// queue with no confirm, matching the queue page's delete.
+		$("#pending-skip").click(function () {
+			$.post(window.ganjaConfig.basePath + "/api/skip");
+		});
+
+		$(".js-semitones-info").click(function () {
+			showNotification(window.translations.semitonesInfo, "is-info", 10000);
+		});
+
+		applyHeading();
+
+		//for first time load of splash screen
+		loadNowPlaying();
+		//for pushed updates to now playing state
+		window.onPageSocket("now_playing", (np) => handleNowPlaying(np));
+		// The splash's video beacons its position to the room once a second; drive
+		// the bar from it between the coarser now_playing seeds.
+		window.onPageSocket("playback_position", function (position) {
+			if (npPlaying && npDuration) renderBar(position, npDuration, false);
+		});
+
+		document.addEventListener("visibilitychange", function () {
+			if (document.visibilityState === "visible") {
+				loadNowPlaying();
+				if (!window.socket.connected) {
+					// Reconnect the existing socket; io() would orphan base.html's handlers.
+					window.socket.connect();
+				}
+			}
+		});
+
+		{% if admin and mic_available %}
+		// Mic volume controls (live adjustment for enabled mics)
+		window.onPageSocket("mic_devices_state", function(devices) {
+			var enabled = devices.filter(function(d) { return d.enabled; });
+			if (enabled.length === 0) {
+				$(".mic-live-panel").hide();
+				return;
+			}
+			var list = $(".mic-live-list");
+			list.empty();
+			enabled.forEach(function(dev) {
+				var escaped = $('<span>').text(dev.label).html();
+				list.append(
+					'<div class="slider-row">' +
+						'<span class="is-truncated">' + escaped + '</span>' +
+						'<input type="range" min="0" max="2" step="0.05" value="' + dev.volume + '" ' +
+							'class="mic-live-volume" data-device-id="' + dev.deviceId + '" data-label="' + escaped + '" ' +
+							'aria-label="' + escaped + '" />' +
+					'</div>'
+				);
+			});
+			$(".mic-live-panel").show();
+		});
+
+		window.onPageSocket("mic_update", function(data) {
+			if (!data.enabled) {
+				$(".mic-live-volume").filter(function() {
+					return $(this).data("device-id") === data.deviceId;
+				}).closest(".slider-row").remove();
+				if ($(".mic-live-list").children().length === 0) {
+					$(".mic-live-panel").hide();
+				}
+			} else {
+				var slider = $(".mic-live-volume").filter(function() {
+					return $(this).data("device-id") === data.deviceId;
+				});
+				if (slider.length) slider.val(data.volume);
+			}
+		});
+
+		$(document).on("input", ".mic-live-volume", debounce(function() {
+			var deviceId = $(this).data("device-id");
+			var label = $(this).data("label");
+			var volume = parseFloat($(this).val());
+			window.socket.emit("mic_update", {
+				deviceId: deviceId, label: label, enabled: true, volume: volume
+			});
+		}, 300));
+
+		// Request mic state on load
+		window.socket.emit("request_mic_devices");
+		{% endif %}
+	});
+</script>
+{% endblock %} {% block heading %}<span id="page-heading">{{ title }}</span>{% endblock %}
+
+{% block content %}
+
+{# The faders button that reveals advanced_panel. Gated on the same features as the panel. #}
+{% macro advanced_toggle(playing=false) %}
+{% if playing or is_transpose_enabled or mic_available %}
+{# MSG: Title text on the icon that reveals the key and microphone controls. #}
+<button class="button is-icon js-show-advanced" aria-expanded="false" title="{{ _('Audio settings') }}">
+	<span class="icon"><i class="ph ph-faders-horizontal"></i></span>
+</button>
+{% endif %}
+{% endmacro %}
+
+{# The key + mic controls, shared by a playing and a waiting song. prefix
+   namespaces the key control's ids per state. #}
+{% macro advanced_panel(prefix="") %}
+{% set playing = not prefix %}
+{% if playing or is_transpose_enabled or mic_available %}
+<div class="js-advanced-panel" style="display: none">
+	{% if is_transpose_enabled %}
+	<div class="control-row">
+		<div>
+			{# MSG: Title of a control to change the key/pitch of the playing song. #}
+			<h3>{% trans %}Change key{% endtrans %}</h3>
+			<a class="js-semitones-info"><span class="icon"><i class="ph ph-info" title="Info"></i></span></a>
+		</div>
+		<strong id="{{ prefix }}semitones-label"></strong>
+	</div>
+	<div class="slider-row">
+		<input type="range" min="-12" max="12" value="0" id="{{ prefix }}transpose"
+			aria-label="{{ _('Change key') | forceescape }}" />
+		<button id="submit-{{ prefix }}transpose" class="button is-small">
+			{# MSG: Label on the button to confirm the change in key/pitch of the playing song. #} {% trans %}Change{% endtrans %}
+		</button>
+	</div>
+	<p id="{{ prefix }}key-advice" class="key-advice hint"></p>
+	{% endif %}
+
+	{% if playing %}
+	<div class="control-row">
+		{# MSG: Title of a control to play the song faster or slower. #}
+		<h3>{% trans %}Tempo{% endtrans %}</h3>
+		<strong id="tempo-label">100%</strong>
+	</div>
+	<div class="slider-row">
+		<input type="range" min="{{ min_tempo }}" max="{{ max_tempo }}" step="5" value="100" id="tempo"
+			aria-label="{{ _('Tempo') | forceescape }}" />
+	</div>
+	<div id="guide-vocals-control" class="control-row" style="display: none">
+		{# MSG: Title of a control for how loud the original singer is heard, to sing along to. #}
+		<h3>{% trans %}Guide vocals{% endtrans %}</h3>
+		<div class="segments">
+			<button class="button is-small js-guide-vocals" data-percent="0">{% trans %}Off{% endtrans %}</button>
+			{# MSG: Guide vocals setting: the original singer is heard quietly. #}
+			<button class="button is-small js-guide-vocals" data-percent="25">{% trans %}Quiet{% endtrans %}</button>
+			{# MSG: Guide vocals setting: the original singer is heard loudly. #}
+			<button class="button is-small js-guide-vocals" data-percent="70">{% trans %}Loud{% endtrans %}</button>
+		</div>
+	</div>
+	{% endif %}
+
+	{# Mic volume is state-independent; class not id so both panels share the handlers. #}
+	{% if mic_available %}
+	<div class="mic-live-panel" style="display: none">
+		<div class="control-row"><h3>{% trans %}Microphones{% endtrans %}</h3></div>
+		<div class="mic-live-list"></div>
+	</div>
+	{% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+
+{# Newcomer welcome: shown until this device has joined, and on the idle screen.
+   The big "Welcome to ..." sits in the page heading; this is the Join button
+   and, under it, the playback state (see applyHeading). #}
+<div id="newcomer" style="display: none">
+	<a class="button is-primary is-large js-open-identity" id="newcomer-join">
+		<span class="icon"><i class="ph ph-user-circle"></i></span>
+		{# MSG: Button a guest taps to give their name and join in. #}
+		<span>{% trans %}Join in to sing{% endtrans %}</span>
+	</a>
+	<p id="newcomer-state"></p>
+</div>
+
+{# One song, always in the same place, moving through its lifecycle: waiting,
+   then playing. #}
+<section id="stage" class="card stage" style="display: none">
+	<div id="focus-song"></div>
+
+	{# An empty track before playback, filling once a position and duration arrive. #}
+	<div id="np-progress">
+		<div class="np-bar" role="progressbar" aria-valuemin="0" aria-valuenow="0">
+			<div class="np-bar-fill"></div>
+		</div>
+		<div class="np-times">
+			<span class="np-elapsed">0:00</span>
+			<span class="np-remaining"></span>
+		</div>
+	</div>
+
+	{% if admin %}
+	<div id="focus-playing" style="display: none">
+		<div class="transport">
+			{# MSG: Title attribute on the button to restart the current song. #}
+			<button id="restart" class="button is-icon" title="{{ _('Restart song') }}"><i class="ph ph-skip-back"></i></button>
+			{# MSG: Title attribute on the button to play or pause the current song. #}
+			<button id="pause-resume" class="button is-icon is-play is-primary" title="{{ _('Play/Pause') }}"><i class="ph ph-pause"></i></button>
+			{# MSG: Title attribute on the button to skip to the next song. #}
+			<button id="skip" class="button is-icon" title="{{ _('Stop current song') }}"><i class="ph ph-skip-forward"></i></button>
+		</div>
+		<div class="volume">
+			<button id="vol-down" class="button is-icon is-quiet" aria-label="{{ _('Volume') | forceescape }} -"><span class="icon"><i class="ph ph-speaker-low"></i></span></button>
+			<input type="range" min="0" max="1" value="{{ volume|default(0.85) }}" step="0.025" id="volume-slider"
+				aria-label="{{ _('Volume') | forceescape }}" />
+			<button id="vol-up" class="button is-icon is-quiet" aria-label="{{ _('Volume') | forceescape }} +"><span class="icon"><i class="ph ph-speaker-high"></i></span></button>
+			{{ advanced_toggle(playing=true) }}
+		</div>
+		{{ advanced_panel() }}
+	</div>
+
+	{# Not playing yet (autoplay off): Start and Skip up front, with the key
+	   beside them because Start plays in it. #}
+	<div id="focus-pending" style="display: none">
+		<div class="pending-actions">
+			{# MSG: Button that starts the song waiting to play. #}
+			<button id="start-song" class="button is-primary">
+				<span class="icon"><i class="ph ph-play"></i></span><span>{% trans %}Start{% endtrans %}</span>
+			</button>
+			{# MSG: Button that drops the waiting song without playing it. #}
+			<button id="pending-skip" class="button">
+				<span class="icon"><i class="ph ph-skip-forward"></i></span><span>{% trans %}Skip{% endtrans %}</span>
+			</button>
+			{{ advanced_toggle() }}
+		</div>
+		{{ advanced_panel(prefix="pending-") }}
+	</div>
+	{% endif %}
+</section>
+
+{# Everyone's: cheers for whoever is singing, floating up the TV. #}
+<section id="cheer-control" class="card" style="display: none">
+	{# MSG: Label for the buttons that send applause and the like to the TV. #}
+	<h2>{% trans %}Cheer{% endtrans %}</h2>
+	<div class="cheers">
+		{% for cheer, icon, label in [
+			("applause", "ph-hands-clapping", _("Applause")),
+			("heart", "ph-heart", _("Heart")),
+			("fire", "ph-fire", _("Fire")),
+			("star", "ph-star", _("Star"))] %}
+		<button class="button is-{{ cheer }} js-cheer" data-cheer="{{ cheer }}" title="{{ label | forceescape }}" aria-label="{{ label | forceescape }}">
+			<i class="ph {{ icon }}"></i>
+		</button>
+		{% endfor %}
+	</div>
+</section>
+
+{# Everyone's to choose: these change what the TV shows, not what plays. #}
+<section id="tv-controls" class="card" style="display: none">
+	{# Generated lyrics, for videos that show none. #}
+	<div id="lyrics-control" style="display: none">
+		<div class="control-row">
+			<span>
+				<span class="icon"><i class="ph ph-subtitles"></i></span>
+				{# MSG: Label for the control that shows lyrics on the TV for a video without them. #}
+				<span>{% trans %}Lyrics{% endtrans %}</span>
+			</span>
+			<div id="lyrics-modes" class="segments"></div>
+		</div>
+		<p id="lyrics-status" class="hint"></p>
+	</div>
+	{# The note guide: the melody as bars on the TV, with each singer's pitch. #}
+	<div id="notes-control" style="display: none">
+		<div class="control-row">
+			<span>
+				<span class="icon"><i class="ph ph-music-notes"></i></span>
+				{# MSG: Label for the control that shows the melody's notes and each singer's pitch on the TV. #}
+				<span>{% trans %}Notes{% endtrans %}</span>
+			</span>
+			<div class="segments">
+				{# MSG: Note guide setting: hidden. #}
+				<button class="button is-small js-notes-guide" data-state="off">{% trans %}Off{% endtrans %}</button>
+				{# MSG: Note guide setting: shown. #}
+				<button class="button is-small js-notes-guide" data-state="on">{% trans %}On{% endtrans %}</button>
+			</div>
+		</div>
+		<p id="notes-status" class="hint"></p>
+	</div>
+	<div id="lyrics-timing" class="control-row" style="display: none">
+		{# MSG: Button that makes the lyrics and note bars on the TV come sooner. #}
+		<button class="button is-small js-lyrics-nudge" data-seconds="-0.5">{% trans %}Earlier{% endtrans %}</button>
+		<span id="lyrics-offset"></span>
+		{# MSG: Button that makes the lyrics and note bars on the TV come later. #}
+		<button class="button is-small js-lyrics-nudge" data-seconds="0.5">{% trans %}Later{% endtrans %}</button>
+	</div>
+</section>
+
+{# The idle ways-in, shown only when nothing is playing and nothing is queued.
+   Not admin-gated - a guest needs these most. #}
+{% set song_count_display = "{:,}".format(song_count) %}
+<div id="home-signpost" class="ways-in" style="display: none">
+	<a class="way-in" href="{{ url_for('files.browse') }}">
+		<span class="icon"><i class="ph ph-vinyl-record"></i></span>
+		{# MSG: Idle-screen link to browse the library; the song count invites a choice. #}
+		<span>{% trans count=song_count_display %}Choose from {{ count }} songs{% endtrans %}</span>
+		<span class="icon"><i class="ph ph-caret-right"></i></span>
+	</a>
+	<a class="way-in" href="{{ url_for('search.search') }}">
+		<span class="icon"><i class="ph ph-music-notes-plus"></i></span>
+		{# MSG: Idle-screen link to the page used to get new songs into the library. #}
+		<span>{% trans %}Add a song{% endtrans %}</span>
+		<span class="icon"><i class="ph ph-caret-right"></i></span>
+	</a>
+</div>
+
+<section id="next-song" class="card" style="display: none">
+	<h2>{# MSG: Title for the section displaying the next song to be played. #} {% trans %}Next song{% endtrans %}</h2>
+	<p id="up-next-title" class="row-title"></p>
+	<p class="row-sub"><span class="icon is-small"><i class="ph ph-microphone-stage"></i></span><span id="up-next-singer"></span></p>
+</section>
+
+{% endblock %}

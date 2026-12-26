@@ -11,9 +11,9 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
-from pikaraoke.pipeline.config import DEREVERB_MODEL, SEPARATION_MODEL, WhisperConfig
-from pikaraoke.pipeline.workers import calls, stem_worker, whisper_worker
-from pikaraoke.pipeline.workers.protocol import Cancelled
+from ganja.pipeline.config import DEREVERB_MODEL, SEPARATION_MODEL, WhisperConfig
+from ganja.pipeline.workers import calls, stem_worker, whisper_worker
+from ganja.pipeline.workers.protocol import Cancelled
 
 
 def _wav(path, samples, rate=16000):

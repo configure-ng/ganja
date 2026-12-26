@@ -31,7 +31,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 RUN uv pip install pip
 
 COPY docs ./docs
-COPY pikaraoke ./pikaraoke
+COPY ganja ./ganja
 
 # Final install of the package itself (fast)
 RUN uv pip install --no-cache-dir --no-deps .
@@ -39,21 +39,21 @@ RUN uv pip install --no-cache-dir --no-deps .
 # Set up volumes and ports
 
 # Create a non-root user to run as
-RUN adduser -D -u 1000 pikaraoke
+RUN adduser -D -u 1000 ganja
 
 # Directories must exist prior to run, otherwise the local volume persistence won't work
-RUN mkdir -p /home/pikaraoke/.pikaraoke && \
-    mkdir -p /app/pikaraoke-songs && \
-    chown -R pikaraoke:pikaraoke /app/pikaraoke-songs /home/pikaraoke /app/.venv
+RUN mkdir -p /home/ganja/.ganja && \
+    mkdir -p /app/ganja-songs && \
+    chown -R ganja:ganja /app/ganja-songs /home/ganja /app/.venv
 
 # Set environment variables for the user
-ENV HOME=/home/pikaraoke
-USER pikaraoke
+ENV HOME=/home/ganja
+USER ganja
 
-VOLUME ["/app/pikaraoke-songs", "/home/pikaraoke/.pikaraoke"]
+VOLUME ["/app/ganja-songs", "/home/ganja/.ganja"]
 EXPOSE 5555
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
     CMD curl -f http://localhost:5555/ || exit 1
 
-ENTRYPOINT ["pikaraoke", "-d", "/app/pikaraoke-songs/", "--headless"]
+ENTRYPOINT ["ganja", "-d", "/app/ganja-songs/", "--headless"]

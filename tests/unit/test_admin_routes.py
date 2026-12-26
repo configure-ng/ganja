@@ -9,13 +9,13 @@ import pytest
 from flask import Flask
 from flask_babel import Babel
 
-from pikaraoke.lib.admin_auth import AdminAuth
-from pikaraoke.lib.auth import install_auth_gate, public
-from pikaraoke.lib.login_throttle import LoginThrottle
-from pikaraoke.lib.preference_manager import PreferenceManager
-from pikaraoke.routes.admin import admin_bp, delayed_halt
-from pikaraoke.routes.auth_api import auth_api_bp
-from pikaraoke.routes.library_api import library_bp
+from ganja.lib.admin_auth import AdminAuth
+from ganja.lib.auth import install_auth_gate, public
+from ganja.lib.login_throttle import LoginThrottle
+from ganja.lib.preference_manager import PreferenceManager
+from ganja.routes.admin import admin_bp, delayed_halt
+from ganja.routes.auth_api import auth_api_bp
+from ganja.routes.library_api import library_bp
 
 PASSWORD = "hunter2"
 
@@ -68,7 +68,7 @@ class TestAdminCookieAttributes:
         assert "SameSite=Lax" in header
 
     def test_login_cookie_is_not_secure(self, client):
-        """PiKaraoke serves plain HTTP on a LAN; a Secure cookie would never come back."""
+        """Ganja serves plain HTTP on a LAN; a Secure cookie would never come back."""
         assert "Secure" not in _login(client).headers["Set-Cookie"]
 
     def test_login_cookie_does_not_contain_the_password(self, client):
@@ -219,8 +219,8 @@ def _halt(commands, *, refuse=(), missing=False):
         return subprocess.CompletedProcess(cmd, 1 if cmd in refuse else 0, "", "denied")
 
     with (
-        patch("pikaraoke.routes.admin.time.sleep"),
-        patch("pikaraoke.routes.admin.subprocess.run", side_effect=run),
+        patch("ganja.routes.admin.time.sleep"),
+        patch("ganja.routes.admin.subprocess.run", side_effect=run),
     ):
         delayed_halt(k, [("Halting", cmd) for cmd in commands], "refused")
     return k, ran
