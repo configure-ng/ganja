@@ -172,6 +172,29 @@ def test_recent_songs_say_when_they_were_done(room):
     assert before <= room.manager.progress()["recent"][0]["finished"] <= time.time()
 
 
+def test_a_song_being_processed_shows_how_far_it_is(room):
+    during = []
+    room.manager._lyric_stages[0].effect = lambda ctx: during.append(
+        room.manager.progress()["active"]
+    )
+    room.manager.request(SONG)
+    room.work()
+
+    assert 0 <= during[0]["percent"] < 100 and during[0]["seconds_left"] > 0
+
+
+def test_only_songs_processed_whole_teach_how_long_it_takes(tmp_path):
+    room = _Room(tmp_path, fail="cancel_lyrics")
+    room.manager.request(SONG)
+    room.work()
+    assert room.db.get_metadata("processing_step_rates") is None
+
+    room.manager._lyric_stages[0].effect = None
+    room.manager.reprocess(SONG)
+    room.work()
+    assert room.db.get_metadata("processing_step_rates")
+
+
 def test_a_song_is_processed_once(room):
     room.manager.request(SONG)
     room.work()

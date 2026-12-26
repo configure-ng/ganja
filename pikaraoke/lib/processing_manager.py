@@ -32,6 +32,7 @@ from pikaraoke.lib.get_platform import get_song_files_directory
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
 from pikaraoke.lib.karaoke_file import Stems, find_stems
 from pikaraoke.lib.lyrics import NO_VOCALS_TITLE, in_thread, next_in_line
+from pikaraoke.lib.processing_estimate import ProcessingEstimate, Step, StepRates
 from pikaraoke.pipeline.config import PipelineConfig
 from pikaraoke.pipeline.context import (
     Background,
@@ -112,6 +113,7 @@ class _LogHandler(logging.Handler):
 class _Active:
     song: str
     cancel: CancelToken
+    estimate: ProcessingEstimate
     lyrics_choice: dict | None = None
     chart_only: bool = False
     started: float = field(default_factory=time.time)
@@ -141,8 +143,9 @@ class ProcessingManager:
         self._events = events
         self._workers = workers
         # The workers' output is added to it by whoever started them.
-        self.log = ProcessingLog(on_line=self._changed)
+        self.log = ProcessingLog(on_line=self._on_log_line)
         self._get_now_playing = get_now_playing
+        self._get_duration = get_duration
         self._display_name = display_name
         self._notify = notify
         self._is_enabled = is_enabled
@@ -164,6 +167,7 @@ class ProcessingManager:
             SaveLyricsStage(db),
         ]
         self._chart = NoteChartStage(db, workers)
+        self._rates = StepRates(db)
         self._is_available: bool | None = None
         self._pending: list[str] = []
         self._choices: dict[str, dict] = {}
@@ -325,8 +329,9 @@ class ProcessingManager:
                 "song": self._active.song,
                 "title": self._display_name(self._active.song),
                 "phase": phase.value if phase else None,
-                "percent": self.log.percent if phase in (Phase.SEPARATE, Phase.DEREVERB) else None,
+                "percent": self._active.estimate.percent(),
                 "seconds": round(time.time() - self._active.started),
+                "seconds_left": self._active.estimate.seconds_left(),
             }
         return {
             "available": self.available,
@@ -383,14 +388,20 @@ class ProcessingManager:
         record = {"song": song_path, "title": name, "lyrics": None, "chart": None, "error": None}
         chart_only = song_path in self._chart_only
         self._chart_only.discard(song_path)
+        song_seconds = self._get_duration(song_path)
+        steps = self._steps(song_path, chart_only)
+        estimate = ProcessingEstimate(self._rates.expected(steps, song_seconds))
         self._active = _Active(
-            song_path, CancelToken(on_phase=lambda _: self._changed()), lyrics_choice, chart_only
+            song_path, CancelToken(on_phase=self._on_phase), estimate, lyrics_choice, chart_only
         )
         self.log.percent = None
         self._changed()
         logging.info(f"Processing: {name}")
         try:
             record.update(self._run(song_path, lyrics_choice, chart_only))
+            if FAILED not in (record["lyrics"], record["chart"]):
+                estimate.finish()
+                self._rates.learn(estimate.took, song_seconds)
         except PipelineCancelled:
             logging.info(f"Processing: cancelled {name}")
             record["status"] = self._stopped_status(song_path)
@@ -408,6 +419,23 @@ class ProcessingManager:
             self._notify()
         # Its note chart, if it turned out not to be ours to make.
         self._events.emit("song_processed", song_path)
+
+    def _steps(self, song_path: str, chart_only: bool) -> list[Step]:
+        """What a song's run is to go through: vocals kept before are not
+        separated again."""
+        steps = [Step.EXTRACT]
+        if not self._stems(song_path):
+            steps.append(Step.SEPARATE)
+        return steps + ([Step.CHART_ONLY] if chart_only else [Step.LYRICS, Step.CHART])
+
+    def _on_phase(self, phase: Phase) -> None:
+        self._active.estimate.enter(phase)
+        self._changed()
+
+    def _on_log_line(self) -> None:
+        if self._active is not None and self.log.percent is not None:
+            self._active.estimate.bar_moved(self.log.percent)
+        self._changed()
 
     def _run(self, song_path: str, lyrics_choice: dict | None, chart_only: bool = False) -> dict:
         if (

@@ -30,6 +30,10 @@
 		save: {{ _('Saving the karaoke track') | tojson }},
 		// {# MSG: Processing step shown before the first step starts. #}
 		starting: {{ _('Starting') | tojson }},
+		// {# MSG: How long the song being processed still needs; {time} is minutes and seconds, like 1:20. #}
+		timeLeft: {{ _('About {time} left') | tojson }},
+		// {# MSG: Shown in place of the time left when a processing step outlasts its estimate. #}
+		takingLonger: {{ _('Taking longer than usual') | tojson }},
 		// {# MSG: Status of a song made into a karaoke track. #}
 		ready: {{ _('Karaoke track') | tojson }},
 		// {# MSG: Status of a song that had no lead vocals to take out. #}
@@ -120,16 +124,20 @@
 			.text(when.toLocaleString(undefined, options));
 	}
 
+	function clockTime(seconds) {
+		return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+	}
+
 	function renderActive(active) {
 		$("#active-box").toggleClass("is-hidden", !active);
 		if (!active) return;
 		$("#active-title").text(active.title);
 		$("#active-phase").text(processingText[active.phase || "starting"] || active.phase);
-		var minutes = Math.floor(active.seconds / 60);
-		$("#active-time").text(minutes + ":" + String(active.seconds % 60).padStart(2, "0"));
-		var $bar = $("#active-progress");
-		if (active.percent === null) $bar.removeAttr("value");
-		else $bar.attr("value", active.percent);
+		$("#active-time").text(clockTime(active.seconds));
+		$("#active-percent").text(active.percent + "%");
+		$("#active-left").text(active.seconds_left === null ? processingText.takingLonger
+			: processingText.timeLeft.replace("{time}", clockTime(Math.ceil(active.seconds_left))));
+		$("#active-progress").attr("value", active.percent);
 		$("#active-cancel").off("click").on("click", function () { cancelSong(active.song); });
 	}
 
@@ -289,7 +297,10 @@
 			<span class="icon"><i class="ph ph-x"></i></span>
 		</button>
 	</div>
-	<p id="active-phase" class="is-size-7 mb-2"></p>
+	<div class="is-flex is-justify-content-space-between is-gap-2 is-size-7 mb-2">
+		<span id="active-phase"></span>
+		<span><span id="active-left" class="has-text-grey"></span> <strong id="active-percent"></strong></span>
+	</div>
 	<progress id="active-progress" class="progress is-small is-primary" max="100"></progress>
 </div>
 
