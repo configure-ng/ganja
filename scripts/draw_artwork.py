@@ -349,6 +349,9 @@ def rasterize(svg: str, path: Path, width: int, height: int) -> None:
 def write_icons(tmp: Path) -> None:
     icons = STATIC / "icons"
     rasterize(icon(), icons / "logo.png", 256, 256)
+    images = STATIC / "images"
+    # The browser tab's copy, as not every browser takes an SVG there.
+    rasterize((images / "app-icon.svg").read_text(), images / "app-icon.png", 256, 256)
     big = tmp / "icon.png"
     rasterize(icon(), big, 1024, 1024)
     sizes = "icon:auto-resize=256,128,96,64,48,32,24,16"
