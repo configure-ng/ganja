@@ -70,14 +70,14 @@
 		}
 		if (play.score !== null) {
 			return (
-				'<span class="has-text-success has-text-weight-semibold" title="' +
+				'<span class="tag is-success" title="' +
 				escapeHtml(historyText.score) + '">' + play.score + "</span>"
 			);
 		}
 		if (!wasSkipped(play)) {
-			return statusIcon("ph-check", "has-text-success", historyText.played);
+			return statusIcon("ph-check", historyText.played);
 		}
-		return statusIcon("ph-skip-forward", "has-text-grey-light", historyText.skipped);
+		return statusIcon("ph-skip-forward", historyText.skipped);
 	}
 
 	// The log only knows the song is unended; playing-vs-paused is the live player's.
@@ -98,9 +98,9 @@
 
 	// The labels are translator-controlled rather than user input, but they land
 	// in an attribute here, where an apostrophe would close it early.
-	function statusIcon(glyph, colour, label) {
+	function statusIcon(glyph, label) {
 		return (
-			'<span class="icon ' + colour + '" title="' + escapeHtml(label) + '">' +
+			'<span class="icon" title="' + escapeHtml(label) + '">' +
 			'<i class="ph ' + glyph + '"></i></span>'
 		);
 	}
@@ -127,16 +127,16 @@
 	// `active` is whether this column is already the filter. It then renders as
 	// plain text: every row carries the same value, and a link back to the page
 	// you are on is nothing but noise. The chip above the table is the way out.
-	function filterCell(value, params, active) {
+	function filterCell(column, value, params, active) {
 		var text = escapeHtml(value);
 		if (active) {
-			return "<td>" + text + "</td>";
+			return '<td class="' + column + '">' + text + "</td>";
 		}
 		if (historySession) {
 			params.session = historySession;
 		}
 		var url = "{{ url_for('sessions.history') }}?" + $.param(params);
-		return '<td><a href="' + url + '">' + text + "</a></td>";
+		return '<td class="' + column + '"><a href="' + url + '">' + text + "</a></td>";
 	}
 
 	function loadPlays() {
@@ -183,15 +183,16 @@
 					return (
 						'<tr class="' + (wasSkipped(play) ? "is-skipped" : "") + '">' +
 							whenCell(play.played_at) +
-							filterCell(play.performer, { performer: play.performer }, historyPerformer) +
+							filterCell("col-singer", play.performer, { performer: play.performer }, historyPerformer) +
 							filterCell(
+								"col-song",
 								play.song,
 								{ song: play.song, youtube_id: play.youtube_id || "" },
 								historySong || historyYoutubeId
 							) +
-							'<td class="has-text-centered' + (play.has_ended ? '' : ' js-live-status') + '">' + playStatus(play) + "</td>" +
-							'<td class="has-text-right action-cell">' +
-								'<a class="has-text-grey-light row-options-btn" data-id="' + play.id +
+							'<td class="play-status' + (play.has_ended ? '' : ' js-live-status') + '">' + playStatus(play) + "</td>" +
+							'<td class="col-menu">' +
+								'<a class="row-action row-options-btn" data-id="' + play.id +
 									'" data-song="' + escapeHtml(play.song) +
 									'" data-path="' + escapeHtml(play.file_path) +
 									'" data-starred="' + (play.starred ? "1" : "0") +
@@ -233,17 +234,16 @@
 
 	// One mic's score: its qualities as bars, as on the TV's score screen.
 	function renderMicScore(mic) {
-		var $mic = $("<div>").addClass("panel-block is-block py-3");
-		$("<p>").addClass("has-text-weight-semibold mb-2").text(mic.name + ": " + mic.score).appendTo($mic);
+		var $mic = $("<div>").addClass("play-score");
+		$("<strong>").text(mic.name + ": " + mic.score).appendTo($mic);
 		mic.qualities.forEach(function (quality) {
-			$("<div>").addClass("is-flex is-align-items-center is-size-7 mb-1").append(
-				$("<span>").addClass("play-quality").text(quality.label),
-				$("<progress>").addClass("progress is-success is-small is-flex-grow-1 mx-2 mb-0")
-					.attr({ value: quality.value, max: 100 }),
+			$("<div>").addClass("play-quality").append(
+				$("<span>").text(quality.label),
+				$("<progress>").addClass("progress").attr({ value: quality.value, max: 100 }),
 				$("<span>").text(quality.value)
 			).appendTo($mic);
 		});
-		$("<p>").addClass("is-size-7 has-text-grey-light mt-2 mb-0").text(mic.facts.join(" \u00b7 ")).appendTo($mic);
+		$("<p>").addClass("help").text(mic.facts.join(" \u00b7 ")).appendTo($mic);
 		return $mic;
 	}
 
@@ -362,87 +362,25 @@
 </script>
 {% endblock %}
 
-{% block header %}
-<style>
-	/* A skipped song stays on the record but was never a performance, so the row
-	   reads in the same grey as the marker saying so. The options trigger is
-	   unaffected -- Bulma's colour helpers are !important -- which is right: the
-	   actions on a skipped row are as available as on any other. */
-	#play-log tr.is-skipped td {
-		color: var(--bulma-grey-light);
-	}
-	/* Widths are declared here rather than left to the contents: the song column
-	   is the only one without one, so it absorbs the slack and the three columns
-	   beside it keep a usable share whatever gets sung. The status column is
-	   sized to its glyph: its header is screen-reader-only, so the word does
-	   not widen it. */
-	/* A cell here is a time or a date, never both, so the column is sized for
-	   "7:57 am" or "31 Jul" rather than for the pair. Only a row from another
-	   year is longer, and it wraps. */
-	#play-log .col-when {
-		width: 5em;
-	}
-	#play-log .col-performer {
-		width: 20%;
-	}
-	#play-log .col-status {
-		width: 2em;
-	}
-	#play-log .col-options {
-		width: 2.25em;
-	}
-	/* The labels line up, so the bars beside them start together. */
-	.play-quality {
-		width: 7em;
-	}
-	.status-playing {
-		width: 18px;
-		height: auto;
-		vertical-align: middle;
-	}
-	/* A phone keeps the columns rather than stacking each play into a card: the
-	   header row is the only thing saying what these values are, and sorting
-	   belongs on it. Room is found by letting the performer and song columns
-	   wrap (the timestamp is already down to a bare time -- see whenLabel). */
-	@media screen and (max-width: 600px) {
-		#play-log .col-when {
-			width: 4.2em;
-		}
-		#play-log .col-performer {
-			width: 22%;
-		}
-		#play-log .col-status {
-			width: 2em;
-		}
-		#play-log .col-options {
-			width: 2.25em;
-		}
-		#play-log td.when {
-			color: var(--bulma-grey-light);
-		}
-	}
-</style>
-{% endblock %}
-
 {% block content %}
 
 {% include 'partials/session_filter.html' %}
 
-<div class="is-flex is-align-items-center is-flex-wrap-wrap is-row-gap-1 is-column-gap-1.5 mb-2">
+<div class="toolbar">
 	{% if selected_performer %}
 	{# Reached from a name on the rankings or in a session's singer list:
 	   performers grow without bound, so unlike the session filter there is no
 	   dropdown to pick one from or to set it back to "everyone". The chip is the
 	   only way out, and it clears the performer alone, keeping the session. #}
-	<span class="is-flex is-align-items-center">
+	<span>
 		{# MSG: Label before the name of the singer the play log is filtered to. #}
-		<span class="is-size-7 mr-2">{% trans %}Singer{% endtrans %}</span>
+		<span class="is-sr-only">{% trans %}Singer{% endtrans %}</span>
 		<span class="tag">
 			{{ selected_performer }}
 			{# Drops this filter and keeps every other, so clearing one of two chips
 			   leaves the log narrowed by the one still on screen. #}
 			{# MSG: Button which stops filtering the play log to one singer. #}
-			<a class="delete is-small" href="{{ url_for('sessions.history',
+			<a class="delete" href="{{ url_for('sessions.history',
 					session=selected_session or None, song=selected_song or None,
 					youtube_id=selected_youtube_id or None) }}"
 				aria-label="{{ _('Show all singers') | forceescape }}"></a>
@@ -454,13 +392,13 @@
 	{# Reached from a title, in the log itself or on the rankings, and answering
 	   "who sang this". The id alongside it is what makes the list agree with the
 	   chart row it came from. #}
-	<span class="is-flex is-align-items-center">
+	<span>
 		{# MSG: Label before the name of the song the play log is filtered to. #}
-		<span class="is-size-7 mr-2">{% trans %}Song{% endtrans %}</span>
+		<span class="is-sr-only">{% trans %}Song{% endtrans %}</span>
 		<span class="tag">
 			{{ selected_song }}
 			{# MSG: Button which stops filtering the play log to one song. #}
-			<a class="delete is-small" href="{{ url_for('sessions.history',
+			<a class="delete" href="{{ url_for('sessions.history',
 					session=selected_session or None, performer=selected_performer or None) }}"
 				aria-label="{{ _('Show all songs') | forceescape }}"></a>
 		</span>
@@ -468,23 +406,15 @@
 	{% endif %}
 
 	{# Off by default, so the log shows every attempt. See hideSkippedPlays. #}
-	<label class="checkbox is-size-7 is-inline-flex is-align-items-center is-gap-0.5 ml-auto has-text-grey-light">
+	<label class="checkbox push-right">
 		<input type="checkbox" class="switch" id="hide-skipped" />
 		{# MSG: Checkbox which hides songs that were skipped before they finished. #}
 		{% trans %}Hide skipped{% endtrans %}
 	</label>
 </div>
 
-<table class="table is-striped history-table" id="play-log">
-	{# The song column is deliberately unsized: it takes whatever the others do
-	   not need, on a phone as much as on a desktop. #}
-	<colgroup>
-		<col class="col-when" />
-		<col class="col-performer" />
-		<col />
-		<col class="col-status" />
-		<col class="col-options" />
-	</colgroup>
+<div class="card table-card">
+<table class="table is-stacked" id="play-log">
 	<thead>
 		<tr>
 			{# MSG: Play log column header for when the song was played. #}
@@ -500,13 +430,13 @@
 				{% trans %}Song{% endtrans %}<span class="sort-arrow"></span>
 			</th>
 			{# MSG: Play log column header for whether the song was played through, skipped, or is still playing. #}
-			{# Screen-reader-only, so the glyph alone -- not the word -- sets the column width. #}
 			<th><span class="is-sr-only">{% trans %}Status{% endtrans %}</span></th>
 			<th></th>
 		</tr>
 	</thead>
 	<tbody id="plays-body"></tbody>
 </table>
+</div>
 
 {{ pager.pager_controls("plays") }}
 
@@ -514,28 +444,28 @@
 	<div class="modal-background"></div>
 	<div class="modal-card">
 		<header class="modal-card-head">
-			<p class="modal-card-title is-size-6 mb-0" id="play-modal-title"></p>
+			<p class="modal-card-title" id="play-modal-title"></p>
 			<button class="delete modal-close-btn" aria-label="close"></button>
 		</header>
 		<section class="modal-card-body">
 			<div id="play-score"></div>
-			<a id="opt-add-queue" class="panel-block py-3" href="#" data-action="queue">
-				<span class="icon has-text-success mr-2"><i class="ph ph-plus-circle"></i></span>
+			<a id="opt-add-queue" class="menu-item is-main" href="#" data-action="queue">
+				<span class="icon"><i class="ph ph-plus-circle"></i></span>
 				{# MSG: Menu item which adds the song from this play log entry to the queue. #}
 				{% trans %}Add to queue{% endtrans %}
 			</a>
 			{# Icon and label are set by setFavouriteItem() from the play's starred state. #}
-			<a id="opt-favourite-play" class="panel-block py-3" href="#" data-action="favourite">
-				<span class="icon mr-2"><i class="ph ph-plus"></i></span>
+			<a id="opt-favourite-play" class="menu-item" href="#" data-action="favourite">
+				<span class="icon"><i class="ph ph-plus"></i></span>
 				<span class="opt-fav-label"></span>
 			</a>
-			<span id="opt-song-gone" class="panel-block py-3 has-text-grey-light">
-				<span class="icon mr-2"><i class="ph ph-info"></i></span>
+			<span id="opt-song-gone" class="menu-item hint">
+				<span class="icon"><i class="ph ph-info"></i></span>
 				{# MSG: Shown in place of "add to queue" when the song has since been removed from the library. #}
 				{% trans %}This song is no longer in the library{% endtrans %}
 			</span>
-			<a id="opt-delete-play" class="panel-block py-3 has-text-danger" href="#" data-action="delete">
-				<span class="icon mr-2"><i class="ph ph-trash"></i></span>
+			<a id="opt-delete-play" class="menu-item is-danger" href="#" data-action="delete">
+				<span class="icon"><i class="ph ph-trash"></i></span>
 				{# MSG: Menu item which removes this entry from the play log. #}
 				{% trans %}Delete entry{% endtrans %}
 			</a>

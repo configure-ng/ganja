@@ -79,14 +79,14 @@
 
 	function statusTag(status) {
 		var colour = { ready: "is-success", instrumental: "is-info", failed: "is-danger", cancelled: "is-warning" };
-		return $("<span class='tag is-rounded'>")
-			.addClass(colour[status] || "is-light")
+		return $("<span class='tag'>")
+			.addClass(colour[status])
 			.text(processingText[status || "none"] || status);
 	}
 
 	function redoButton(song) {
 		// {# MSG: Button which processes a song again, with lyrics picked by the host. #}
-		return $("<button class='button is-small'>")
+		return $("<button class='button is-small is-icon'>")
 			.attr("title", {{ _('Redo') | tojson }})
 			.append("<span class='icon'><i class='ph ph-arrow-counter-clockwise'></i></span>")
 			.on("click", function () { openRedo(song); });
@@ -94,7 +94,7 @@
 
 	function cancelButton(song) {
 		// {# MSG: Button which stops processing a song, or takes it out of the waiting list. #}
-		return $("<button class='button is-small is-danger is-outlined'>")
+		return $("<button class='button is-small is-icon is-danger'>")
 			.attr("title", {{ _('Cancel') | tojson }})
 			.append("<span class='icon'><i class='ph ph-x'></i></span>")
 			.on("click", function () { cancelSong(song); });
@@ -106,8 +106,8 @@
 	}
 
 	function songRow(title, tags, buttons) {
-		var $row = $("<div class='is-flex is-align-items-center is-gap-2 py-2'>");
-		$row.append($("<span class='is-flex-grow-1'>").text(title));
+		var $row = $("<div class='task'>");
+		$row.append($("<span class='task-title'>").text(title));
 		tags.forEach(function (t) { $row.append(t); });
 		buttons.forEach(function (b) { $row.append(b); });
 		return $row;
@@ -119,7 +119,7 @@
 		var when = new Date(seconds * 1000);
 		var options = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
 		if (when.toDateString() !== new Date().toDateString()) $.extend(options, { day: "numeric", month: "short" });
-		return $("<time class='has-text-grey is-size-7 is-flex-shrink-0'>")
+		return $("<time class='hint'>")
 			.attr({ datetime: when.toISOString(), title: when.toLocaleString() })
 			.text(when.toLocaleString(undefined, options));
 	}
@@ -154,20 +154,20 @@
 		}
 
 		var $queued = $("#queued").empty();
-		if (!s.downloading.length && !s.queued.length) $queued.append($("<p class='has-text-grey'>").text(processingText.noQueue));
+		if (!s.downloading.length && !s.queued.length) $queued.append($("<p class='hint'>").text(processingText.noQueue));
 		s.downloading.forEach(function (d) {
 			var label = d.progress === null ? processingText.downloadWaiting
 				: processingText.downloading.replace("{percent}", Math.round(d.progress) + "%");
-			$queued.append(songRow(d.title, [$("<span class='tag is-rounded is-info is-light'>").text(label)], []));
+			$queued.append(songRow(d.title, [$("<span class='tag is-info'>").text(label)], []));
 		});
 		s.queued.forEach(function (q) { $queued.append(songRow(q.title, [], [cancelButton(q.song)])); });
 
 		var $recent = $("#recent").empty();
-		if (!s.recent.length) $recent.append($("<p class='has-text-grey'>").text(processingText.noRecent));
+		if (!s.recent.length) $recent.append($("<p class='hint'>").text(processingText.noRecent));
 		s.recent.forEach(function (r) {
 			var tags = [statusTag(r.status)];
-			if (r.lyrics === "failed") tags.push($("<span class='tag is-rounded is-warning is-light'>").text(processingText.lyricsFailed));
-			if (r.chart === "failed") tags.push($("<span class='tag is-rounded is-warning is-light'>").text(processingText.chartFailed));
+			if (r.lyrics === "failed") tags.push($("<span class='tag is-warning'>").text(processingText.lyricsFailed));
+			if (r.chart === "failed") tags.push($("<span class='tag is-warning'>").text(processingText.chartFailed));
 			var $row = songRow(r.title, tags, [redoButton(r.song)]).prepend(doneAt(r.finished));
 			if (r.error) $row.attr("title", r.error);
 			$recent.append($row);
@@ -214,9 +214,9 @@
 		if (!query) return;
 		$.get(geniusUrl, { q: query }).done(function (hits) {
 			var $hits = $("#genius-hits").empty();
-			if (!hits.length) $hits.append($("<p class='has-text-grey'>").text(processingText.noHits));
+			if (!hits.length) $hits.append($("<p class='hint'>").text(processingText.noHits));
 			hits.forEach(function (h) {
-				$hits.append($("<a class='panel-block'>").text(h.title + " - " + h.artist)
+				$hits.append($("<a class='menu-item'>").text(h.title + " - " + h.artist)
 					.on("click", function () { redo({ genius: h.id }); }));
 			});
 		});
@@ -227,9 +227,9 @@
 		if (!query) return;
 		$.get(libraryUrl, { q: query }).done(function (hits) {
 			var $hits = $("#library-hits").empty();
-			if (!hits.length) $hits.append($("<p class='has-text-grey'>").text(processingText.noLibraryHits));
+			if (!hits.length) $hits.append($("<p class='hint'>").text(processingText.noLibraryHits));
 			hits.forEach(function (h) {
-				$hits.append($("<a class='panel-block'>").text(h.title).on("click", function () { makeKaraoke(h.song); }));
+				$hits.append($("<a class='menu-item'>").text(h.title).on("click", function () { makeKaraoke(h.song); }));
 			});
 		});
 	}
@@ -270,77 +270,67 @@
 </script>
 {% endblock %}
 
-{% block header %}
-<style>
-	/* The log scrolls within its box; Bulma has no height-capped scroller. */
-	#processing-log {
-		max-height: 20rem;
-		overflow-y: auto;
-		white-space: pre-wrap;
-	}
-</style>
-{% endblock %}
-
 {% block content %}
 
-<div id="unavailable" class="notification is-warning is-light is-hidden">
+<div id="unavailable" class="notification is-warning is-hidden">
 	{# MSG: Shown on the processing page when the AI add-on is not installed. #}
 	{% trans %}Making karaoke tracks needs the AI add-on: install PiKaraoke with pip install "pikaraoke[ai]".{% endtrans %}
 </div>
 
-<div id="active-box" class="box is-hidden">
-	<div class="is-flex is-align-items-center is-gap-2 mb-2">
-		<strong id="active-title" class="is-flex-grow-1"></strong>
-		<span id="active-time" class="has-text-grey"></span>
+<div id="active-box" class="card is-hidden">
+	<div class="active-head">
+		<strong id="active-title" class="row-main"></strong>
 		{# MSG: Button which stops processing the song being processed. #}
-		<button id="active-cancel" class="button is-small is-danger is-outlined" title="{% trans %}Cancel{% endtrans %}">
+		<button id="active-cancel" class="button is-small is-icon is-danger" title="{% trans %}Cancel{% endtrans %}">
 			<span class="icon"><i class="ph ph-x"></i></span>
 		</button>
 	</div>
-	<div class="is-flex is-justify-content-space-between is-gap-2 is-size-7 mb-2">
-		<span id="active-phase"></span>
-		<span><span id="active-left" class="has-text-grey"></span> <strong id="active-percent"></strong></span>
+	<div class="active-head">
+		<strong id="active-percent"></strong>
+		<span id="active-left" class="push-right"></span>
 	</div>
-	<progress id="active-progress" class="progress is-small is-primary" max="100"></progress>
+	<progress id="active-progress" class="progress" max="100"></progress>
+	<div class="active-head hint">
+		<span id="active-phase"></span>
+		<span id="active-time" class="push-right"></span>
+	</div>
 </div>
 
-<div id="playing-box" class="box is-hidden">
+<div id="playing-box" class="card is-hidden">
 	{# MSG: Heading on the processing page for the song playing now. #}
-	<h2 class="title is-6 mb-2">{% trans %}Playing now{% endtrans %}</h2>
+	<h2>{% trans %}Playing now{% endtrans %}</h2>
 	<div id="playing"></div>
 </div>
 
-<div class="box">
+<div class="card">
 	{# MSG: Heading on the processing page for songs waiting to be processed. #}
-	<h2 class="title is-6 mb-2">{% trans %}Waiting{% endtrans %}</h2>
+	<h2>{% trans %}Waiting{% endtrans %}</h2>
 	<div id="queued"></div>
 </div>
 
-<div id="library-box" class="box">
+<div id="library-box" class="card">
 	{# MSG: Heading on the processing page for picking a library song, played as is, to make karaoke. #}
-	<h2 class="title is-6 mb-2">{% trans %}Make a library song karaoke{% endtrans %}</h2>
-	<div class="field has-addons">
-		<div class="control is-expanded">
+	<h2>{% trans %}Make a library song karaoke{% endtrans %}</h2>
+	<div class="search-box">
+		<div class="control">
 			{# MSG: Placeholder of the search for a library song to make karaoke. #}
 			<input id="library-query" class="input" type="text" placeholder="{% trans %}Search your songs{% endtrans %}" />
 		</div>
-		<div class="control">
-			<button id="library-go" class="button"><span class="icon"><i class="ph ph-magnifying-glass"></i></span></button>
-		</div>
+		<button id="library-go" class="button is-icon"><span class="icon"><i class="ph ph-magnifying-glass"></i></span></button>
 	</div>
-	<div id="library-hits" class="panel"></div>
+	<div id="library-hits" class="hits"></div>
 </div>
 
-<div class="box">
+<div class="card">
 	{# MSG: Heading on the processing page for songs processed lately. #}
-	<h2 class="title is-6 mb-2">{% trans %}Done lately{% endtrans %}</h2>
+	<h2>{% trans %}Done lately{% endtrans %}</h2>
 	<div id="recent"></div>
 </div>
 
-<div class="box">
+<div class="card">
 	{# MSG: Heading on the processing page for the AI add-on's log output. #}
-	<h2 class="title is-6 mb-2">{% trans %}Log{% endtrans %}</h2>
-	<pre id="processing-log" class="is-size-7 p-2"></pre>
+	<h2>{% trans %}Log{% endtrans %}</h2>
+	<pre id="processing-log"></pre>
 </div>
 
 <div id="redo-modal" class="modal">
@@ -355,7 +345,7 @@
 			<div class="field">
 				{# MSG: Label of the choice of where a song's lyrics come from when it is processed again. #}
 				<label class="label" for="redo-source">{% trans %}Lyrics from{% endtrans %}</label>
-				<div class="select is-fullwidth">
+				<div class="select">
 					<select id="redo-source">
 						{# MSG: Lyrics source: picked by themselves, as when the song was first processed. #}
 						<option value="">{% trans %}The best found{% endtrans %}</option>
@@ -371,18 +361,16 @@
 			<div id="genius-search" class="is-hidden">
 				{# MSG: Label of the Genius lyrics search in the process again dialog. #}
 				<label class="label" for="genius-query">{% trans %}Or lyrics from Genius{% endtrans %}</label>
-				<div class="field has-addons">
-					<div class="control is-expanded">
+				<div class="search-box">
+					<div class="control">
 						<input id="genius-query" class="input" type="text" />
 					</div>
-					<div class="control">
-						<button id="genius-go" class="button"><span class="icon"><i class="ph ph-magnifying-glass"></i></span></button>
-					</div>
+					<button id="genius-go" class="button is-icon"><span class="icon"><i class="ph ph-magnifying-glass"></i></span></button>
 				</div>
-				<div id="genius-hits" class="panel"></div>
+				<div id="genius-hits" class="hits"></div>
 			</div>
 		</section>
-		<footer class="modal-card-foot is-justify-content-flex-end is-gap-2">
+		<footer class="modal-card-foot">
 			{# MSG: Button which closes the process again dialog without doing anything. #}
 			<button id="redo-cancel" class="button">{% trans %}Close{% endtrans %}</button>
 			{# MSG: Button which processes the song again with the lyrics source picked. #}

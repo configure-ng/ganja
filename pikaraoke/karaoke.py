@@ -638,9 +638,8 @@ class Karaoke:
 
         Args:
             message: Notification message text.
-            color: Bulma color class (primary, warning, success, danger).
+            color: Name of the colour (primary, warning, success, danger).
         """
-        # Color should be bulma compatible: primary, warning, success, danger
         if self.preferences.get_or_default("hide_notifications"):
             return
         # The splash stacks notifications client-side, so the server just fires

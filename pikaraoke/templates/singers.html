@@ -156,7 +156,7 @@
 					: window.renderSingerAvatar({ name: s.name });
 			// Who the retired name folded into, muted beside the name.
 			var mergedNote = isTomb
-				? ' <span class="has-text-grey-light is-size-7 ml-2">' + escapeHtml(mergedLabel) + "</span>"
+				? '<span class="hint">' + escapeHtml(mergedLabel) + "</span>"
 				: "";
 			// A system name (Randomizer, Pikaraoke) is not a person: no checkbox, so
 			// it can be neither merged nor deleted, as rename already refuses it.
@@ -172,9 +172,8 @@
 					'" data-name="' + name + '">' +
 					'<td class="col-select">' + check + "</td>" +
 					'<td class="col-avatar">' + badge + "</td>" +
-					'<td class="col-name"><span class="singer-name' + (isTomb ? " is-italic" : "") +
-						'">' + name + "</span>" + mergedNote + "</td>" +
-					'<td class="col-plays has-text-right">' + s.play_count + "</td>" +
+					'<td class="col-name"><span class="singer-name">' + name + "</span>" + mergedNote + "</td>" +
+					'<td class="col-plays is-number">' + s.play_count + "</td>" +
 					added +
 				"</tr>"
 			);
@@ -228,14 +227,14 @@
 		var $choices = $("#merge-choices").empty();
 		names.forEach(function (n) {
 			var row = rosterByName[n];
-			var $label = $('<label class="merge-choice is-flex is-align-items-center is-gap-3 py-3 px-4 mb-2">');
+			var $label = $('<label class="merge-choice">');
 			$('<input type="radio" name="survivor">')
 				.attr("value", n)
 				.prop("checked", n === keep)
 				.appendTo($label);
-			var $detail = $('<span class="merge-choice-detail is-flex is-flex-direction-column">');
-			$('<span class="has-text-weight-semibold">').text(n).appendTo($detail);
-			$('<span class="is-size-7 has-text-grey">').text(playsMeta(row.play_count)).appendTo($detail);
+			var $detail = $('<span>');
+			$('<strong>').text(n).appendTo($detail);
+			$('<span class="hint">').text(playsMeta(row.play_count)).appendTo($detail);
 			$detail.appendTo($label);
 			$choices.append($label);
 		});
@@ -357,137 +356,31 @@
 </script>
 {% endblock %}
 
-{% block header %}
-<style>
-	/* A standing toolbar above the table rather than one that appears on the
-	   first tick, which read as a jump. Its buttons enable with the selection.
-	   Layout and spacing ride Bulma helpers in the markup; only the divider,
-	   which has no helper, stays here. */
-	#singer-action-bar {
-		border-bottom: 1px solid var(--bulma-border);
-	}
-	/* On a phone the action buttons collapse to their icons, freeing the row for
-	   a third action; each button's title carries the name the hidden label would,
-	   as the navbar does at its own width. */
-	@media screen and (max-width: 600px) {
-		#singer-action-bar .button > span:not(.icon) {
-			display: none;
-		}
-		/* Icon-only, so square: fixed width matching the is-small height. */
-		#singer-action-bar .button {
-			width: 2.5em;
-			height: 2.5em;
-			padding: 0;
-		}
-		#singer-action-bar .button .icon:first-child:not(:last-child) {
-			margin-inline: 0;
-		}
-	}
-	/* The checkbox, avatar and name open each row as one evenly spaced group:
-	   equal facing padding on each boundary, the avatar centred in its own
-	   column rather than left-aligned against the checkbox. The select header
-	   icon and the checkboxes beneath it centre on the same axis. */
-	#singer-list .col-select {
-		width: 2.25em;
-		text-align: center;
-		padding-right: 0.5em;
-	}
-	#singer-list .col-avatar {
-		width: 2.5em;
-		text-align: center;
-		padding-left: 0.5em;
-		padding-right: 0.5em;
-	}
-	/* Drop the shared avatar margin here so centring is not nudged off-axis. */
-	#singer-list .col-avatar .singer-avatar {
-		margin-right: 0;
-	}
-	#singer-list .col-name {
-		padding-left: 0.5em;
-	}
-	/* The app's tables are table-layout:fixed (custom.css), which turns every
-	   column width into a constant that has to track the label, the sort arrow,
-	   the body and two font sizes at once -- unmaintainable for the right-aligned
-	   sort columns here. This table opts into auto layout, so each column is
-	   exactly as wide as its content and the sort header right-aligns with the
-	   cells below at any font or translation. Name carries no width, so it is told
-	   to swallow the slack the others leave. */
-	#singer-list {
-		table-layout: auto;
-	}
-	#singer-list th.col-name {
-		width: 100%;
-	}
-	/* A time ("13:35") or a same-year date ("14 Jul") sits on one line; a
-	   cross-year date wraps rather than widening the column. */
-	#singer-list td.when {
-		text-align: right;
-	}
-	/* A merged singer is retired but kept -- like a skipped song on the play log,
-	   the row reads in grey, its name italic, and a switch hides the lot. */
-	.is-tombstone td {
-		color: var(--bulma-grey-light);
-	}
-	/* The confirmation line, readable rather than a dim grey on the dark card. */
-	#merge-summary {
-		color: var(--bulma-text);
-	}
-	/* The merge survivor is picked from two cards rather than a bare radio list,
-	   so which name is kept reads at a glance. */
-	.merge-choice {
-		border: 2px solid var(--bulma-border);
-		border-radius: var(--bulma-radius);
-		cursor: pointer;
-		transition: border-color 0.1s ease, background-color 0.1s ease;
-	}
-	.merge-choice:hover {
-		border-color: var(--bulma-link);
-	}
-	.merge-choice:has(input:checked) {
-		border-color: var(--bulma-success);
-		background-color: color-mix(in srgb, var(--bulma-success) 8%, transparent);
-	}
-	.merge-choice-detail {
-		line-height: 1.3;
-	}
-</style>
-{% endblock %}
-
 {% block content %}
 
-<div id="singer-action-bar" class="is-flex is-flex-wrap-wrap is-align-items-center is-gap-2 pb-3 mb-4">
+<div id="singer-action-bar" class="toolbar">
+	{# MSG: Button which merges two selected singers into one. #}
+	<button id="merge-btn" class="button is-small" title="{% trans %}Merge{% endtrans %}" disabled>
+		<span class="icon"><i class="ph ph-arrows-merge"></i></span>
+		<span>{% trans %}Merge{% endtrans %}</span>
+	</button>
+	{# MSG: Button which deletes the selected singers. #}
+	<button id="delete-btn" class="button is-small is-danger" title="{% trans %}Delete{% endtrans %}" disabled>
+		<span class="icon"><i class="ph ph-trash"></i></span>
+		<span>{% trans %}Delete{% endtrans %}</span>
+	</button>
+	<span id="selected-count" class="tag is-info is-hidden"></span>
 	{# Off by default, like Hide skipped on the play log: tombstones show, muted,
 	   until the operator clears them out and hides the rest. #}
-	<label class="checkbox is-size-7 is-inline-flex is-align-items-center is-gap-0.5 has-text-grey-light">
+	<label class="checkbox push-right">
 		<input type="checkbox" class="switch" id="hide-merged" />
 		{# MSG: Checkbox which hides singers that were merged into another. #}
 		{% trans %}Hide merged{% endtrans %}
 	</label>
-	<div class="is-flex is-align-items-center is-gap-2 ml-auto">
-		<span id="selected-count" class="tag is-rounded is-info is-hidden"></span>
-		<div class="is-flex is-gap-2">
-			{# MSG: Button which merges two selected singers into one. #}
-			<button id="merge-btn" class="button is-small" title="{% trans %}Merge{% endtrans %}" disabled>
-				<span class="icon"><i class="ph ph-arrows-merge"></i></span>
-				<span>{% trans %}Merge{% endtrans %}</span>
-			</button>
-			{# MSG: Button which deletes the selected singers. #}
-			<button id="delete-btn" class="button is-small is-danger" title="{% trans %}Delete{% endtrans %}" disabled>
-				<span class="icon"><i class="ph ph-trash"></i></span>
-				<span>{% trans %}Delete{% endtrans %}</span>
-			</button>
-		</div>
-	</div>
 </div>
 
-<table class="table is-striped history-table" id="singer-list">
-	<colgroup>
-		<col class="col-select" />
-		<col class="col-avatar" />
-		<col />
-		<col class="col-plays" />
-		<col class="col-when" />
-	</colgroup>
+<div class="card table-card">
+<table class="table is-stacked" id="singer-list">
 	<thead>
 		<tr>
 			<th class="col-select">
@@ -500,35 +393,36 @@
 			{# MSG: Singer list column header for the singer's name. #}
 			<th class="sortable col-name" data-sort="name">{% trans %}Name{% endtrans %}<span class="sort-arrow"></span></th>
 			{# MSG: Singer list column header for how many songs the singer has sung. #}
-			<th class="sortable has-text-right" data-sort="plays"><span class="sort-arrow"></span>{% trans %}Plays{% endtrans %}</th>
+			<th class="sortable is-number" data-sort="plays">{% trans %}Plays{% endtrans %}<span class="sort-arrow"></span></th>
 			{# MSG: Singer list column header for the date the singer first sang. #}
-			<th class="sortable has-text-right col-when" data-sort="added"><span class="sort-arrow"></span>{% trans %}Added{% endtrans %}</th>
+			<th class="sortable" data-sort="added">{% trans %}Added{% endtrans %}<span class="sort-arrow"></span></th>
 		</tr>
 	</thead>
 	<tbody id="singers-body"></tbody>
 </table>
+</div>
 
 {{ pager.pager_controls("singers") }}
 
 <div class="modal" id="merge-modal">
 	<div class="modal-background"></div>
-	<div class="modal-card is-prose">
+	<div class="modal-card">
 		<header class="modal-card-head">
-			<p class="modal-card-title is-size-6 mb-0">{% trans %}Merge singers{% endtrans %}</p>
+			<p class="modal-card-title">{% trans %}Merge singers{% endtrans %}</p>
 			<button class="delete modal-close-btn" aria-label="close"></button>
 		</header>
 		<section class="modal-card-body">
-			<p class="mb-4">{% trans %}Everything moves onto the name you keep.{% endtrans %}</p>
+			<p class="space-below">{% trans %}Everything moves onto the name you keep.{% endtrans %}</p>
 			<div id="merge-choices"></div>
-			<p id="merge-summary" class="mt-4"></p>
+			<p id="merge-summary" class="space-above"></p>
 			{# The same spaced, iconed irreversibility line the delete confirmation
 			   shows through confirmAction, here in the bespoke merge modal. #}
-			<p class="has-text-danger has-text-weight-medium mt-4 is-flex is-align-items-center is-gap-2">
+			<p class="warning-line">
 				<span class="icon"><i class="ph ph-warning" aria-hidden="true"></i></span>
 				<span>{% trans %}This cannot be undone.{% endtrans %}</span>
 			</p>
 		</section>
-		<footer class="modal-card-foot is-justify-content-flex-end">
+		<footer class="modal-card-foot">
 			<button class="button modal-close-btn">
 				{# MSG: Button cancelling the merge dialog. #}
 				{% trans %}Cancel{% endtrans %}

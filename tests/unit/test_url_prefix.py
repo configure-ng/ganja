@@ -94,7 +94,7 @@ def test_static_file_urls_work_with_base_path():
     import os
 
     css_path = os.path.join(
-        os.path.dirname(__file__), "..", "..", "pikaraoke", "static", "score.css"
+        os.path.dirname(__file__), "..", "..", "pikaraoke", "static", "splash.css"
     )
     with open(css_path, "r") as f:
         css_content = f.read()

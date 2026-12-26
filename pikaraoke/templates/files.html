@@ -60,38 +60,9 @@
 			});
 		{% endif %}
 
-		// --- A-Z strip ----------------------------------------------------
-		// On a phone the strip is fixed, so it has to be told where to sit: it
-		// starts level with the top of the Songs box and rides up with the page
-		// until it reaches the top of the screen. Written to a custom property
-		// rather than `top` so the value only takes effect inside the mobile
-		// media query -- an inline `top` would follow a resize onto the desktop
-		// layout and strand the bar wherever the phone had left it.
-		const alphaBar = document.getElementById("alpha-bar");
-		const box = document.querySelector(".box");
-		// The strip is dropped for a folder that holds only subfolders.
-		if (alphaBar && box) {
-			const restingTop = box.getBoundingClientRect().top + window.scrollY;
-			let queued = false;
-			function placeAlphaBar() {
-				queued = false;
-				const top = Math.max(3, restingTop - window.scrollY);
-				alphaBar.style.setProperty("--alpha-top", top + "px");
-			}
-			// Not on load alone: a Back navigation restores the scroll position.
-			placeAlphaBar();
-			// Namespaced, and unbound first, because SPA navigation re-runs this
-			// script on every visit and a plain bind would stack a handler per page.
-			$(window)
-				.off("scroll.alphabar")
-				.on("scroll.alphabar", function () {
-					// A phone fires scroll faster than it paints and each write
-					// forces a layout, so collapse them onto the frame.
-					if (queued) return;
-					queued = true;
-					requestAnimationFrame(placeAlphaBar);
-				});
-		}
+		// The A-Z strip scrolls sideways on a phone, so bring the letter in use into view.
+		const activeLetter = document.querySelector("#alpha-bar .is-active");
+		if (activeLetter) activeLetter.scrollIntoView({ inline: "center", block: "nearest" });
 
 		const input = document.getElementById("song-filter");
 		const resultsDiv = document.getElementById("browse-results");
@@ -230,7 +201,10 @@
 					if (window.spaNavigation) window.spaNavigation.setCurrentPath(url);
 					// Filtering drops `letter` from the URL and from the server-side
 					// query, so the heading's letter suffix is stale for good.
-					if (q) $("#letter-heading").remove();
+					if (q) {
+						$("#letter-heading").remove();
+						$("#alpha-bar .is-active").removeClass("is-active");
+					}
 				})
 				.catch((e) => {
 					if (e.name === "AbortError") return;
@@ -259,9 +233,8 @@
 					});
 			});
 
-		// Swap the fragment's rebuilt slots into the live bar (kept, so the mobile
-		// positioning handler's reference holds). No template means no favourites
-		// remain, so the bar goes with the table.
+		// Swap the fragment's rebuilt slots into the live bar. No template means no
+		// favourites remain, so the bar goes with the list.
 		function refreshAlphaBar() {
 			const liveBar = document.getElementById("alpha-bar");
 			if (!liveBar) return;
@@ -337,7 +310,7 @@
 
 {% block heading_action %}
 {% if admin %}
-<a class="batch-edit-btn heading-action" href="{{ url_for('batch_song_renamer.browse')}}" title="{{ _('Bulk rename') }}"
+<a class="button is-small" href="{{ url_for('batch_song_renamer.browse')}}" title="{{ _('Bulk rename') }}"
 	><span class="icon"><i class="ph ph-note-pencil"></i></span>{# MSG: Button to open the batch song renamer page. #} {% trans %}Bulk rename{%
 	endtrans %}</a
 >
@@ -346,93 +319,7 @@
 
 {% block header %}
 {# MSG: Subtitle under the Songs heading, explaining that this page lists songs already downloaded. #}
-<p class="subtitle is-6">{% trans %}Available in the library{% endtrans %}</p>
-<style>
-	#alpha-bar {
-		padding: 5px 10px;
-		border-radius: var(--bulma-radius);
-		margin-bottom: 10px;
-		position: sticky;
-		display: flex;
-		justify-content: space-between;
-		top: 3px;
-		z-index: 20;
-	}
-	/* Each letter's hit area reaches into the gaps on either side so the whole
-	   strip is tappable, not just the glyph. The negative margin offsets the
-	   padding, so space-between still spaces the letters as it did before. */
-	#alpha-bar > a,
-	#alpha-bar > span {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		padding-inline: 10px;
-		margin-inline: -10px;
-	}
-	/* Held in the layout rather than hidden, so the strip keeps the same 27 slots in
-	   every folder. Dim enough to read as unavailable, but still legible: it is the
-	   only thing telling you the folder has nothing under that letter. */
-	#alpha-bar .alpha-empty {
-		opacity: 0.35;
-		cursor: default;
-		user-select: none;
-	}
-	table {
-		table-layout: auto; /* Allows columns to adjust based on content */
-	}
-	/* `anywhere`, not `break-all`: break-all splits every title mid-word. This breaks
-	   a word only when it cannot fit on a line alone, and unlike the `break-word` in
-	   custom.css it still lets the auto-layout column shrink below its longest word,
-	   so a long unbroken filename narrows instead of overflowing on a phone. Old
-	   browsers that drop `anywhere` fall back to that custom.css rule. */
-	.break-word {
-		overflow-wrap: anywhere;
-	}
-
-	.batch-edit-btn {
-		font-size: 0.875rem;
-		white-space: nowrap;
-	}
-
-	@media screen and (max-width: 500px) {
-		#alpha-bar {
-			font-size: 13px;
-			position: fixed;
-			/* No horizontal padding and no align-items, so slots fill the 22px strip
-			   and the whole column is tappable, not just the glyph. */
-			padding: 5px 0;
-			/* Flush with the navbar and the box, which both stop at the container's
-			   5px padding. Any further in covers song titles, page links and edit
-			   icons; any further out and the blue navbar looks clipped beside it. */
-			right: 5px;
-			/* Set from the real .box position on load and on scroll. The fallback
-			   is the same place worked out statically -- the navbar's 3.25rem plus
-			   the container's 5px padding and the box's 5px margin -- so the strip
-			   lands correctly on the first paint, before the script runs. Paired
-			   with `bottom` rather than a height, or starting this far down would
-			   push the last letters off the bottom of the screen. */
-			top: var(--alpha-top, calc(3.25rem + 10px));
-			bottom: 8px;
-			flex-direction: column;
-			max-width: 22px;
-		}
-		/* Equal-height slots fill the strip, since a phone's height varies and no
-		   fixed gap padding would cover it; the desktop gap padding is reset. */
-		#alpha-bar > a,
-		#alpha-bar > span {
-			flex: 1;
-			margin-inline: 0;
-			padding-inline: 0;
-		}
-		/* The strip is an overlay, so the content has to give up the width it sits
-		   in. Bulma's 20px of box padding is not enough on its own: it leaves the
-		   page links, the rename icons and "Bulk rename" running underneath, and
-		   since the strip paints above them it swallows their taps too. */
-		.box {
-			padding-right: 28px;
-		}
-	}
-</style>
+<p class="subtitle">{% trans %}Available in the library{% endtrans %}</p>
 {% endblock %} {% block content %}
 
 {% set in_favourites = view == 'favourites' %}
@@ -451,14 +338,11 @@
 {% set date_sort = 'date_asc' if sort == 'date' else 'date' %}
 
 {% if breadcrumbs %}
-<nav class="breadcrumb is-small" aria-label="breadcrumbs">
+<nav class="breadcrumb" aria-label="breadcrumbs">
 	<ul>
 		<li>
 			<a href="{{ url_for('files.browse', view='folders') }}">
-				{# The glyph class alone -- adding Bulma's `icon` to the inner element
-				   nests a default 1.5rem icon box inside this `is-small` one and
-				   knocks the folder glyph off centre. #}
-				<span class="icon is-small"><i class="ph ph-folder-open"></i></span>
+				<span class="icon"><i class="ph ph-folder-open"></i></span>
 				{# MSG: Breadcrumb link back to the top level of the folder view. #}
 				<span>{% trans %}All folders{% endtrans %}</span>
 			</a>
@@ -477,25 +361,24 @@
 
 {# Filtering is server-side: the page is paginated, so a client-side filter over
    the ~100 rows in the DOM would silently miss songs on every other page. #}
-<div class="field has-addons mb-3">
-	<div class="control has-icons-left is-expanded">
+<div class="search-box space-below">
+	<div class="control">
+		<span class="icon"><i class="ph ph-magnifying-glass"></i></span>
 		<input
 			id="song-filter"
 			class="input"
 			type="text"
 			autocomplete="off"
+			enterkeyhint="search"
 			value="{{ q }}"
 			{# MSG: Placeholder in the box that filters the songs already on this machine. #}
 			placeholder="{{ _('Search by title, artist...') }}"
 		/>
-		<span class="icon is-small is-left"><i class="ph ph-magnifying-glass"></i></span>
 	</div>
-	<div class="control">
-		{# MSG: Button which empties the filter box and shows every song again. #}
-		<a id="clear-filter" class="button"
-			href="{{ url_for('files.browse', view=view or None, folder=folder or None, sort=sort_param) }}"
-			>{% trans %}Clear{% endtrans %}</a>
-	</div>
+	{# MSG: Button which empties the filter box and shows every song again. #}
+	<a id="clear-filter" class="button"
+		href="{{ url_for('files.browse', view=view or None, folder=folder or None, sort=sort_param) }}"
+		>{% trans %}Clear{% endtrans %}</a>
 </div>
 
 {# A folder listing only subfolders has no songs for the bar to narrow, so every
@@ -503,7 +386,7 @@
    screen -- the letters that would return nothing are greyed rather than dropped,
    so the strip does not change shape as the user moves between folders. #}
 {% if not view or letters %}
-<div id="alpha-bar" class="column is-full has-background-dark">
+<div id="alpha-bar">
 	{% include 'partials/alpha_bar.html' %}
 </div>
 {% endif %}
@@ -512,11 +395,12 @@
 {% if subfolders %}
 {# Entering a folder deliberately drops q, letter and page: a folder is a new
    listing, not a filtered continuation of the one being left. #}
-<div class="panel">
+<div class="rows space-below">
 	{% for name in subfolders %}
-	<a class="panel-block py-3 is-justify-content-space-between"
+	<a class="row folder"
 		href="{{ url_for('files.browse', view='folders', folder=(folder ~ '/' ~ name) if folder else name) }}">
-		<span><span class="icon mr-2"><i class="ph ph-folder-open"></i></span>{{ name }}</span>
+		<span class="icon"><i class="ph ph-folder-open"></i></span>
+		<span class="row-main row-title">{{ name }}</span>
 		<span class="icon"><i class="ph ph-caret-right"></i></span>
 	</a>
 	{% endfor %}
@@ -526,8 +410,8 @@
 {# Both controls sit with the results they describe rather than above the search box.
    Sorting and the view are orthogonal to filtering, so both carry the active query
    through -- the alpha bar above is the one control that clears it. #}
-<div id="browse-controls" class="is-flex is-justify-content-space-between is-flex-wrap-wrap">
-	<div class="select is-small mb-2">
+<div id="browse-controls" class="toolbar">
+	<div class="select is-small">
 		{# All songs, the singer's favourites, or grouped by folder. A full reload on
 		   change, like the session filter -- the list is server-rendered. Folders is
 		   offered only where the library has any. #}
@@ -542,27 +426,27 @@
 			{% endif %}
 		</select>
 	</div>
-	<div class="buttons has-addons are-small mb-2">
-		{% if not folder_landing %}
+	{% if not folder_landing %}
+	<div class="segments push-right">
 		{# Two axes, each a toggle: the active button carries its direction arrow and
 		   flips it on a repeat click; the inactive one switches axis at its default
 		   direction. Labels stay on one line -- `trans` bakes whitespace into the msgid. #}
-		<a class="button sort-link {% if sort in ['az', 'za'] %}is-info is-selected{% endif %}" data-sort="{{ name_sort }}"
+		<a class="button sort-link is-small {% if sort in ['az', 'za'] %}is-selected{% endif %}" data-sort="{{ name_sort }}"
 			href="{{ url_for('files.browse', q=q or None, letter=letter or None, view=view or None, folder=folder or None, sort=name_sort) }}">
 			{# MSG: Button which sorts the songs by name. #}
 			<span>{% trans %}Name{% endtrans %}</span>
 			{% if sort == 'az' %}<span class="icon is-small"><i class="ph ph-caret-up"></i></span>
 			{% elif sort == 'za' %}<span class="icon is-small"><i class="ph ph-caret-down"></i></span>{% endif %}
 		</a>
-		<a class="button sort-link {% if sort in ['date', 'date_asc'] %}is-info is-selected{% endif %}" data-sort="{{ date_sort }}"
+		<a class="button sort-link is-small {% if sort in ['date', 'date_asc'] %}is-selected{% endif %}" data-sort="{{ date_sort }}"
 			href="{{ url_for('files.browse', q=q or None, letter=letter or None, view=view or None, folder=folder or None, sort=date_sort) }}">
 			{# MSG: Button which sorts the songs by the date they were added. #}
 			<span>{% trans %}Date{% endtrans %}</span>
 			{% if sort == 'date_asc' %}<span class="icon is-small"><i class="ph ph-caret-up"></i></span>
 			{% elif sort == 'date' %}<span class="icon is-small"><i class="ph ph-caret-down"></i></span>{% endif %}
 		</a>
-		{% endif %}
 	</div>
+	{% endif %}
 </div>
 
 {% if not folder_landing %}
@@ -577,10 +461,10 @@
 	<div class="modal-background"></div>
 	<div class="modal-card">
 		<header class="modal-card-head">
-			<p class="modal-card-title is-size-6 mb-0" id="karaoke-title"></p>
+			<p class="modal-card-title" id="karaoke-title"></p>
 			<button class="delete" aria-label="close"></button>
 		</header>
-		<section class="modal-card-body p-4">
+		<section class="modal-card-body">
 			{% include 'partials/lyrics_choice.html' %}
 		</section>
 	</div>

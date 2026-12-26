@@ -60,11 +60,13 @@
 		var clamped = duration ? Math.max(0, Math.min(position, duration)) : 0;
 		var ratio = duration ? clamped / duration : 0;
 		var snapNow = snap || !duration || Math.abs(clamped - lastBarPosition) > NP_SNAP_THRESHOLD;
-		if (snapNow) npFill.addClass("is-snapping");
+		var $moving = npFill.add("#focus-song").toggleClass("is-snapping", snapNow);
 		npFill.css("transform", "scaleX(" + ratio + ")");
+		// The title fills with colour along with the bar.
+		$("#focus-song")[0].style.setProperty("--sung", ratio * 100 + "%");
 		if (snapNow) {
 			npFill[0].offsetHeight; // commit the untransitioned value before re-enabling
-			npFill.removeClass("is-snapping");
+			$moving.removeClass("is-snapping");
 		}
 		npBar.attr("aria-valuenow", Math.round(clamped));
 		npElapsed.text(formatTime(clamped));
@@ -95,7 +97,7 @@
 			lyrics.modes.forEach(function (mode) {
 				$("<button>")
 					.addClass("button is-small js-lyrics-mode")
-					.toggleClass("is-primary is-selected", mode === lyrics.mode)
+					.toggleClass("is-selected", mode === lyrics.mode)
 					.attr("data-mode", mode)
 					.text(LYRICS_MODE_LABELS[mode] || mode)
 					.appendTo($modes);
@@ -122,7 +124,7 @@
 		var on = np.note_guide !== false;
 		$("#notes-control .js-notes-guide").each(function () {
 			var selected = ($(this).data("state") === "on") === on;
-			$(this).toggleClass("is-primary is-selected", selected);
+			$(this).toggleClass("is-selected", selected);
 		});
 		var $status = $("#notes-status").empty();
 		var chart = np.now_playing_chart;
@@ -152,7 +154,7 @@
 		$("#guide-vocals-control").toggle(guided);
 		$(".js-guide-vocals").each(function () {
 			var selected = guided && $(this).data("percent") === Math.round(np.guide_vocals * 100);
-			$(this).toggleClass("is-primary is-selected", selected);
+			$(this).toggleClass("is-selected", selected);
 		});
 	}
 
@@ -174,7 +176,7 @@
 			.replace("{low}", noteName(advice.low + shift))
 			.replace("{high}", noteName(advice.high + shift))).appendTo($advice);
 		if (advice.suggested === null) return;
-		$("<a>").addClass("js-suggested-key ml-3").attr({ "data-prefix": prefix, "data-key": advice.suggested })
+		$("<a>").addClass("js-suggested-key").attr({ "data-prefix": prefix, "data-key": advice.suggested })
 			// {# MSG: Link that sets the key change that suits a singer, judged by the notes they have sung before. #}
 			.text({{ _('Suggested for {name}: {key}') | tojson }}
 				.replace("{key}", keyName(advice.suggested))
@@ -196,6 +198,11 @@
 		$("#lyrics-timing").toggle(lyricsShowing || notesShowing);
 		var offset = (lyrics && lyrics.offset) || 0;
 		$("#lyrics-offset").text((offset > 0 ? "+" : "") + offset.toFixed(1) + "s");
+	}
+
+	function focusSongHtml(title, singer, extra) {
+		return `<h2 class="stage-title"><span>${escapeHtml(title)}</span></h2>
+			<p class="stage-singer"><span class="icon"><i class="ph ph-microphone-stage"></i></span>${escapeHtml(singer)}${extra}</p>`;
 	}
 
 	// The focus slot is one song at one point in its life. Three states, each a
@@ -239,32 +246,24 @@
 
 		// The focus song: the one playing, else the one about to play. Hidden only
 		// when idle, where the ways-in take the slot.
-		$("#focus-song").toggle(!idle);
+		$("#stage").toggle(!idle);
 		if (playing) {
-			var html = `<p class="is-size-4 has-text-warning mb-1">${escapeHtml(np.now_playing)}</p>
-        <p class="has-text-text mb-0"><span class="icon is-text-size mr-1"><i class="ph ph-microphone-stage" title="Current singer"></i></span>${escapeHtml(np.now_playing_user)}</p>`;
-			if (np.now_playing_transpose != 0) {
-				html +=
-					// {# MSG: Label for display of how many semitones the song has been shifted. #}
-					"<span class='is-size-6 has-text-white'><b>Key</b>: " +
-					getSemitonesLabel(np.now_playing_transpose) +
-					"</span>";
-			}
-			$("#focus-song").html(html);
+			// {# MSG: Label for display of how many semitones the song has been shifted. #}
+			var key = np.now_playing_transpose != 0
+				? "<span class='tag'>Key: " + getSemitonesLabel(np.now_playing_transpose) + "</span>" : "";
+			$("#focus-song").html(focusSongHtml(np.now_playing, np.now_playing_user, key));
 		} else if (pending) {
-			$("#focus-song").html(`<p class="is-size-4 has-text-warning mb-1">${escapeHtml(np.up_next)}</p>
-        <p class="has-text-text mb-0">
-          {# MSG: Title text for the icon marking the next person to sing. #}
-          <span class="icon is-text-size mr-1"><i class="ph ph-microphone-stage" title="{{ _('Next singer') | forceescape }}"></i></span>${escapeHtml(np.next_user)}</p>`);
+			$("#focus-song").html(focusSongHtml(np.up_next, np.next_user, ""));
 		}
 
 		// One control set fills the slot. Through the autoplay gap the transport
-		// stays mounted but inert (dimmed, non-interactive) so the box holds its
+		// stays mounted but inert (dimmed, non-interactive) so the stage holds its
 		// height and does not flash as the song changes.
 		$("#focus-playing").toggle(playing || gap).toggleClass("is-inert", gap);
 		renderLyricsControl(playing ? np.now_playing_lyrics : null);
 		renderNotesControl(playing ? np : null);
 		renderTimingControl(playing ? np : null);
+		$("#tv-controls").toggle(playing);
 		$("#focus-pending").toggle(manualWait);
 
 		// The ways-in: shown only on the idle screen, so a guest has somewhere to go.
@@ -274,7 +273,6 @@
 		// before playback, filling once a position and duration arrive. Seed from
 		// the payload (snap, so it lands exact on a load or a song change); the live
 		// socket ticks it between seeds.
-		$("#np-progress").toggle(!idle);
 		// A playing song's live probed length; a cued one's stored length, if any.
 		npPlaying = playing;
 		npDuration = playing ? np.now_playing_duration : (pending ? np.up_next_duration : null);
@@ -285,10 +283,8 @@
 		var nextTitle = playing ? np.up_next : np.next_after;
 		var nextUser = playing ? np.next_user : np.next_after_user;
 		if (nextTitle) {
-			$("#up-next").html(`<p class="mb-1">${escapeHtml(nextTitle)}</p>
-        <p class="has-text-text mb-0">
-          {# MSG: Title text for the icon marking the next person to sing. #}
-          <span class="icon is-text-size mr-1"><i class="ph ph-microphone-stage" title="{{ _('Next singer') | forceescape }}"></i></span>${escapeHtml(nextUser)}</p>`);
+			$("#up-next-title").text(nextTitle);
+			$("#up-next-singer").text(nextUser);
 			$("#next-song").show();
 		} else {
 			$("#next-song").hide();
@@ -310,11 +306,12 @@
 		}
 
 		// Paused: the button resumes rather than pauses.
-		if (window.isNowPlaying(np)) {
-			$("#pause-resume").removeClass("ph-play").addClass("ph-pause");
-		} else {
-			$("#pause-resume").removeClass("ph-pause").addClass("ph-play");
-		}
+		setPauseIcon(window.isNowPlaying(np));
+	}
+
+	// The button shows what a press does: pause while playing, else play.
+	function setPauseIcon(isPlaying) {
+		$("#pause-resume .ph").toggleClass("ph-pause", isPlaying).toggleClass("ph-play", !isPlaying);
 	}
 
 	function isAdvancedOpen() {
@@ -475,7 +472,8 @@
 
 		$("#pause-resume").click(function () {
 			$.post(window.pikaraokeConfig.basePath + "/api/pause");
-			togglePausePlayButton();
+			// Ahead of the server's word, so a press is felt at once.
+			setPauseIcon($("#pause-resume .ph").hasClass("ph-play"));
 		});
 
 		// Start the cued song in the key set on the pending slider, so the one
@@ -531,14 +529,6 @@
 			showNotification(window.translations.semitonesInfo, "is-info", 10000);
 		});
 
-		function togglePausePlayButton() {
-			if ($("#pause-resume").hasClass("ph-pause")) {
-				$("#pause-resume").removeClass("ph-pause").addClass("ph-play");
-			} else {
-				$("#pause-resume").removeClass("ph-play").addClass("ph-pause");
-			}
-		}
-
 		applyHeading();
 
 		//for first time load of splash screen
@@ -574,12 +564,11 @@
 			enabled.forEach(function(dev) {
 				var escaped = $('<span>').text(dev.label).html();
 				list.append(
-					'<div class="is-flex is-align-items-center mb-1">' +
-						'<span class="icon mr-1"><i class="ph ph-microphone-stage"></i></span>' +
-						'<span class="is-size-7 mr-2 is-truncated" style="min-width: 80px;">' + escaped + '</span>' +
+					'<div class="slider-row">' +
+						'<span class="is-truncated">' + escaped + '</span>' +
 						'<input type="range" min="0" max="2" step="0.05" value="' + dev.volume + '" ' +
 							'class="mic-live-volume" data-device-id="' + dev.deviceId + '" data-label="' + escaped + '" ' +
-							'style="width: 100px;" />' +
+							'aria-label="' + escaped + '" />' +
 					'</div>'
 				);
 			});
@@ -590,7 +579,7 @@
 			if (!data.enabled) {
 				$(".mic-live-volume").filter(function() {
 					return $(this).data("device-id") === data.deviceId;
-				}).closest("div").remove();
+				}).closest(".slider-row").remove();
 				if ($(".mic-live-list").children().length === 0) {
 					$(".mic-live-panel").hide();
 				}
@@ -620,63 +609,60 @@
 
 {% block content %}
 
-{# The faders icon that reveals advanced_panel, sitting inline with the transport
-   rather than on its own line. Gated on the same features as the panel. #}
+{# The faders button that reveals advanced_panel. Gated on the same features as the panel. #}
 {% macro advanced_toggle(playing=false) %}
 {% if playing or is_transpose_enabled or mic_available %}
 {# MSG: Title text on the icon that reveals the key and microphone controls. #}
-<a class="js-show-advanced is-flex is-align-items-center ml-3" aria-expanded="false" title="{{ _('Audio settings') }}">
-	<span class="icon is-text-size"><i class="ph ph-faders-horizontal"></i></span>
-</a>
+<button class="button is-icon js-show-advanced" aria-expanded="false" title="{{ _('Audio settings') }}">
+	<span class="icon"><i class="ph ph-faders-horizontal"></i></span>
+</button>
 {% endif %}
 {% endmacro %}
 
-{# The key + mic controls, shared by both boxes. prefix namespaces the key
-   control's ids per state; gated adds the owner-start seam. #}
-{% macro advanced_panel(prefix="", gated=false) %}
-{% set playing = not gated %}
+{# The key + mic controls, shared by a playing and a waiting song. prefix
+   namespaces the key control's ids per state. #}
+{% macro advanced_panel(prefix="") %}
+{% set playing = not prefix %}
 {% if playing or is_transpose_enabled or mic_available %}
 <div class="js-advanced-panel" style="display: none">
-	<hr />
 	{% if is_transpose_enabled %}
-	{% if gated %}<div class="focus-gate" data-gate="key">{% endif %}
-	<div class="is-flex is-justify-content-space-between is-align-items-center">
-		{# MSG: Title of a control to change the key/pitch of the playing song. #}
-		<h5 class="mb-0">{% trans %}Change key{% endtrans %}</h5>
-		<span class="icon-text is-size-6 has-text-weight-bold">
-			<span id="{{ prefix }}semitones-label"></span>
+	<div class="control-row">
+		<div>
+			{# MSG: Title of a control to change the key/pitch of the playing song. #}
+			<h3>{% trans %}Change key{% endtrans %}</h3>
 			<a class="js-semitones-info"><span class="icon"><i class="ph ph-info" title="Info"></i></span></a>
-		</span>
+		</div>
+		<strong id="{{ prefix }}semitones-label"></strong>
 	</div>
-	<div class="is-flex mt-3">
-		<input type="range" min="-12" max="12" value="0" class="transpose-slider" id="{{ prefix }}transpose" style="width: 100%" />
-		<button id="submit-{{ prefix }}transpose" class="button is-small" style="margin-left: 10px">
+	<div class="slider-row">
+		<input type="range" min="-12" max="12" value="0" id="{{ prefix }}transpose"
+			aria-label="{{ _('Change key') | forceescape }}" />
+		<button id="submit-{{ prefix }}transpose" class="button is-small">
 			{# MSG: Label on the button to confirm the change in key/pitch of the playing song. #} {% trans %}Change{% endtrans %}
 		</button>
 	</div>
-	<p id="{{ prefix }}key-advice" class="is-size-7 has-text-grey-light mt-1 mb-0"></p>
-	{% if gated %}</div>{% endif %}
+	<p id="{{ prefix }}key-advice" class="key-advice hint"></p>
 	{% endif %}
 
 	{% if playing %}
-	<div class="is-flex is-justify-content-space-between is-align-items-center mt-4">
+	<div class="control-row">
 		{# MSG: Title of a control to play the song faster or slower. #}
-		<h5 class="mb-0">{% trans %}Tempo{% endtrans %}</h5>
-		<span id="tempo-label" class="is-size-6 has-text-weight-bold">100%</span>
+		<h3>{% trans %}Tempo{% endtrans %}</h3>
+		<strong id="tempo-label">100%</strong>
 	</div>
-	<input type="range" min="{{ min_tempo }}" max="{{ max_tempo }}" step="5" value="100" class="mt-3" id="tempo"
-		aria-label="{{ _('Tempo') | forceescape }}" style="width: 100%" />
-	<div id="guide-vocals-control" class="mt-4" style="display: none">
-		<div class="is-flex is-justify-content-space-between is-align-items-center">
-			{# MSG: Title of a control for how loud the original singer is heard, to sing along to. #}
-			<h5 class="mb-0">{% trans %}Guide vocals{% endtrans %}</h5>
-			<div class="buttons has-addons mb-0">
-				<button class="button is-small js-guide-vocals" data-percent="0">{% trans %}Off{% endtrans %}</button>
-				{# MSG: Guide vocals setting: the original singer is heard quietly. #}
-				<button class="button is-small js-guide-vocals" data-percent="25">{% trans %}Quiet{% endtrans %}</button>
-				{# MSG: Guide vocals setting: the original singer is heard loudly. #}
-				<button class="button is-small js-guide-vocals" data-percent="70">{% trans %}Loud{% endtrans %}</button>
-			</div>
+	<div class="slider-row">
+		<input type="range" min="{{ min_tempo }}" max="{{ max_tempo }}" step="5" value="100" id="tempo"
+			aria-label="{{ _('Tempo') | forceescape }}" />
+	</div>
+	<div id="guide-vocals-control" class="control-row" style="display: none">
+		{# MSG: Title of a control for how loud the original singer is heard, to sing along to. #}
+		<h3>{% trans %}Guide vocals{% endtrans %}</h3>
+		<div class="segments">
+			<button class="button is-small js-guide-vocals" data-percent="0">{% trans %}Off{% endtrans %}</button>
+			{# MSG: Guide vocals setting: the original singer is heard quietly. #}
+			<button class="button is-small js-guide-vocals" data-percent="25">{% trans %}Quiet{% endtrans %}</button>
+			{# MSG: Guide vocals setting: the original singer is heard loudly. #}
+			<button class="button is-small js-guide-vocals" data-percent="70">{% trans %}Loud{% endtrans %}</button>
 		</div>
 	</div>
 	{% endif %}
@@ -684,8 +670,7 @@
 	{# Mic volume is state-independent; class not id so both panels share the handlers. #}
 	{% if mic_available %}
 	<div class="mic-live-panel" style="display: none">
-		{% if is_transpose_enabled %}<hr />{% endif %}
-		<h5>{% trans %}Microphones{% endtrans %}</h5>
+		<div class="control-row"><h3>{% trans %}Microphones{% endtrans %}</h3></div>
 		<div class="mic-live-list"></div>
 	</div>
 	{% endif %}
@@ -693,192 +678,152 @@
 {% endif %}
 {% endmacro %}
 
-{# The focus slot: one song, always in the same place, moving through its
-   lifecycle. Not a nested .box - base.html already wraps the page in one, so the
-   content aligns to the same left edge as the heading and every other page. When
-   idle it holds the ways-in instead of tearing down. #}
-<div id="focus-slot">
-	{# Newcomer welcome: shown only before this device has joined, in every state,
-	   so a guest gets one clear way in. The big "Welcome to ..." sits in the page
-	   heading; this is the Join button and, under it, the playback state. Once
-	   joined it hides and the heading becomes the state (see applyHeading). #}
-	<div id="newcomer" style="display: none">
-		<a class="button is-primary js-open-identity" id="newcomer-join">
-			<span class="icon"><i class="ph ph-user-circle"></i></span>
-			{# MSG: Button a guest taps to give their name and join in. #}
-			<span>{% trans %}Join in to sing{% endtrans %}</span>
-		</a>
-		{# A rule separating the welcome from the section below, in every state. #}
-		<hr class="mt-4 mb-0" />
-		<p id="newcomer-state" class="is-size-5 has-text-weight-semibold mt-4 mb-0"></p>
-	</div>
+{# Newcomer welcome: shown until this device has joined, and on the idle screen.
+   The big "Welcome to ..." sits in the page heading; this is the Join button
+   and, under it, the playback state (see applyHeading). #}
+<div id="newcomer" style="display: none">
+	<a class="button is-primary is-large js-open-identity" id="newcomer-join">
+		<span class="icon"><i class="ph ph-user-circle"></i></span>
+		{# MSG: Button a guest taps to give their name and join in. #}
+		<span>{% trans %}Join in to sing{% endtrans %}</span>
+	</a>
+	<p id="newcomer-state"></p>
+</div>
 
-	<div id="focus-song"><p class="is-size-4 has-text-warning mb-1">&nbsp;</p></div>
+{# One song, always in the same place, moving through its lifecycle: waiting,
+   then playing. #}
+<section id="stage" class="card stage" style="display: none">
+	<div id="focus-song"></div>
 
-	{# The bar is on screen whenever there is a focus song: an empty track before
-	   playback, filling once a position and duration arrive, so it never pops in
-	   when a song starts. Reads for everyone, admin or not; markup and classes are
-	   shared with the splash and queue bars. #}
-	<div id="np-progress" class="mt-3" style="display: none">
+	{# An empty track before playback, filling once a position and duration arrive. #}
+	<div id="np-progress">
 		<div class="np-bar" role="progressbar" aria-valuemin="0" aria-valuenow="0">
 			<div class="np-bar-fill"></div>
 		</div>
-		<div class="np-times is-size-7 has-text-grey-light">
+		<div class="np-times">
 			<span class="np-elapsed">0:00</span>
-			<span class="np-remaining">-0:00</span>
+			<span class="np-remaining"></span>
 		</div>
 	</div>
 
-	{# Playing state: the control box. #}
-	<div id="focus-playing" style="display: none">
-		{% if admin %}
-		{# The controls sit in their own dark box; the faders toggle expands the key
-		   and mic panels within that same box. #}
-		<div class="box has-background-dark mt-3">
-			<div class="focus-transport is-flex is-align-items-center is-justify-content-space-between is-size-5">
-				{# Playback icons sit at the 24px standard (is-size-4); the lesser-used
-				   volume group is a notch smaller. Both centred, so they stay aligned. #}
-				<span class="is-flex is-align-items-center is-size-4">
-					{# MSG: Title attribute on the button to restart the current song. #}
-					<a title="{{ _('Restart song') }}" id="restart" class="is-flex is-align-items-center"><span class="icon is-text-size"><i class="ph ph-skip-back"></i></span></a>
-					{# MSG: Title attribute on the button to play or pause the current song. #}
-					<a title="{{ _('Play/Pause') }}" class="is-flex is-align-items-center mx-3 mx-4-tablet"><span class="icon is-text-size"><i id="pause-resume" class="ph ph-pause"></i></span></a>
-					{# MSG: Title attribute on the button to skip to the next song. #}
-					<a title="{{ _('Stop current song') }}" id="skip" class="is-flex is-align-items-center"><span class="icon is-text-size"><i class="ph ph-skip-forward"></i></span></a>
-				</span>
-				<span class="is-flex is-align-items-center">
-					<span class="icon is-text-size"><i id="vol-down" class="ph ph-speaker-low"></i></span>
-					<input
-						type="range"
-						min="0"
-						max="1"
-						value="{{ volume|default(0.85) }}"
-						step="0.025"
-						id="volume-slider"
-						style="margin: 0 8px; width: 100px"
-					/>
-					<span class="icon is-text-size"><i id="vol-up" class="ph ph-speaker-high"></i></span>
-					{{ advanced_toggle(playing=true) }}
-				</span>
-			</div>
-
-			{{ advanced_panel() }}
-		</div>
-		{% endif %}
-
-		{# Generated lyrics, for videos that show none. Everyone's to choose: it
-		   changes what the TV shows, not what plays. #}
-		<div id="lyrics-control" class="mt-3" style="display: none">
-			<div class="is-flex is-align-items-center is-justify-content-space-between is-flex-wrap-wrap">
-				<span class="icon-text has-text-weight-semibold mr-2">
-					<span class="icon"><i class="ph ph-subtitles"></i></span>
-					{# MSG: Label for the control that shows lyrics on the TV for a video without them. #}
-					<span>{% trans %}Lyrics{% endtrans %}</span>
-				</span>
-				<div id="lyrics-modes" class="buttons has-addons mb-0"></div>
-			</div>
-			<p id="lyrics-status" class="is-size-7 has-text-grey-light mt-1 mb-0"></p>
-		</div>
-		{# The note guide: the melody as bars on the TV, with each singer's pitch. #}
-		<div id="notes-control" class="mt-3" style="display: none">
-			<div class="is-flex is-align-items-center is-justify-content-space-between is-flex-wrap-wrap">
-				<span class="icon-text has-text-weight-semibold mr-2">
-					<span class="icon"><i class="ph ph-music-notes"></i></span>
-					{# MSG: Label for the control that shows the melody's notes and each singer's pitch on the TV. #}
-					<span>{% trans %}Notes{% endtrans %}</span>
-				</span>
-				<div class="buttons has-addons mb-0">
-					{# MSG: Note guide setting: hidden. #}
-					<button class="button is-small js-notes-guide" data-state="off">{% trans %}Off{% endtrans %}</button>
-					{# MSG: Note guide setting: shown. #}
-					<button class="button is-small js-notes-guide" data-state="on">{% trans %}On{% endtrans %}</button>
-				</div>
-			</div>
-			<p id="notes-status" class="is-size-7 has-text-grey-light mt-1 mb-0"></p>
-		</div>
-		<div id="lyrics-timing" class="is-flex is-align-items-center mt-2" style="display: none">
-			{# MSG: Button that makes the lyrics and note bars on the TV come sooner. #}
-			<button class="button is-small js-lyrics-nudge" data-seconds="-0.5">{% trans %}Earlier{% endtrans %}</button>
-			<span id="lyrics-offset" class="is-size-7 mx-3"></span>
-			{# MSG: Button that makes the lyrics and note bars on the TV come later. #}
-			<button class="button is-small js-lyrics-nudge" data-seconds="0.5">{% trans %}Later{% endtrans %}</button>
-		</div>
-	</div>
-
-	{# Not-playing-yet state (autoplay off): Start and Skip up front, with the key
-	   inline because Start plays in it. No Restart - nothing has played to restart.
-	   The data-gate wrappers are the seam for a later owner-start flip (a server
-	   change, not a re-layout): Start and Change Key widen to the song's owner,
-	   Skip stays admin. #}
 	{% if admin %}
-	<div id="focus-pending" style="display: none">
-		<div class="box has-background-dark mt-3">
-			<div class="focus-pending-actions is-flex is-align-items-center is-justify-content-space-between">
-				<div class="buttons mb-0">
-					<div class="focus-gate" data-gate="start">
-						{# MSG: Button that starts the song waiting to play. #}
-						<button id="start-song" class="button is-primary">
-							<span class="icon"><i class="ph ph-play"></i></span><span>{% trans %}Start{% endtrans %}</span>
-						</button>
-					</div>
-					<div class="focus-gate" data-gate="skip">
-						{# MSG: Button that drops the waiting song without playing it. #}
-						<button id="pending-skip" class="button">
-							<span class="icon"><i class="ph ph-skip-forward"></i></span><span>{% trans %}Skip{% endtrans %}</span>
-						</button>
-					</div>
-				</div>
-				<span class="is-size-5 is-flex">{{ advanced_toggle() }}</span>
-			</div>
-
-			{{ advanced_panel(prefix="pending-", gated=true) }}
+	<div id="focus-playing" style="display: none">
+		<div class="transport">
+			{# MSG: Title attribute on the button to restart the current song. #}
+			<button id="restart" class="button is-icon" title="{{ _('Restart song') }}"><i class="ph ph-skip-back"></i></button>
+			{# MSG: Title attribute on the button to play or pause the current song. #}
+			<button id="pause-resume" class="button is-icon is-play is-primary" title="{{ _('Play/Pause') }}"><i class="ph ph-pause"></i></button>
+			{# MSG: Title attribute on the button to skip to the next song. #}
+			<button id="skip" class="button is-icon" title="{{ _('Stop current song') }}"><i class="ph ph-skip-forward"></i></button>
 		</div>
+		<div class="volume">
+			<button id="vol-down" class="button is-icon is-quiet" aria-label="{{ _('Volume') | forceescape }} -"><span class="icon"><i class="ph ph-speaker-low"></i></span></button>
+			<input type="range" min="0" max="1" value="{{ volume|default(0.85) }}" step="0.025" id="volume-slider"
+				aria-label="{{ _('Volume') | forceescape }}" />
+			<button id="vol-up" class="button is-icon is-quiet" aria-label="{{ _('Volume') | forceescape }} +"><span class="icon"><i class="ph ph-speaker-high"></i></span></button>
+			{{ advanced_toggle(playing=true) }}
+		</div>
+		{{ advanced_panel() }}
+	</div>
+
+	{# Not playing yet (autoplay off): Start and Skip up front, with the key
+	   beside them because Start plays in it. #}
+	<div id="focus-pending" style="display: none">
+		<div class="pending-actions">
+			{# MSG: Button that starts the song waiting to play. #}
+			<button id="start-song" class="button is-primary">
+				<span class="icon"><i class="ph ph-play"></i></span><span>{% trans %}Start{% endtrans %}</span>
+			</button>
+			{# MSG: Button that drops the waiting song without playing it. #}
+			<button id="pending-skip" class="button">
+				<span class="icon"><i class="ph ph-skip-forward"></i></span><span>{% trans %}Skip{% endtrans %}</span>
+			</button>
+			{{ advanced_toggle() }}
+		</div>
+		{{ advanced_panel(prefix="pending-") }}
 	</div>
 	{% endif %}
+</section>
 
-	{# The idle ways-in: a reflection of the navbar's three routes, shown only when
-	   nothing is playing and nothing is queued. Links to the nav destinations, not
-	   new surfaces. Not admin-gated - a guest needs these most. #}
-	{% set song_count_display = "{:,}".format(song_count) %}
-	<div id="home-signpost" class="buttons mt-4" style="display: none">
-		<a class="button is-link is-fullwidth is-justify-content-flex-start" href="{{ url_for('files.browse') }}">
-			<span class="icon"><i class="ph ph-vinyl-record"></i></span>
-			{# MSG: Idle-screen link to browse the library; the song count invites a choice. #}
-			<span>{% trans count=song_count_display %}Choose from {{ count }} songs{% endtrans %}</span>
-		</a>
-		<a class="button is-fullwidth is-justify-content-flex-start" href="{{ url_for('search.search') }}">
-			<span class="icon"><i class="ph ph-music-notes-plus"></i></span>
-			{# MSG: Idle-screen link to the page used to get new songs into the library. #}
-			<span>{% trans %}Add a song{% endtrans %}</span>
-		</a>
-		{# No Join in here: the newcomer welcome above owns joining, so a guest is
-		   never shown two Join buttons at once. #}
+{# Everyone's: cheers for whoever is singing, floating up the TV. #}
+<section id="cheer-control" class="card" style="display: none">
+	{# MSG: Label for the buttons that send applause and the like to the TV. #}
+	<h2>{% trans %}Cheer{% endtrans %}</h2>
+	<div class="cheers">
+		{% for cheer, icon, label in [
+			("applause", "ph-hands-clapping", _("Applause")),
+			("heart", "ph-heart", _("Heart")),
+			("fire", "ph-fire", _("Fire")),
+			("star", "ph-star", _("Star"))] %}
+		<button class="button is-{{ cheer }} js-cheer" data-cheer="{{ cheer }}" title="{{ label | forceescape }}" aria-label="{{ label | forceescape }}">
+			<i class="ph {{ icon }}"></i>
+		</button>
+		{% endfor %}
 	</div>
+</section>
 
-	{# Everyone's: cheers for whoever is singing, floating up the TV. #}
-	<div id="cheer-control" class="mt-4" style="display: none">
-		<div class="is-flex is-align-items-center is-justify-content-space-between is-flex-wrap-wrap">
-			{# MSG: Label for the buttons that send applause and the like to the TV. #}
-			<span class="has-text-weight-semibold mr-2">{% trans %}Cheer{% endtrans %}</span>
-			<div class="buttons mb-0">
-				{% for cheer, icon, label in [
-					("applause", "ph-hands-clapping", _("Applause")),
-					("heart", "ph-heart", _("Heart")),
-					("fire", "ph-fire", _("Fire")),
-					("star", "ph-star", _("Star"))] %}
-				<button class="button js-cheer" data-cheer="{{ cheer }}" title="{{ label | forceescape }}" aria-label="{{ label | forceescape }}">
-					<span class="icon"><i class="ph {{ icon }}"></i></span>
-				</button>
-				{% endfor %}
+{# Everyone's to choose: these change what the TV shows, not what plays. #}
+<section id="tv-controls" class="card" style="display: none">
+	{# Generated lyrics, for videos that show none. #}
+	<div id="lyrics-control" style="display: none">
+		<div class="control-row">
+			<span>
+				<span class="icon"><i class="ph ph-subtitles"></i></span>
+				{# MSG: Label for the control that shows lyrics on the TV for a video without them. #}
+				<span>{% trans %}Lyrics{% endtrans %}</span>
+			</span>
+			<div id="lyrics-modes" class="segments"></div>
+		</div>
+		<p id="lyrics-status" class="hint"></p>
+	</div>
+	{# The note guide: the melody as bars on the TV, with each singer's pitch. #}
+	<div id="notes-control" style="display: none">
+		<div class="control-row">
+			<span>
+				<span class="icon"><i class="ph ph-music-notes"></i></span>
+				{# MSG: Label for the control that shows the melody's notes and each singer's pitch on the TV. #}
+				<span>{% trans %}Notes{% endtrans %}</span>
+			</span>
+			<div class="segments">
+				{# MSG: Note guide setting: hidden. #}
+				<button class="button is-small js-notes-guide" data-state="off">{% trans %}Off{% endtrans %}</button>
+				{# MSG: Note guide setting: shown. #}
+				<button class="button is-small js-notes-guide" data-state="on">{% trans %}On{% endtrans %}</button>
 			</div>
 		</div>
+		<p id="notes-status" class="hint"></p>
 	</div>
+	<div id="lyrics-timing" class="control-row" style="display: none">
+		{# MSG: Button that makes the lyrics and note bars on the TV come sooner. #}
+		<button class="button is-small js-lyrics-nudge" data-seconds="-0.5">{% trans %}Earlier{% endtrans %}</button>
+		<span id="lyrics-offset"></span>
+		{# MSG: Button that makes the lyrics and note bars on the TV come later. #}
+		<button class="button is-small js-lyrics-nudge" data-seconds="0.5">{% trans %}Later{% endtrans %}</button>
+	</div>
+</section>
 
-	<div id="next-song" style="display: none">
-		<hr class="my-3" />
-		<h3>{# MSG: Title for the section displaying the next song to be played. #} {% trans %}Next song{% endtrans %}</h3>
-		<p id="up-next" class="has-text-warning mb-0"></p>
-	</div>
+{# The idle ways-in, shown only when nothing is playing and nothing is queued.
+   Not admin-gated - a guest needs these most. #}
+{% set song_count_display = "{:,}".format(song_count) %}
+<div id="home-signpost" class="ways-in" style="display: none">
+	<a class="way-in" href="{{ url_for('files.browse') }}">
+		<span class="icon"><i class="ph ph-vinyl-record"></i></span>
+		{# MSG: Idle-screen link to browse the library; the song count invites a choice. #}
+		<span>{% trans count=song_count_display %}Choose from {{ count }} songs{% endtrans %}</span>
+		<span class="icon"><i class="ph ph-caret-right"></i></span>
+	</a>
+	<a class="way-in" href="{{ url_for('search.search') }}">
+		<span class="icon"><i class="ph ph-music-notes-plus"></i></span>
+		{# MSG: Idle-screen link to the page used to get new songs into the library. #}
+		<span>{% trans %}Add a song{% endtrans %}</span>
+		<span class="icon"><i class="ph ph-caret-right"></i></span>
+	</a>
 </div>
+
+<section id="next-song" class="card" style="display: none">
+	<h2>{# MSG: Title for the section displaying the next song to be played. #} {% trans %}Next song{% endtrans %}</h2>
+	<p id="up-next-title" class="row-title"></p>
+	<p class="row-sub"><span class="icon is-small"><i class="ph ph-microphone-stage"></i></span><span id="up-next-singer"></span></p>
+</section>
 
 {% endblock %}

@@ -8,13 +8,13 @@
    and base.html swaps them on session_changed, so starting a session in another
    tab does not leave a stale prompt here. #}
 {% if is_admin() %}
-<div class="field singer-field kj-only is-hidden">
+<div class="field kj-only is-hidden">
 	<div id="singer-input" class="{% if not has_active_session() %}is-hidden{% endif %}">
 		{# MSG: Label for the KJ-mode field naming who is about to sing the songs being queued. #}
-		<label class="label is-small" for="singer-name">{% trans %}Queue for singer{% endtrans %}</label>
+		<label class="label" for="singer-name">{% trans %}Queue for singer{% endtrans %}</label>
 		<input
 			id="singer-name"
-			class="input is-small"
+			class="input"
 			list="singer-list"
 			autocomplete="off"
 			{# MSG: Placeholder in the KJ-mode singer field. #}
@@ -27,7 +27,7 @@
 	   so it reads as a route to the fix rather than an error. #}
 	<a
 		id="singer-no-session"
-		class="button is-small is-fullwidth is-warning {% if has_active_session() %}is-hidden{% endif %}"
+		class="button is-wide {% if has_active_session() %}is-hidden{% endif %}"
 		href="{{ url_for('sessions.sessions') }}"
 	>
 		<span class="icon"><i class="ph ph-calendar-dots"></i></span>

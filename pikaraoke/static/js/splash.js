@@ -435,12 +435,12 @@ const handleNowPlayingUpdate = (np) => {
       .append($("<span>").text(np.now_playing), " ");
     if (np.now_playing_transpose !== 0) {
       $nowPlayingSong.append(
-        `<span class='is-size-6 has-text-success'><b>Key</b>: ${getSemitonesLabel(np.now_playing_transpose)} </span>`
+        `<span class='tag'>Key: ${getSemitonesLabel(np.now_playing_transpose)}</span> `
       );
     }
     if (np.now_playing_tempo !== undefined && np.now_playing_tempo !== 1) {
       const percent = `${PikaraokeConfig.translations.tempo}: ${Math.round(np.now_playing_tempo * 100)}%`;
-      $nowPlayingSong.append($("<span>").addClass("is-size-6 has-text-success").text(percent));
+      $nowPlayingSong.append($("<span>").addClass("tag").text(percent));
     }
     $("#now-playing-singer").text(np.now_playing_user);
     $("#now-playing").fadeIn();
@@ -591,7 +591,7 @@ const setupOverlayMenus = () => {
   });
   $('#menu-background').click(function () {
     if (showMenu) {
-      $(".navbar-burger").click();
+      $("#menu a").click();
     }
   });
 }

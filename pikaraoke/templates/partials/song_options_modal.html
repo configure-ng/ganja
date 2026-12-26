@@ -7,32 +7,32 @@
 	<div class="modal-background"></div>
 	<div class="modal-card">
 		<header class="modal-card-head">
-			<p class="modal-card-title is-size-6 mb-0" id="song-options-title"></p>
+			<p class="modal-card-title" id="song-options-title"></p>
 			<button class="delete modal-close-btn" aria-label="close"></button>
 		</header>
 		<section class="modal-card-body">
-			<a id="opt-add-queue" class="panel-block py-3" href="#">
-				<span class="icon has-text-success mr-2"><i class="ph ph-plus-circle"></i></span>
+			<a id="opt-add-queue" class="menu-item is-main" href="#">
+				<span class="icon"><i class="ph ph-plus-circle"></i></span>
 				{# MSG: Row-options menu item which adds the song to the queue. #}
 				{% trans %}Add to queue{% endtrans %}
 			</a>
-			<a id="opt-favourite" class="panel-block py-3" href="#" data-starred="0">
+			<a id="opt-favourite" class="menu-item" href="#" data-starred="0">
 				{# Icon and label are set by setFavouriteItem() from the current state. #}
-				<span class="icon mr-2"><i class="ph ph-plus"></i></span>
+				<span class="icon"><i class="ph ph-plus"></i></span>
 				<span class="opt-fav-label"></span>
 			</a>
-			<a id="opt-edit" class="panel-block py-3" href="#">
-				<span class="icon mr-2"><i class="ph ph-pencil-simple"></i></span>
+			<a id="opt-edit" class="menu-item" href="#">
+				<span class="icon"><i class="ph ph-pencil-simple"></i></span>
 				{# MSG: Row-options menu item, admin only, which opens the rename page. #}
 				{% trans %}Rename{% endtrans %}
 			</a>
-			<a id="opt-karaoke" class="panel-block py-3" href="#">
-				<span class="icon mr-2"><i class="ph ph-arrow-counter-clockwise"></i></span>
+			<a id="opt-karaoke" class="menu-item" href="#">
+				<span class="icon"><i class="ph ph-arrow-counter-clockwise"></i></span>
 				{# The label is set from the song: base.html. #}
 				<span class="opt-karaoke-label"></span>
 			</a>
-			<a id="opt-delete" class="panel-block py-3 has-text-danger confirm-delete-file" href="#">
-				<span class="icon mr-2"><i class="ph ph-trash"></i></span>
+			<a id="opt-delete" class="menu-item is-danger confirm-delete-file" href="#">
+				<span class="icon"><i class="ph ph-trash"></i></span>
 				{# MSG: Row-options menu item, admin only, which deletes the song from the library. #}
 				{% trans %}Delete{% endtrans %}
 			</a>

@@ -22,8 +22,7 @@ const SCORE_SHOWN_MS = 9000;
 function renderMic(mic, isDuet) {
   const $mic = $("<div>").addClass("score-mic");
   if (isDuet) {
-    $("<div>")
-      .addClass("has-text-weight-bold mb-2")
+    $("<strong>")
       .text(`${mic.name}: ${formatScore(mic.score)}`)
       .appendTo($mic);
   }
@@ -32,12 +31,12 @@ function renderMic(mic, isDuet) {
       .addClass("score-quality")
       .append(
         $("<span>").text(label),
-        $("<progress>").addClass("progress is-success is-small mb-0").attr({ value, max: 100 }),
-        $("<span>").addClass("has-text-right").text(value)
+        $("<progress>").addClass("progress").attr({ value, max: 100 }),
+        $("<span>").text(value)
       )
       .appendTo($mic);
   });
-  $("<div>").addClass("mt-2").text(mic.facts.join("   \u00b7   ")).appendTo($mic);
+  $("<p>").text(mic.facts.join("   \u00b7   ")).appendTo($mic);
   return $mic;
 }
 

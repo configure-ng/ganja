@@ -11,7 +11,7 @@
 			const $go = $("#lyrics-go").toggleClass("is-loading", Boolean(query));
 			if (!query) return;
 			const say = function (text) {
-				$hits.append($("<p class='is-size-7 has-text-grey'>").text(text));
+				$hits.append($("<p class='hint'>").text(text));
 			};
 			$.get("{{ url_for('search_api.search_lyrics') }}", { q: query }).done(function (found) {
 				if (searchId !== lyricsSearchId) return;
@@ -20,13 +20,13 @@
 				found.forEach(function (hit) {
 					const seconds = Math.round(hit.duration || 0);
 					const length = seconds ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "";
-					$("<button type='button' class='button is-fullwidth is-justify-content-flex-start mb-1 version-choice'>")
+					$("<button type='button' class='choice'>")
 						.data("hit", hit)
-						.append($("<span class='has-text-left is-flex-grow-1'>").append(
-							$("<span class='is-block'>").text(hit.title),
-							$("<span class='is-size-7'>").text(hit.artist)
+						.append($("<span class='choice-text'>").append(
+							$("<strong>").text(hit.title),
+							$("<span class='hint'>").text(hit.artist)
 						))
-						.append($("<span class='is-size-7'>").text(length))
+						.append($("<span class='hint'>").text(length))
 						.appendTo($hits);
 				});
 			}).fail(function () {
@@ -47,13 +47,13 @@
 			$.get("{{ url_for('processing.genius_search') }}", { q: query }).done(function (found) {
 				$hits.empty();
 				// {# MSG: Shown when a Genius search found nothing. #}
-				if (!found.length) $hits.append($("<p class='is-size-7 has-text-grey'>").text({{ _("No songs found on Genius.") | tojson }}));
+				if (!found.length) $hits.append($("<p class='hint'>").text({{ _("No songs found on Genius.") | tojson }}));
 				found.forEach(function (hit) {
-					$("<button type='button' class='button is-fullwidth is-justify-content-flex-start mb-1 version-choice'>")
+					$("<button type='button' class='choice'>")
 						.data("hit", hit)
-						.append($("<span class='has-text-left'>").append(
-							$("<span class='is-block'>").text(hit.title),
-							$("<span class='is-size-7'>").text(hit.artist)
+						.append($("<span class='choice-text'>").append(
+							$("<strong>").text(hit.title),
+							$("<span class='hint'>").text(hit.artist)
 						))
 						.appendTo($hits);
 				});

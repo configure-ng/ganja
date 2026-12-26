@@ -328,7 +328,7 @@ const LyricsDisplay = (() => {
     if (!card) return;
     if (el.children.length !== 2) {
       el.append(document.createElement("div"), document.createElement("div"));
-      el.children[0].className = "title has-text-white mb-4";
+      el.children[0].className = "title";
     }
     const seconds = card.left % 60;
     setText(el.children[0], card.title ? singing.title : PikaraokeConfig.translations.interlude);

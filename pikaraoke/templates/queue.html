@@ -49,10 +49,10 @@
         window.queuePageState.nowPlaying = newNowPlaying;
 
         // Destroy existing Sortable before replacing HTML to avoid errors
-        var table = document.getElementById('auto-refresh');
-        if (table && table.sortableInstance) {
-            table.sortableInstance.destroy();
-            table.sortableInstance = null;
+        var list = document.getElementById('auto-refresh');
+        if (list.sortableInstance) {
+            list.sortableInstance.destroy();
+            list.sortableInstance = null;
         }
 
         $("#auto-refresh").html(window.queuePage_generateHTML());
@@ -68,7 +68,7 @@
           window.highlightAfterRefresh = null;
           $('a.queue-song-options-btn').each(function() {
             if (decodeURIComponent($(this).data('file')) === fileToHighlight) {
-              $(this).closest('tr').addClass('row-moved');
+              $(this).closest('.row').addClass('row-moved');
             }
           });
         }
@@ -84,12 +84,11 @@
   };
 
   window.initSortable = function() {
-    var table = document.getElementById('auto-refresh');
-    var tbody = table ? table.querySelector('tbody') : null;
+    var list = document.getElementById('auto-refresh');
 
     // Only init if admin (drag handles exist)
-    if ($(".drag-handle").length > 0 && tbody) {
-       table.sortableInstance = Sortable.create(tbody, {
+    if ($(".drag-handle").length > 0) {
+       list.sortableInstance = Sortable.create(list, {
           handle: '.drag-handle',
           animation: 150,
           filter: '.disabled-sort',
@@ -120,8 +119,8 @@
              }
 
              // Immediately update row numbers to reflect new positions
-             $('#auto-refresh tbody tr:not(.disabled-sort)').each(function(i) {
-                 $(this).find('td:first').text(i + 1);
+             $('#auto-refresh .row:not(.disabled-sort)').each(function(i) {
+                 $(this).find('.queue-number').text(i + 1);
              });
 
              // Send queue indices to backend
@@ -144,33 +143,22 @@
       ? '{{ url_for("static", filename="images/now-playing.gif") }}'
       : '{{ url_for("static", filename="images/now-playing.png") }}';
 
-    var html = '<tr class="disabled-sort has-background-dark">';
-    html += '<td class="has-text-centered">';
-    html += '<img src="' + iconSrc + '" alt="Now Playing">';
-    html += '</td>';
-
-    if (isAdmin) {
-      html += '<td></td>';
-    }
-
-    html += '<td>';
-    html += '<div class="is-flex is-flex-wrap-wrap is-align-items-baseline">';
-    html += '<span>' + escapeHtml(np.now_playing_user) + '</span>';
-    html += '<span class="is-hidden-mobile has-text-grey-light mx-2">&bull;</span>';
-    html += '<span class="has-text-weight-bold has-text-white is-hidden-mobile">' + escapeHtml(np.now_playing) + '</span>';
-    html += '<span class="is-size-7 has-text-weight-bold has-text-white is-hidden-tablet" style="width: 100%;">' + escapeHtml(np.now_playing) + '</span>';
-    html += '</div></td>';
-
-    if (isAdmin) {
-      html += '<td class="has-text-right">';
-      html += '<a class="has-text-grey-light row-options-btn now-playing-options-btn" title="{{ _("Options") | forceescape }}">';
-      html += '<span class="icon"><i class="ph ph-dots-three-vertical"></i></span></a>';
-      html += '</td>';
-    }
-    html += '</tr>';
-    return html;
+    return '<li class="row is-current disabled-sort">' +
+      '<span class="queue-number"><img src="' + iconSrc + '" alt="Now Playing"></span>' +
+      songAndSinger(np.now_playing, np.now_playing_user, '') +
+      (isAdmin ? optionsButton('now-playing-options-btn', '') : '') +
+      '</li>';
   }
 
+  function songAndSinger(title, singer, extra) {
+    return '<div class="row-main"><p class="row-title">' + escapeHtml(title) + '</p>' +
+      '<p class="row-sub"><span>' + escapeHtml(singer) + '</span>' + extra + '</p></div>';
+  }
+
+  function optionsButton(cssClass, attributes) {
+    return '<a href="#" class="row-action ' + cssClass + '" ' + attributes + ' title="{{ _("Options") | forceescape }}">' +
+      '<span class="icon"><i class="ph ph-dots-three-vertical"></i></span></a>';
+  }
 
   // yt-dlp's status is the machine state; these are what a person reads. Only the
   // phases that report a number carry one: the merge holds a full bar with no
@@ -206,13 +194,13 @@
       if (host.getAttribute('data-url') !== d.url) {
           host.setAttribute('data-url', d.url);
           host.innerHTML = `
-              <div class="box mb-4 has-background-dark">
-                  <h4 class="mb-2 dl-title"></h4>
+              <div class="card">
+                  <h3 class="dl-title"></h3>
                   <div class="dl-bar"><div class="dl-bar-fill"></div></div>
-                  <div class="dl-meta is-size-7">
-                      <span class="is-flex is-align-items-center is-gap-1 mr-auto">
+                  <div class="dl-meta">
+                      <span>
                           <span class="dl-phase"></span>
-                          <span class="tag is-info is-light dl-attempt is-hidden"></span>
+                          <span class="tag is-info dl-attempt is-hidden"></span>
                       </span>
                       <span class="dl-percent"></span>
                       <span class="dl-meta-rate">
@@ -269,42 +257,34 @@
           var html = "";
 
           if (status.pending && status.pending.length > 0) {
-              html += `<div class="content"><h5 class="mb-2">{{ _('Pending downloads') | forceescape }}</h5>`;
+              html += `<h3 class="section-title">{{ _('Pending downloads') | forceescape }}</h3><ul class="rows">`;
               status.pending.forEach(function(d) {
                   // A re-queued download has to be distinguishable from a fresh one
                   var tag = d.attempts > 0
-                      ? `<span class="tag is-info is-light ml-auto">{{ _('Retrying') | forceescape }}&nbsp;${d.attempts + 1}/${status.max_attempts}</span>`
-                      : `<span class="tag is-light ml-auto">{{ _('Queued') | forceescape }}</span>`;
-                  html += `
-                      <div class="box mb-2 p-3 has-background-dark is-flex is-align-items-center">
-                          <span class="has-text-grey-light">${escapeHtml(d.display_title || d.video_url)}</span>
-                          ${tag}
-                      </div>
-                  `;
+                      ? `<span class="tag is-info">{{ _('Retrying') | forceescape }}&nbsp;${d.attempts + 1}/${status.max_attempts}</span>`
+                      : `<span class="tag">{{ _('Queued') | forceescape }}</span>`;
+                  html += `<li class="row"><span class="row-main">${escapeHtml(d.display_title || d.video_url)}</span>${tag}</li>`;
               });
-              html += `</div>`;
+              html += `</ul>`;
           }
 
           if (status.errors && status.errors.length > 0) {
-              html += `<div class="content"><h5 class="mb-2 has-text-danger">{{ _('Download Errors') | forceescape }}</h5>`;
+              html += `<h3 class="section-title">{{ _('Download Errors') | forceescape }}</h3><ul class="rows">`;
               status.errors.forEach(function(d) {
-                  var titleOrUrl = escapeHtml(d.title || d.url);
-                  var errorText = escapeHtml(d.error);
                   var errorId = escapeHtml(d.id);
                   html += `
-                      <div class="box mb-2 p-3 is-flex is-align-items-center" style="border-left: 4px solid var(--bulma-danger);">
-                          <span class="icon has-text-danger mr-2"><i class="ph ph-x"></i></span>
-                          <div class="is-flex-grow-1" style="min-width: 0;">
-                              <p class="has-text-grey-light mb-0" title="${titleOrUrl}">${titleOrUrl}</p>
-                              <p class="help is-danger mb-0" title="${errorText}">${errorText}</p>
+                      <li class="card download-error">
+                          <div class="row-main">
+                              <span class="tag is-danger">{{ _('Failed') | forceescape }}</span>
+                              <p class="row-title">${escapeHtml(d.title || d.url)}</p>
+                              <p class="hint">${escapeHtml(d.error)}</p>
                           </div>
-                          <span class="tag is-danger is-light ml-2">{{ _('Failed') | forceescape }}</span>
-                          <button class="button is-small is-info ml-2" onclick="retryDownloadError('${errorId}')">{{ _('Retry') | forceescape }}</button>
-                          <button class="delete ml-2" onclick="dismissDownloadError('${errorId}')" title="{{ _('Dismiss') | forceescape }}"></button>
-                      </div>
+                          <button class="button is-small" onclick="retryDownloadError('${errorId}')">{{ _('Retry') | forceescape }}</button>
+                          <button class="delete" onclick="dismissDownloadError('${errorId}')" title="{{ _('Dismiss') | forceescape }}"></button>
+                      </li>
                   `;
               });
-              html += `</div>`;
+              html += `</ul>`;
           }
 
           // Show the section first: a card built inside display:none has no layout,
@@ -366,67 +346,32 @@
 
   // Generate queue row HTML
   function generateQueueRow(e, index) {
-    var html = '<tr data-index="' + index + '">';
-    html += '<td class="has-text-centered">' + (index + 1) + '</td>';
-
-    if (isAdmin) {
-      html += '<td class="drag-handle has-text-centered" style="cursor: grab; touch-action: none;" title="{{ _("Drag to reorder") | forceescape }}">';
-      html += '<span class="icon"><i class="ph ph-dots-six-vertical has-text-grey-light"></i></span>';
-      html += '</td>';
-    }
-
-    html += '<td>';
-    html += '<div class="is-flex is-flex-wrap-wrap is-align-items-baseline">';
-    html += '<span>' + escapeHtml(e.user) + '</span>';
-    html += '<span class="is-hidden-mobile has-text-grey-light mx-2">&bull;</span>';
-    html += '<span class="is-hidden-mobile">' + escapeHtml(e.title) + '</span>';
-    html += '<span class="is-size-7 is-hidden-tablet" style="width: 100%;">' + escapeHtml(e.title) + '</span>';
+    var extra = '';
     if (e.waiting) {
       {# MSG: Tag on a queued song still being made karaoke; the songs behind it play first. #}
-      html += '<span class="tag is-rounded is-info is-light ml-2" title="{{ _("Plays once it is made karaoke; the songs behind it go first.") | forceescape }}">{{ _("Getting ready") | forceescape }}</span>';
+      extra = '<span class="tag is-info" title="{{ _("Plays once it is made karaoke; the songs behind it go first.") | forceescape }}">{{ _("Getting ready") | forceescape }}</span>';
     }
-    html += '</div></td>';
-
+    var html = '<li class="row" data-index="' + index + '">' +
+      '<span class="queue-number">' + (index + 1) + '</span>' +
+      songAndSinger(e.title, e.user, extra);
     if (isAdmin) {
-      html += '<td class="has-text-right">';
-      html += '<a class="has-text-grey-light row-options-btn queue-song-options-btn" data-index="' + index + '" data-file="' + escape(e.file) + '" data-title="' + escape(e.title) + '" title="{{ _("Options") | forceescape }}">';
-      html += '<span class="icon"><i class="ph ph-dots-three-vertical"></i></span></a>';
-      html += '</td>';
+      html += '<span class="row-action drag-handle" title="{{ _("Drag to reorder") | forceescape }}">' +
+        '<span class="icon"><i class="ph ph-dots-six-vertical"></i></span></span>' +
+        optionsButton('queue-song-options-btn',
+          'data-index="' + index + '" data-file="' + escape(e.file) + '" data-title="' + escape(e.title) + '"');
     }
-
-    html += '</tr>';
-    return html;
+    return html + '</li>';
   }
 
   window.queuePage_generateHTML = function() {
-    var html = '<colgroup><col class="col-number">';
-    if (isAdmin) {
-      html += '<col class="col-drag">';
-    }
-    html += '<col>';
-    if (isAdmin) {
-      html += '<col class="col-options">';
-    }
-    html += '</colgroup><tbody>';
     var queue = window.queuePageState.queue;
     var np = window.queuePageState.nowPlaying;
-    var colSpan = isAdmin ? 4 : 2;
+    var isPlaying = np && np.now_playing;
 
-    if (np && np.now_playing) {
-      html += generateNowPlayingRow(np);
+    if (!isPlaying && !queue.length) {
+      return '<li class="empty">{{ _("The queue is empty") | forceescape }}</li>';
     }
-
-    if (queue.length > 0) {
-      queue.forEach(function(e, index) {
-        html += generateQueueRow(e, index);
-      });
-    } else if (!np || !np.now_playing) {
-      // Only show empty message if nothing is playing AND queue is empty
-      html += '<tr><td colspan="' + colSpan + '"><p class="has-text-warning">{{ _("The queue is empty") | forceescape }}</p></td></tr>';
-    }
-
-    html += "</tbody>";
-    return html;
+    return (isPlaying ? generateNowPlayingRow(np) : '') + queue.map(generateQueueRow).join('');
   };
 
   // Store current song info for modal actions
@@ -526,9 +471,9 @@
 
       // Update play/pause button based on current state
       if (np.is_paused) {
-          $('#np-pause-btn').html('<span class="icon mr-2"><i class="ph ph-play"></i></span>{% trans %}Play{% endtrans %}');
+          $('#np-pause-btn').html('<span class="icon"><i class="ph ph-play"></i></span>{% trans %}Play{% endtrans %}');
       } else {
-          $('#np-pause-btn').html('<span class="icon mr-2"><i class="ph ph-pause"></i></span>{% trans %}Pause{% endtrans %}');
+          $('#np-pause-btn').html('<span class="icon"><i class="ph ph-pause"></i></span>{% trans %}Pause{% endtrans %}');
       }
 
       $('#now-playing-options-modal').addClass('is-active');
@@ -585,86 +530,64 @@
           window.queuePage_getQueue();
       }
   });
-
-  // Visibility handler (same as before)
-  // ... (Keep existing visibility logic here if needed) ...
 </script>
-
-<style>
-	/* The song column takes the slack. The number column holds two digits and
-	   the now-playing image is two digits wide, so starting a song moves nothing. */
-	#auto-refresh .col-number {
-		width: calc(2ch + 1.5em);
-	}
-	#auto-refresh .col-drag,
-	#auto-refresh .col-options {
-		width: 3em;
-	}
-	#auto-refresh img {
-		width: 2ch;
-	}
-</style>
 
 {% endblock %}
 
 {% block heading_action %}
 {% if admin %}
-<label class="checkbox heading-action"><input type="checkbox" class="switch" id="queue-autoplay" {% if autoplay %}checked{% endif %}> {% trans %}Autoplay{% endtrans %}</label>
+<label class="checkbox"><input type="checkbox" class="switch" id="queue-autoplay" {% if autoplay %}checked{% endif %}> {% trans %}Autoplay{% endtrans %}</label>
 {% endif %}
 {% endblock %}
 
 {% block content %}
 
-<table class="table is-striped" id="auto-refresh" style="margin-bottom: 30px">
-</table>
+<ul class="rows" id="auto-refresh"></ul>
 
 {% if admin %}
-<div class="is-flex is-justify-content-space-between is-align-items-center mb-3">
-	<div class="is-flex is-align-items-center">
-		<a class="add-random has-text-success" href="#"
-			><span class="icon is-medium mr-1"><i class="ph ph-plus-circle"></i></span></a>
-			{% trans %}Add <input id="randomNumberInput" class="input mx-2 p-2" pattern="\d*" maxlength="2" value="3" min="1" max="99" style="width: 42px" /> random songs{% endtrans %}
-	</div>
-	<div>
-		<a class="button is-danger is-outlined confirm-clear" href="{{ request.script_root }}/api/queue/edit?action=clear">
-		<span class="icon mr-1"><i class="ph ph-trash"></i></span>{% trans %}Clear all{% endtrans %}</a>
-	</div>
+<div class="toolbar queue-tools">
+	<span>
+		<a class="add-random button is-icon" href="#" aria-label="{{ _('Add to queue') | forceescape }}"><span class="icon"><i class="ph ph-shuffle"></i></span></a>
+		{% trans %}Add <input id="randomNumberInput" class="input mx-2 p-2" pattern="\d*" maxlength="2" value="3" min="1" max="99" style="width: 42px" /> random songs{% endtrans %}
+	</span>
+	<a class="button is-danger push-right confirm-clear" href="{{ request.script_root }}/api/queue/edit?action=clear">
+		<span class="icon"><i class="ph ph-trash"></i></span>{% trans %}Clear all{% endtrans %}</a>
 </div>
 
 <div class="modal" id="song-options-modal">
   <div class="modal-background"></div>
   <div class="modal-card">
     <header class="modal-card-head">
-      <p class="modal-card-title is-size-6 mb-0" id="modal-song-title">Song Options</p>
+      <p class="modal-card-title" id="modal-song-title">Song Options</p>
       <button class="delete" aria-label="close" onclick="closeSongOptions()"></button>
     </header>
     <section class="modal-card-body">
-        <a id="opt-play" class="panel-block py-3" href="#" onclick="executeManualStart(); return false;">
-            <span class="icon has-text-success mr-2"><i class="ph ph-play"></i></span>
-            <b>{% trans %}Play now{% endtrans %}</b>
+        <a id="opt-play" class="menu-item is-main" href="#" onclick="executeManualStart(); return false;">
+            <span class="icon"><i class="ph ph-play"></i></span>
+            {% trans %}Play now{% endtrans %}
         </a>
-        <a id="opt-top" class="panel-block py-3" href="#" onclick="executeQueueAction('top'); return false;">
-            <span class="icon has-text-info mr-2"><i class="ph ph-caret-double-up"></i></span>
-            <b>{% trans %}Play Next{% endtrans %}</b>&nbsp;({% trans %}Move to Top{% endtrans %})
+        <a id="opt-top" class="menu-item" href="#" onclick="executeQueueAction('top'); return false;">
+            <span class="icon"><i class="ph ph-caret-double-up"></i></span>
+            <span>{% trans %}Play Next{% endtrans %} <span class="hint">{% trans %}Move to Top{% endtrans %}</span></span>
         </a>
-        <a id="opt-up" class="panel-block py-3" href="#" onclick="executeQueueAction('up'); return false;">
-            <span class="icon mr-2"><i class="ph ph-caret-up"></i></span>
+        <a id="opt-up" class="menu-item" href="#" onclick="executeQueueAction('up'); return false;">
+            <span class="icon"><i class="ph ph-caret-up"></i></span>
             {% trans %}Move Up{% endtrans %}
         </a>
-        <a id="opt-down" class="panel-block py-3" href="#" onclick="executeQueueAction('down'); return false;">
-            <span class="icon mr-2"><i class="ph ph-caret-down"></i></span>
+        <a id="opt-down" class="menu-item" href="#" onclick="executeQueueAction('down'); return false;">
+            <span class="icon"><i class="ph ph-caret-down"></i></span>
             {% trans %}Move Down{% endtrans %}
         </a>
-        <a id="opt-bottom" class="panel-block py-3" href="#" onclick="executeQueueAction('bottom'); return false;">
-            <span class="icon has-text-info mr-2"><i class="ph ph-caret-double-down"></i></span>
+        <a id="opt-bottom" class="menu-item" href="#" onclick="executeQueueAction('bottom'); return false;">
+            <span class="icon"><i class="ph ph-caret-double-down"></i></span>
             {% trans %}Move to Bottom{% endtrans %}
         </a>
-        <a id="opt-rename" class="panel-block py-3 edit-button" href="#">
-            <span class="icon mr-2"><i class="ph ph-pencil-simple"></i></span>
+        <a id="opt-rename" class="menu-item edit-button" href="#">
+            <span class="icon"><i class="ph ph-pencil-simple"></i></span>
             {% trans %}Rename{% endtrans %}
         </a>
-        <a id="opt-delete" class="panel-block py-3 has-text-danger" href="#" onclick="executeQueueAction('delete'); return false;">
-            <span class="icon mr-2"><i class="ph ph-trash"></i></span>
+        <a id="opt-delete" class="menu-item is-danger" href="#" onclick="executeQueueAction('delete'); return false;">
+            <span class="icon"><i class="ph ph-trash"></i></span>
             {% trans %}Remove from Queue{% endtrans %}
         </a>
     </section>
@@ -675,20 +598,20 @@
   <div class="modal-background"></div>
   <div class="modal-card">
     <header class="modal-card-head">
-      <p class="modal-card-title is-size-6 mb-0" id="np-modal-song-title">Now Playing</p>
+      <p class="modal-card-title" id="np-modal-song-title">Now Playing</p>
       <button class="delete" aria-label="close" onclick="closeNowPlayingOptions()"></button>
     </header>
     <section class="modal-card-body">
-        <a class="panel-block py-3" href="#" onclick="executePlaybackAction('restart'); return false;">
-            <span class="icon mr-2"><i class="ph ph-skip-back"></i></span>
+        <a class="menu-item" href="#" onclick="executePlaybackAction('restart'); return false;">
+            <span class="icon"><i class="ph ph-skip-back"></i></span>
             {% trans %}Restart{% endtrans %}
         </a>
-        <a id="np-pause-btn" class="panel-block py-3" href="#" onclick="executePlaybackAction('pause'); return false;">
-            <span class="icon mr-2"><i class="ph ph-pause"></i></span>
+        <a id="np-pause-btn" class="menu-item" href="#" onclick="executePlaybackAction('pause'); return false;">
+            <span class="icon"><i class="ph ph-pause"></i></span>
             {% trans %}Pause{% endtrans %}
         </a>
-        <a class="panel-block py-3 has-text-danger" href="#" onclick="executePlaybackAction('skip'); return false;">
-            <span class="icon mr-2"><i class="ph ph-skip-forward"></i></span>
+        <a class="menu-item is-danger" href="#" onclick="executePlaybackAction('skip'); return false;">
+            <span class="icon"><i class="ph ph-skip-forward"></i></span>
             {% trans %}Skip{% endtrans %}
         </a>
     </section>
@@ -696,8 +619,8 @@
 </div>
 {% endif %}
 
-<div id="downloads-section" style="display:none; margin-top: 30px; border-top: 1px solid var(--bulma-border); padding-top: 20px;">
-    <h3>{{ _('Download queue') }}</h3>
+<div id="downloads-section" style="display: none">
+    <h2 class="section-title">{{ _('Download queue') }}</h2>
     <div id="downloads-active"></div>
     <div id="downloads-rest"></div>
 </div>

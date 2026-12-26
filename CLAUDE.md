@@ -41,8 +41,9 @@ PiKaraoke is a karaoke system for Raspberry Pi, Windows, macOS, and Linux. Web i
 
 ## Styling
 
-- Style with Bulma's own helper classes and modifiers in the markup; theme with Bulma CSS variables (`--bulma-*`) in `static/custom.css`
-- Write bespoke CSS only where Bulma offers no equivalent
+- No CSS framework: `static/app.css` holds the design tokens, components and page styles; `static/splash.css` adds the TV's
+- Phones first: compose a page from the existing components (`.card`, `.row`, `.button`, `.setting`, `.modal`) before adding a class
+- Colours, corners and typefaces come from the tokens at the top of `app.css`; no `<style>` blocks or colour literals in templates
 
 ## Filename Conventions
 

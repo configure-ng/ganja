@@ -24,10 +24,9 @@
    row count. These lists are top-N rather than paged, so this says how much of
    the chart to see -- it is not the page size the tables elsewhere use. #}
 {% macro limit_select(name, current) %}
-<div class="is-flex is-align-items-center is-gap-1 mt-2 mb-5">
-	<span class="is-flex-grow-1"></span>
+<div class="chart-size">
 	{# MSG: Label before the dropdown choosing how many ranked rows to show. #}
-	<label class="is-size-7" for="limit-{{ name }}">{% trans %}Show{% endtrans %}</label>
+	<label class="hint" for="limit-{{ name }}">{% trans %}Show{% endtrans %}</label>
 	<div class="select is-small">
 		<select id="limit-{{ name }}" onchange="applyRankingLimits()">
 			{% for n in ranking_sizes %}
@@ -46,59 +45,27 @@
 		<th>{% trans %}Rank{% endtrans %}</th>
 		<th>{{ what }}</th>
 		{# MSG: Ranking table column header for how many times something was played. #}
-		<th class="has-text-right">{% trans %}Plays{% endtrans %}</th>
+		<th class="is-number">{% trans %}Plays{% endtrans %}</th>
 		{% if actions %}<th></th>{% endif %}
 	</tr>
 </thead>
 {% endmacro %}
-
-{% block header %}
-<style>
-	/* Wide enough for the headers above them -- "Rank" and "Plays" are single
-	   words and cannot wrap -- and no wider, so the song column takes the rest. */
-	.rankings-table .col-rank {
-		width: 4em;
-	}
-	.rankings-table .col-count {
-		width: 3.75em;
-	}
-	/* Just the vertical-ellipsis options glyph, kept close to the play count. */
-	.rankings-table .col-actions {
-		width: 2.25em;
-	}
-	/* On a phone the desktop column widths would leave too little for the song
-	   title, so they tighten to what the headers still need. */
-	@media screen and (max-width: 600px) {
-		.rankings-table .col-rank {
-			width: 3em;
-		}
-		.rankings-table .col-count {
-			width: 3em;
-		}
-	}
-</style>
-{% endblock %}
 
 {% block content %}
 
 {% include 'partials/session_filter.html' %}
 
 {# MSG: Heading for the list of songs that have been sung the most times. #}
-<h2>{% trans %}Top songs{% endtrans %}</h2>
+<h2 class="section-title">{% trans %}Top songs{% endtrans %}</h2>
 {% if top_songs %}
-<table class="table is-striped rankings-table mb-0">
-	<colgroup>
-		<col class="col-rank" />
-		<col />
-		<col class="col-count" />
-		<col class="col-actions" />
-	</colgroup>
+<div class="card table-card">
+<table class="table rankings-table">
 	{# MSG: Ranking table column header for the song that was sung. #}
 	{{ ranking_head(_("Song"), actions=true) }}
 	<tbody>
 		{% for song in top_songs %}
 		<tr>
-			<td>{{ loop.index }}</td>
+			<td class="rank">{{ loop.index }}</td>
 			{# The title as recorded, so a song still counts after leaving the
 			   library -- which is also why file_path can be missing, and with it
 			   any way to queue the song up again. #}
@@ -111,12 +78,12 @@
 					youtube_id=song.youtube_id or None,
 					session=selected_session or None) }}">{{ song.song }}</a>
 			</td>
-			<td class="has-text-right">{{ song.play_count }}</td>
-			<td class="has-text-right action-cell">
+			<td class="is-number">{{ song.play_count }}</td>
+			<td class="col-menu">
 				{# Options trigger in its own column, like the song list; a song gone
 				   from the library has no path, so no trigger. #}
 				{% if song.file_path %}
-				<a class="song-options-trigger has-text-grey-light"
+				<a class="row-action song-options-trigger"
 					title="{{ _('Options') | forceescape }}"
 					aria-label="{{ _('Options') | forceescape }}"
 					href="#"
@@ -131,81 +98,75 @@
 		{% endfor %}
 	</tbody>
 </table>
+</div>
 {{ limit_select("songs", limits.songs) }}
 {% else %}
 {# MSG: Shown on the rankings page when no songs have been played yet. #}
-<p>{% trans %}Nothing has been played yet.{% endtrans %}</p>
+<p class="empty">{% trans %}Nothing has been played yet.{% endtrans %}</p>
 {% endif %}
 
 {# Only once something was scored: scores need a microphone, which many go without. #}
 {% if top_scores %}
 {# MSG: Heading for the list of the highest singing scores. #}
-<h2>{% trans %}Top scores{% endtrans %}</h2>
-<table class="table is-striped rankings-table mb-0">
-	<colgroup>
-		<col class="col-rank" />
-		<col />
-		<col />
-		<col class="col-count" />
-	</colgroup>
+<h2 class="section-title">{% trans %}Top scores{% endtrans %}</h2>
+<div class="card table-card">
+<table class="table rankings-table">
 	<thead>
 		<tr>
 			<th>{% trans %}Rank{% endtrans %}</th>
 			<th>{% trans %}Song{% endtrans %}</th>
 			<th>{% trans %}Singer{% endtrans %}</th>
 			{# MSG: Ranking table column header for a singing score, 0 to 100. #}
-			<th class="has-text-right">{% trans %}Score{% endtrans %}</th>
+			<th class="is-number">{% trans %}Score{% endtrans %}</th>
 		</tr>
 	</thead>
 	<tbody>
 		{% for entry in top_scores %}
 		<tr>
-			<td>{{ loop.index }}</td>
+			<td class="rank">{{ loop.index }}</td>
 			<td>
 				<a href="{{ url_for('sessions.history', song=entry.song,
 					youtube_id=entry.youtube_id or None,
 					session=selected_session or None) }}">{{ entry.song }}</a>
 			</td>
-			<td>
+			<td class="col-singer">
 				<a href="{{ url_for('sessions.history', performer=entry.performer, session=selected_session or None) }}">{{ entry.performer }}</a>
 			</td>
-			<td class="has-text-right">{{ entry.score }}</td>
+			<td class="is-number">{{ entry.score }}</td>
 		</tr>
 		{% endfor %}
 	</tbody>
 </table>
+</div>
 {{ limit_select("scores", limits.scores) }}
 {% endif %}
 
 {# MSG: Heading for the list of people who have sung the most songs. #}
-<h2>{% trans %}Top singers{% endtrans %}</h2>
+<h2 class="section-title">{% trans %}Top singers{% endtrans %}</h2>
 {% if top_performers %}
-<table class="table is-striped rankings-table mb-0">
-	<colgroup>
-		<col class="col-rank" />
-		<col />
-		<col class="col-count" />
-	</colgroup>
+<div class="card table-card">
+<table class="table rankings-table">
 	{# MSG: Ranking table column header for the person who sang. #}
 	{{ ranking_head(_("Singer")) }}
 	<tbody>
 		{% for performer in top_performers %}
 		<tr>
-			<td>{{ loop.index }}</td>
+			<td class="rank">{{ loop.index }}</td>
 			{# Through to this person's plays. The session goes with it, so a chart
 			   scoped to one night links to that night rather than to all time. #}
 			<td>
 				<a href="{{ url_for('sessions.history', performer=performer.performer, session=selected_session or None) }}">{{ performer.performer }}</a>
 			</td>
-			<td class="has-text-right">{{ performer.play_count }}</td>
+			<td class="is-number">{{ performer.play_count }}</td>
 		</tr>
 		{% endfor %}
 	</tbody>
 </table>
+</div>
 {{ limit_select("performers", limits.performers) }}
 {% else %}
 {# MSG: Shown on the rankings page when nobody has sung anything yet. #}
-<p>{% trans %}Nobody has sung yet.{% endtrans %}</p>
+<p class="empty">{% trans %}Nobody has sung yet.{% endtrans %}</p>
 {% endif %}
 
 {% include 'partials/song_options_modal.html' %}

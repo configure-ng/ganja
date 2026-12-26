@@ -1,12 +1,5 @@
 {% extends 'base.html' %} {% block scripts %}
-<link
-  rel="stylesheet"
-  href="{{  url_for('static', filename='screensaver.css') }}"
-/>
-<link
-  rel="stylesheet"
-  href="{{  url_for('static', filename='score.css') }}"
-/>
+<link rel="stylesheet" href="{{ url_for('static', filename='splash.css') }}" />
 <script>
   // Use this config object to pass data from the jinja2 template to the splash.js code
   const PikaraokeConfig = {
@@ -40,25 +33,13 @@
 <script src="{{ url_for('static', filename='js/splash.js') }}"></script>
 {% endblock %} {% block body %}
 <div id="top-container" class="overlay">
-  <div
-    id="now-playing"
-    class="has-text-warning stroke is-size-4 has-text-right"
-    style="display: none"
-  >
-    <p
-      id="now-playing-song"
-      class="has-text-white"
-      style="margin-bottom: 5px"
-    ></p>
-    <div class="has-text-success">
-      <span class="icon is-text-size mr-1"><i class="ph ph-microphone-stage" title="Current singer"></i></span>
+  <div id="now-playing" class="stroke" style="display: none">
+    <p id="now-playing-song"></p>
+    <p class="singer">
+      <span class="icon"><i class="ph ph-microphone-stage" title="Current singer"></i></span>
       <span id="now-playing-singer"></span>
-      <br />
-      <span class="timestamp is-size-6">
-        <span id="current">00:00</span>
-        <span id="duration">/00:00</span>
-      </span>
-    </div>
+      <span class="timestamp"><span id="current">00:00</span><span id="duration">/00:00</span></span>
+    </p>
   </div>
 </div>
 
@@ -73,11 +54,9 @@
 </div>
 
 <div id="ap-container" class="overlay">
-  <div id="clock" class="stroke has-text-white is-size-4" style="display: none;"></div>
-  <div class="is-size-6 stroke">
-    <div id="hostap">
-      {% for line in hostap_info %}{{ line }}<br />{% endfor %}
-    </div>
+  <div id="clock" class="stroke" style="display: none"></div>
+  <div id="hostap" class="stroke">
+    {% for line in hostap_info %}{{ line }}<br />{% endfor %}
   </div>
 </div>
 
@@ -86,32 +65,23 @@
     <img
       class="splash-qr-image"
       src="{{ url_for('images.qrcode') }}"
-      width="100px"
-      style="image-rendering: pixelated{% if hide_qr_code %}; display: none{% endif %}"
+      {% if hide_qr_code %}style="display: none"{% endif %}
       alt="qrcode"
     />
-    <div class="splash-url is-size-6 stroke"{% if hide_url %} style="display: none"{% endif %}>
-      <div>&nbsp;{{ url }}</div>
-    </div>
+    <div class="splash-url stroke"{% if hide_url %} style="display: none"{% endif %}>{{ url }}</div>
   </div>
-  <div></div>
-  <div
-    id="up-next"
-    class="has-text-warning is-size-5 stroke has-text-right"
-    style="display: none"
-  >
-    <b class="has-text-white"
-      >{# MSG: Label for the next song to be played in the queue. #} {% trans
-      %}Up next:{% endtrans %}
-    </b>
-    <span id="up-next-song"></span>
-    <div class="has-text-success">
-      <b class="has-text-white"
-        >{# MSG: Label for the next singer in the queue. #}
-        {% trans %}Next singer:{% endtrans %} </b
-      >&nbsp;<span class="icon is-text-size mr-1"><i class="ph ph-microphone-stage" title="Next singer"></i></span
-      ><span id="up-next-singer"></span>
-    </div>
+  <div id="up-next" class="stroke" style="display: none">
+    <p>
+      {# MSG: Label for the next song to be played in the queue. #}
+      <span class="label">{% trans %}Up next:{% endtrans %}</span>
+      <span id="up-next-song"></span>
+    </p>
+    <p class="singer">
+      {# MSG: Label for the next singer in the queue. #}
+      <span class="label">{% trans %}Next singer:{% endtrans %}</span>
+      <span class="icon"><i class="ph ph-microphone-stage" title="Next singer"></i></span>
+      <span id="up-next-singer"></span>
+    </p>
   </div>
 </div>
 
@@ -123,7 +93,7 @@
   <canvas id="note-lane" style="opacity: 0"></canvas>
   {# Over the empty background of a song made karaoke: its title before the
      singing starts, and how long a break in it lasts. Filled by lyrics-display.js. #}
-  <div id="lyrics-card" class="has-text-centered has-text-white" style="display: none"></div>
+  <div id="lyrics-card" style="display: none"></div>
   {# Generated lyrics, when turned on: two rows, filled by lyrics-display.js. #}
   <div id="lyrics-overlay" style="display: none">
     <div id="lyrics-countdown" aria-hidden="true"></div>
@@ -139,21 +109,21 @@
 </div>
 
 <div id="score" style="display: none">
-	<div id="score-content" class="is-flex is-flex-direction-column is-align-items-center is-justify-content-center has-text-centered has-text-white">
+	<div id="score-content">
 		{# MSG: The title of the score screen, telling the user their singing score #}
 		<div id="your-score-text">{% trans %}Your Score{% endtrans %}</div>
 		<div id="score-number-text"></div>
 		<div id="score-review-text"></div>
 		<div id="score-record-text"></div>
 		{# A column per mic with the qualities behind its score, filled by score.js. #}
-		<div id="score-mics" class="is-flex is-justify-content-center mt-5"></div>
+		<div id="score-mics"></div>
 	</div>
 	<canvas id="fireworks"></canvas>
 </div>
 
 <div id="permissions-modal" class="modal">
   <div class="modal-background"></div>
-  <div class="modal-content p-3" id="permissions-modal-content" >
+  <div class="modal-card" id="permissions-modal-content">
     <p>
       {# MSG: Prompt for interaction in order to enable video autoplay. #} {%
       trans %}Due to limitations with browser permissions, you must interact
@@ -161,43 +131,18 @@
       play otherwise. Click the button below to
       <a onClick="handleConfirmation()">confirm</a>.{% endtrans %}
     </p>
-    <div class="has-text-centered mt-4">
-      <button
-        id="permissions-button"
-        class="button is-success is-large"
-        style="margin-top: 10px"
-        onClick="handleConfirmation()"
-      >
-        {# MSG: Button to confirm to enable video autoplay. #}
-        {% trans %}Confirm{% endtrans %}
-      </button>
-    </div>
+    {# MSG: Button to confirm to enable video autoplay. #}
+    <button id="permissions-button" class="button is-primary is-large" onClick="handleConfirmation()">
+      {% trans %}Confirm{% endtrans %}
+    </button>
   </div>
 </div>
 
 <div id="menu">
-  <a
-    role="button"
-    class="navbar-burger"
-    aria-label="menu"
-    aria-expanded="false"
-    data-target="navbarBasicExample"
-    style="display: block; width: 20px; height: 30px"
-  >
-    {# Four bars: Bulma 1.x stacks the first two in the centre for the X and uses
-       the third and fourth as the top and bottom lines. Three renders only two. #}
-    <span aria-hidden="true"></span>
-    <span aria-hidden="true"></span>
-    <span aria-hidden="true"></span>
-    <span aria-hidden="true"></span>
-  </a>
+  <a role="button" class="button is-icon" aria-label="menu"><i class="ph ph-list"></i></a>
 </div>
-
-  <div id="menu-background" class="overlay"></div>
-   <div id="menu-container" class="">
-     <iframe></iframe>
-   </div>
-
+<div id="menu-background" class="overlay"></div>
+<div id="menu-container"><iframe></iframe></div>
 
 <div id="splash-notification"></div>
 
@@ -205,7 +150,7 @@
   <div id="screensaver" style="visibility: hidden; --pikaraoke-logo-url: url('{{ url_for("images.logo") }}');">
     <div id="dvd">
       <div id="screensaver-qr">
-        <div class="splash-qr-image" style="text-align: right{% if hide_qr_code %}; display: none{% endif %}">
+        <div class="splash-qr-image" {% if hide_qr_code %}style="display: none"{% endif %}>
           <img src="{{ url_for('images.qrcode') }}" width="60px" />
         </div>
         <div class="splash-url"{% if hide_url %} style="display: none"{% endif %}>{{ hostap_info[0] }}<br />{{ url }}</div>
@@ -229,315 +174,5 @@
 <script src="{{  url_for('static', filename='screensaver.js') }}"></script>
 <script src="{{  url_for('static', filename='fireworks.js') }}"></script>
 <script src="{{  url_for('static', filename='score.js') }}"></script>
-
-<style>
-  /* The TV screen keeps master's colours: Bulma's own green and amber, on pure black.
-     The theme retunes these for the phone pages. */
-  :root {
-    --bulma-success-h: 153deg;
-    --bulma-success-s: 53%;
-    --bulma-success-l: 53%;
-    --bulma-warning-h: 42deg;
-    --bulma-warning-s: 100%;
-    --bulma-warning-l: 53%;
-    --bulma-black-l: 0%;
-  }
-  html {
-    overflow-y: hidden;
-  }
-  body {
-    background-color: var(--bulma-black);
-  }
-  #top-container,
-  #ap-container,
-  #bottom-container {
-    position: absolute;
-    z-index: 1;
-    padding: 10px 20px;
-  }
-  #top-container {
-    top: 0px;
-    right: 0px;
-    max-width: 75%;
-  }
-  #ap-container {
-    top: 0px;
-    left: 0px;
-    max-width: 50%;
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-  }
-  #bottom-container {
-    bottom: 0px;
-    left: 0px;
-    width: 100%;
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-  }
-  #qr-code {
-    max-width: 25%;
-  }
-  #up-next {
-    max-width: 75%;
-  }
-  .video-container {
-    position: absolute;
-    z-index: 2;
-    top: 0;
-    width: 100vw;
-    height: 100vh;
-    background-color: var(--bulma-black);
-    display: flex;
-    align-items: center;
-  }
-  #note-lane {
-    position: absolute;
-    top: 13vh;
-    left: 0;
-    width: 100vw;
-    height: 24vh;
-    pointer-events: none;
-    transition: opacity 0.4s ease;
-    background: linear-gradient(
-      to bottom,
-      transparent,
-      color-mix(in srgb, var(--bulma-black) 70%, transparent) 10%,
-      color-mix(in srgb, var(--bulma-black) 70%, transparent) 90%,
-      transparent
-    );
-    --note-shade: var(--bulma-black);
-    --note-bar: var(--bulma-white);
-    --note-hit: var(--bulma-warning);
-    --note-now: var(--bulma-danger);
-    --note-mic-1: var(--bulma-info);
-    --note-mic-2: var(--bulma-success);
-    --note-mic-3: var(--bulma-primary);
-    --note-mic-4: var(--bulma-link);
-  }
-  /* Cheers rise up the sides of the screen, over everything but the menus. */
-  #cheers {
-    position: absolute;
-    inset: 0;
-    z-index: 3;
-    overflow: hidden;
-    pointer-events: none;
-  }
-  .cheer {
-    position: absolute;
-    bottom: 0;
-    font-size: 8vh;
-    animation: cheer-rise 3s ease-out forwards;
-  }
-  @keyframes cheer-rise {
-    from {
-      transform: translateY(100%) scale(0.6);
-      opacity: 1;
-    }
-    60% {
-      opacity: 1;
-    }
-    to {
-      transform: translateY(-70vh) scale(1.2);
-      opacity: 0;
-    }
-  }
-  #lyrics-card {
-    position: absolute;
-    left: 6vw;
-    right: 6vw;
-    top: 42vh;
-    pointer-events: none;
-    font-size: 3.5vh;
-  }
-  #lyrics-card .title {
-    font-size: 8vh;
-  }
-  /* The seconds to a line after a break, as dots over it. */
-  #lyrics-countdown {
-    position: absolute;
-    bottom: 100%;
-    font-size: 5vh;
-    line-height: 1;
-    letter-spacing: 0.3em;
-    color: var(--lyrics-sung);
-  }
-  /* Between the note lane and the QR code. */
-  #lyrics-overlay {
-    position: absolute;
-    left: 6vw;
-    right: 6vw;
-    bottom: 24vh;
-    pointer-events: none;
-    font-family: "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", "Meiryo", sans-serif;
-    font-size: 8.5vh;
-    --lyrics-sung: var(--bulma-info);
-  }
-  /* The first row sits to the left and the second to the right. The height is
-     a row's with furigana, so a row without, or empty, does not move the other. */
-  .lyrics-line {
-    position: relative;
-    display: flex;
-    align-items: flex-end;
-    width: fit-content;
-    height: 15vh;
-    white-space: pre;
-    line-height: 1.25;
-    font-weight: 800;
-  }
-  .lyrics-line:last-child {
-    margin-left: auto;
-  }
-  .lyrics-waiting,
-  .lyrics-sung {
-    paint-order: stroke fill;
-    stroke-linejoin: round;
-  }
-  .lyrics-waiting,
-  .lyrics-waiting rt {
-    color: var(--bulma-white);
-    -webkit-text-stroke: 0.14em var(--bulma-black);
-  }
-  /* The sweep: the line as it looks sung, uncovered from the left up to
-     --sweep. The overhang takes in the outlines. */
-  .lyrics-sung {
-    position: absolute;
-    left: 0;
-    bottom: 0;
-    visibility: hidden;
-    /* A layer of its own: Chromium otherwise leaves specks of the outlines
-       behind when the line changes. */
-    will-change: transform;
-    clip-path: inset(-1em calc(100% - var(--sweep, 0px)) -1em -1em);
-  }
-  .lyrics-sung,
-  .lyrics-sung rt {
-    color: var(--lyrics-sung);
-    -webkit-text-stroke: 0.14em var(--bulma-white);
-  }
-  .lyrics-line rt {
-    font-size: 0.42em;
-    line-height: 1.2;
-  }
-  #bg-video-container {
-    z-index: 0;
-    width: 100vw;
-    height: 100vh;
-  }
-  video {
-    height: 100%;
-    width: 100%;
-    object-fit: contain;
-  }
-  .fw-fh-container {
-    height: 100vh;
-    width: 100vw;
-  }
-  #logo-container {
-    position: absolute;
-    z-index: 1;
-    display: flex;
-    width: 100vw;
-    height: 100vh;
-    align-items: center;
-    justify-content: center;
-  }
-  /* The wrapper is only as wide as its widest child, so a session name wider
-     than the logo leaves the logo against its left edge. Stacking centres both
-     against each other, whichever of the two is the wider. */
-  #logo-container > div {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-  }
-  /* Reads as the event title under the logo, so it carries no label. */
-  #session-name {
-    margin-top: 18px;
-    color: var(--bulma-white);
-    font-size: 2rem;
-    font-weight: 300;
-    letter-spacing: 0.18em;
-    text-align: center;
-    text-transform: uppercase;
-    overflow-wrap: anywhere;
-  }
-  #menu-background {
-    bottom: 0;
-    left: 0;
-    position: absolute;
-    right: 0;
-    top: 0;
-	 width: 100vw;
-	 height: 100vh;
-  }
-  #menu {
-    position: absolute;
-    z-index: 5;
-    top: 10px;
-    left: 20px;
-  }
-  #clock {
-    text-align: left;
-    font-family: monospace;
-    font-weight: bold;
-    line-height: 1;
-    margin-bottom: 10px;
-  }
-  #menu-container {
-    position: absolute;
-    z-index: 3;
-    top: 40px;
-    left: 20px;
-    display: none;
-    overflow: hidden;
-  }
-  #menu-container iframe {
-    width: 600px;
-    height: 75vh;
-  }
-  @media (max-width: 650px) {
-    #menu-container iframe {
-      width: 90vw;
-    }
-  }
-  .visible {
-    visibility: visible;
-    opacity: 1;
-    transition: opacity 0.5s linear;
-  }
-  .hidden {
-    visibility: hidden;
-    opacity: 0;
-    transition: visibility 0s 0.5s, opacity 0.5s linear;
-  }
-  .overlay {
-    z-index: 3 !important;
-  }
-  .stroke {
-    text-shadow: 2px 0.75px black;
-  }
-  .timestamp {
-    font-family: monospace;
-  }
-  /* A toast stack anchored top-left over the video. */
-  #splash-notification {
-    position: absolute;
-    top: 15px;
-    left: 50px;
-    z-index: 6;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    max-width: 450px;
-  }
-  /* Compact padding for a buttonless TV toast; bordered for legibility over
-     video; no pointer so a toast never blocks the menu overlay. */
-  #splash-notification .notification {
-    --bulma-notification-padding: 0.4em 0.75em;
-    border: 2px solid black;
-    pointer-events: none;
-  }
-</style>
 
 {% endblock %}

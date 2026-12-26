@@ -8,9 +8,8 @@
 
     // Configuration
     const config = {
-        contentSelector: '.box',
-        linkSelector: 'a[href]', // Intercept all links, not just navbar
-        scrollBehavior: 'smooth'
+        contentSelector: '#page',
+        linkSelector: 'a[href]' // Intercept all links, not just the nav
     };
 
     /**
@@ -27,7 +26,7 @@
         }
         const segment = path === '/' ? 'home' : path.split('/')[1];
 
-        $('.navbar-item').removeClass('is-active');
+        $('.nav-item').removeClass('is-active');
 
         // Nav ids are plain words. A path segment that is not one belongs to no
         // nav item, and interpolated into a selector it would throw out of
@@ -35,6 +34,8 @@
         if (/^[\w-]+$/.test(segment)) {
             $('#' + segment).addClass('is-active');
         }
+        // A page behind "More" lights that tab up on a phone.
+        $('.nav-toggle').toggleClass('is-active', $('.nav-menu .is-active').length > 0);
     };
 
     /**
@@ -235,8 +236,7 @@
         // Handle browser back/forward buttons
         window.addEventListener('popstate', handlePopState);
 
-        // Ensure hamburger menu works across all pages
-        initHamburgerMenu();
+        initMenu();
 
         // Initialize username change handler
         initUsernameHandler();
@@ -254,28 +254,22 @@
     }
 
     /**
-     * Initialize hamburger menu with event delegation
-     * This ensures it works reliably across all page transitions
+     * Open or close the "More" menu, a sheet over a phone's tabs.
+     * @param {boolean} open
      */
-    function initHamburgerMenu() {
-        // Remove any existing handlers first to avoid duplicates
-        $(document).off('click', '.navbar-burger');
+    function setMenuOpen(open) {
+        $('.nav-menu').toggleClass('is-active', open);
+        $('.nav-toggle').attr('aria-expanded', open);
+    }
 
-        // Bind with event delegation
-        $(document).on('click', '.navbar-burger', function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            $('.navbar-burger').toggleClass('is-active');
-            $('.navbar-menu').toggleClass('is-active');
-        });
-
-        // Close the open menu on a click outside it or the burger.
-        $(document).off('click.navbarOutside');
-        $(document).on('click.navbarOutside', function(e) {
-            if (!$('.navbar-menu').hasClass('is-active')) return;
-            if ($(e.target).closest('.navbar-menu, .navbar-burger').length) return;
-            $('.navbar-burger').removeClass('is-active');
-            $('.navbar-menu').removeClass('is-active');
+    function initMenu() {
+        // Closes on a click anywhere outside it, too.
+        $(document).on('click', function(e) {
+            if ($(e.target).closest('.nav-toggle').length) {
+                setMenuOpen(!$('.nav-menu').hasClass('is-active'));
+            } else if (!$(e.target).closest('.nav-menu').length) {
+                setMenuOpen(false);
+            }
         });
     }
 
@@ -288,7 +282,7 @@
         $(document).off('click', '.js-open-identity');
 
         // Bind with event delegation. The class, not the id, is the hook: the
-        // navbar item and the Home idle "Join in" link both carry it and open
+        // top bar's item and the Home idle "Join in" link both carry it and open
         // the one dialog. #current-user keeps its id for setCurrentUser.
         $(document).on('click', '.js-open-identity', function(e) {
             e.preventDefault();
@@ -329,7 +323,7 @@
     }
 
     /**
-     * Clear the name on this device: forget the cookie, revert the navbar to
+     * Clear the name on this device: forget the cookie, revert the top bar to
      * "Join in" and re-render so the server redraws the page with no singer. A
      * local act only -- the singer's stored data is untouched and reappears when
      * the name is typed again.
@@ -497,16 +491,14 @@
             return;
         }
 
+        setMenuOpen(false);
+
         // Don't navigate if already on this page
         if (url === currentPath && addToHistory) {
             return;
         }
 
         isNavigating = true;
-
-        // Close hamburger menu if open
-        $('.navbar-burger').removeClass('is-active');
-        $('.navbar-menu').removeClass('is-active');
 
         try {
             // Fetch the new page content with cache-busting to ensure fresh data
@@ -539,7 +531,6 @@
             const newTitle = doc.querySelector('title');
             const newScripts = doc.querySelectorAll('script');
             const newStylesheets = doc.querySelectorAll('link[rel="stylesheet"]');
-            const newInlineStyles = doc.querySelectorAll('style');
 
             if (newContent) {
                 // Cleanup old scripts and event handlers
@@ -556,20 +547,17 @@
                 // Update navigation highlighting
                 window.highlightNavItem(url.split('?')[0]);
 
-                // Sync the active-session ribbon, which lives outside .box
+                // Sync the active-session ribbon, which lives outside #page
                 updateSessionRibbon(doc);
 
                 // Load external resources (CSS and JS) before executing inline scripts
                 await loadExternalResources(newStylesheets, newScripts);
 
-                // Inject inline styles from the new page
-                injectInlineStyles(newInlineStyles);
-
                 // Execute page-specific inline scripts
                 executeScripts(newScripts);
 
                 // Scroll to top
-                window.scrollTo({ top: 0, behavior: config.scrollBehavior });
+                window.scrollTo(0, 0);
 
                 // Update browser history
                 if (addToHistory) {
@@ -609,11 +597,10 @@
 
     /**
      * Sync the active-session ribbon to match the freshly fetched page.
-     * It sits above .box, so the content swap alone leaves it stale when a
+     * It sits outside #page, so the content swap alone leaves it stale when a
      * session starts, ends, or is renamed between navigations. Written through
      * setSessionRibbon(), the same function the socket uses, so the two paths
-     * cannot render the ribbon differently -- and the node is never replaced,
-     * which would restart the dot's pulse animation.
+     * cannot render the ribbon differently.
      * @param {Document} doc - Parsed document of the new page
      */
     function updateSessionRibbon(doc) {
@@ -725,27 +712,6 @@
     }
 
     /**
-     * Inject inline styles from the new page
-     * @param {NodeList} styles - Style elements to inject
-     */
-    function injectInlineStyles(styles) {
-        // Remove previously injected page-specific styles
-        document.querySelectorAll('style[data-spa-injected]').forEach(style => {
-            style.remove();
-        });
-
-        // Inject new inline styles
-        styles.forEach(styleElement => {
-            if (styleElement.textContent) {
-                const newStyle = document.createElement('style');
-                newStyle.textContent = styleElement.textContent;
-                newStyle.setAttribute('data-spa-injected', 'true');
-                document.head.appendChild(newStyle);
-            }
-        });
-    }
-
-    /**
      * Execute scripts from the new page
      * @param {NodeList} scripts - Script elements to execute
      */
@@ -793,7 +759,7 @@
          * The browse filter replaces the URL in place as the query narrows. Without
          * telling the navigator, currentPath still names the URL the page loaded with,
          * so a link whose href happens to equal the rewritten URL -- the alpha bar's
-         * "Show all", the "Songs" navbar item -- hits the "already here" early return
+         * "Show all", the "Songs" nav item -- hits the "already here" early return
          * in navigateTo and silently does nothing.
          */
         setCurrentPath: function(path) {

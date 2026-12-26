@@ -151,15 +151,15 @@
 				return (
 					'<tr class="session-row' + marks +
 						'" data-uuid="' + escapedUuid + '" aria-expanded="' + isExpanded + '">' +
-						"<td>" +
+						'<td class="col-name">' +
 							{# MSG: Tooltip on the arrow which expands a session to list who sang in it. #}
 							'<i class="session-chevron ph ph-caret-right" title="{{ _("Show who sang") | forceescape }}"></i>' +
 							'<span class="session-name">' + escapeHtml(label) + "</span>" +
 						"</td>" +
 						whenCell(session.started_at) +
-						'<td class="has-text-right">' + session.play_count + "</td>" +
-						'<td class="has-text-right">' +
-							'<a class="has-text-grey-light row-options-btn" data-uuid="' +
+						'<td class="col-plays is-number">' + session.play_count + "</td>" +
+						'<td class="col-menu">' +
+							'<a class="row-action row-options-btn" data-uuid="' +
 								escapedUuid + '" data-label="' + escapeHtml(label) +
 								'" data-unnamed="' + (isUnnamed ? "1" : "") +
 								'" title="{{ _("Options") | forceescape }}">' +
@@ -168,9 +168,9 @@
 					"</tr>" +
 					'<tr class="singers-row' + marks + (isExpanded ? "" : " is-hidden") +
 						'" data-uuid="' + escapedUuid + '">' +
-						'<td colspan="4"><div class="singers-panel is-flex is-flex-wrap-wrap is-align-items-baseline is-column-gap-1.5">' +
-							'<div class="singers-list tags mb-0"></div>' +
-							'<a class="is-size-7" href="' + historyUrl(session.uuid) + '">' +
+						'<td colspan="4"><div class="singers-panel">' +
+							'<div class="singers-list"></div>' +
+							'<a class="button is-small" href="' + historyUrl(session.uuid) + '">' +
 								{# MSG: Link inside an expanded session which opens the play log filtered to it. #}
 								"{{ _('Show these plays') | forceescape }}" +
 							"</a>" +
@@ -290,7 +290,7 @@
 		$("#opt-rename-text").text(
 			isUnnamed ? sessionText.nameToPromote : sessionText.renameSession
 		);
-		$("#opt-rename").toggleClass("has-text-warning", !!isUnnamed);
+		$("#opt-rename").toggleClass("is-main", !!isUnnamed);
 		var exportBase = exportUrlTemplate.replace("SESSION_UUID", encodeURIComponent(uuid));
 		$("#opt-export").attr("href", exportBase);
 		$("#opt-export-txt").attr("href", exportBase + "?format=txt");
@@ -455,206 +455,58 @@
 </script>
 {% endblock %}
 
-{% block header %}
-<style>
-	/* Flush with the table below rather than inset inside a notification box:
-	   this is the page's first line and has to line up with everything under it. */
-	.current-session {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-		align-items: center;
-		padding-bottom: 12px;
-		margin-bottom: 25px;
-		border-bottom: 1px solid var(--bulma-border);
-	}
-	.session-buttons {
-		display: flex;
-		flex-wrap: nowrap;
-		gap: 8px;
-	}
-	/* Wide enough for the placeholder to read in full, and free to shrink below
-	   its content width so the Start button beside it is never pushed off a phone
-	   screen. Sized on the control rather than the input, since the icon is
-	   positioned against the control. */
-	#session-name-control {
-		width: 200px;
-		min-width: 0;
-	}
-	/* Bulma sizes a control's icon from the base input height, so against an
-	   is-small field it is too tall and reserves more room than the glyph needs.
-	   Pinned to the field's own height, and the text indented to match. */
-	#session-name-control .icon.is-left {
-		height: 100%;
-		width: 2rem;
-	}
-	#session-name-input {
-		width: 100%;
-		padding-left: 2rem;
-	}
-	/* The whole session row toggles its singer panel, with the triangle as the
-	   affordance for it. */
-	.session-row {
-		cursor: pointer;
-	}
-	.session-row:hover > td {
-		background-color: var(--bulma-background);
-	}
-	/* One triangle rotated rather than two icons swapped, turning on the row's
-	   aria-expanded so open/shut is held in one place. */
-	.session-chevron {
-		font-size: 0.7em;
-		color: var(--bulma-grey-light);
-	}
-	.session-chevron:before {
-		margin-right: 0.7em;
-		transition: transform 0.15s ease;
-	}
-	.session-row[aria-expanded="true"] .session-chevron:before {
-		transform: rotate(90deg);
-	}
-	.session-row:hover .session-chevron {
-		color: var(--bulma-text-strong);
-	}
-	/* The active session gets a standing accent. Every row reserves the same 3px
-	   so names stay aligned. */
-	.session-row > td:first-child {
-		border-left: 3px solid transparent;
-	}
-	.is-active-session > td:first-child {
-		border-left-color: var(--bulma-success);
-	}
-	.is-active-session .session-name {
-		font-weight: 600;
-	}
-	/* An auto-started session is recording but unclaimed, which is why the ribbon
-	   and splash screen show nothing for it. The warning accent rather than the
-	   success one, so the list never implies the room can see a name that is not
-	   there. Naming it turns it green. */
-	.is-active-session.is-unnamed-session > td:first-child {
-		border-left-color: var(--bulma-warning);
-	}
-	/* The row label is a number PiKaraoke assigned, not a name anyone chose. */
-	.is-unnamed-session .session-name {
-		font-style: italic;
-		color: var(--bulma-grey-light);
-	}
-	/* The panel belongs to the row above it, on an inset background. */
-	.singers-row > td {
-		background-color: var(--bulma-dark);
-	}
-	/* Last of the washes, so the active session's panel takes the same tint as
-	   its row rather than the inset grey. */
-	.is-active-session > td {
-		background-color: color-mix(in srgb, var(--bulma-success) 7%, transparent);
-	}
-	/* Matching the warning accent above, so the wash and the bar agree. */
-	.is-active-session.is-unnamed-session > td {
-		background-color: color-mix(in srgb, var(--bulma-warning) 7%, transparent);
-	}
-	/* The name column is deliberately unsized, so it takes whatever the three
-	   beside it do not need: it is the column worth reading, and a timestamp
-	   left to its own devices would ask for more width than a name does. */
-	#session-list .col-when {
-		width: 7em;
-	}
-	#session-list .col-plays {
-		width: 4.5em;
-	}
-	#session-list .col-options {
-		width: 3em;
-	}
-	@media screen and (max-width: 600px) {
-		/* A phone has no room to put the name box and its button side by side with
-		   the session it describes, so the controls take the full width under it:
-		   the box on its own line, then the buttons sharing the line below, each an
-		   equal share of it. */
-		.session-buttons {
-			width: 100%;
-			flex-wrap: wrap;
-		}
-		#session-name-control {
-			width: 100%;
-		}
-		.session-buttons .button {
-			flex: 1;
-		}
-		#session-list .col-when {
-			width: 5.2em;
-		}
-		#session-list .col-plays {
-			width: 3.4em;
-		}
-		#session-list .col-options {
-			width: 2em;
-		}
-		#session-list td.when {
-			color: var(--bulma-grey-light);
-		}
-	}
-</style>
-{% endblock %}
-
 {% block content %}
 
 {# MSG: Heading for the section showing the session currently being recorded. #}
-<h2>{% trans %}Current Session{% endtrans %}</h2>
-<div class="current-session">
-	<span class="icon-text is-flex-grow-1 has-text-weight-semibold">
+<h2 class="section-title">{% trans %}Current Session{% endtrans %}</h2>
+<div class="card current-session">
+	<span>
 		<span class="icon"><i class="ph ph-calendar-dots"></i></span>
 		<span id="current-session"></span>
 	</span>
 	{# One flex item, so the actions wrap as a group instead of splitting across
-	   rows. A div rather than a span: the name box's control wrapper is a block. #}
+	   rows. #}
 	<div class="session-buttons">
 		{# Named on the way in rather than started blank and renamed after: the name
 		   is what the splash screen shows, so a session that has to be named in a
 		   second step spends its first songs anonymous. The placeholder carries the
 		   instruction, so the bar stays one line high. #}
-		<div id="session-name-control" class="control has-icons-left is-hidden">
-			<input id="session-name-input" class="input is-small" type="text"
+		<div id="session-name-control" class="is-hidden">
+			<input id="session-name-input" class="input" type="text"
 				maxlength="{{ session_name_max_length }}"
 				{# MSG: Placeholder inside the box naming a session as it is started. #}
 				placeholder="{{ _('Name this session...') | forceescape }}">
-			<span class="icon is-small is-left"><i class="ph ph-pencil-simple"></i></span>
 		</div>
 		{# Disabled until the box has something in it: naming is the whole point of
 		   starting one by hand, so there is nothing to fall back to. #}
-		<button id="start-session" class="button is-small is-success is-hidden" disabled>
+		<button id="start-session" class="button is-primary is-hidden" disabled>
 			{# MSG: Button which starts a new play history session. #} {% trans %}Start session{% endtrans %}
 		</button>
-		<button id="rename-session" class="button is-small is-hidden">
+		<button id="rename-session" class="button is-hidden">
 			{# MSG: Button which changes the name of the session that is currently running. #} {% trans %}Rename{% endtrans %}
 		</button>
-		<button id="end-session" class="button is-small is-warning is-hidden">
+		<button id="end-session" class="button is-danger is-hidden">
 			{# MSG: Button which closes the session that is currently running. #} {% trans %}End session{% endtrans %}
 		</button>
 	</div>
 </div>
 
 {# MSG: Heading for the list of past karaoke sessions. #}
-<h2>{% trans %}Session History{% endtrans %}</h2>
+<h2 class="section-title">{% trans %}Session History{% endtrans %}</h2>
 
 {# Above the table it filters. Nothing sits on the left here, but the row still
    holds the checkbox to the right edge. #}
-<div class="is-flex is-align-items-center is-flex-wrap-wrap is-row-gap-1 is-column-gap-1.5 mb-2">
+<div class="toolbar">
 	{# Off by default, so the list shows every night on record. See hideAutoStarted. #}
-	<label class="checkbox is-size-7 is-inline-flex is-align-items-center is-gap-0.5 ml-auto has-text-grey-light">
+	<label class="checkbox push-right">
 		<input type="checkbox" class="switch" id="hide-auto-started" />
 		{# MSG: Checkbox which hides the sessions PiKaraoke started on its own, which the host never named. #}
 		{% trans %}Hide auto-started{% endtrans %}
 	</label>
 </div>
 
-<table class="table is-striped history-table" id="session-list">
-	{# The name column is deliberately unsized: it takes whatever the others do
-	   not need, on a phone as much as on a desktop. #}
-	<colgroup>
-		<col />
-		<col class="col-when" />
-		<col class="col-plays" />
-		<col class="col-options" />
-	</colgroup>
+<div class="card table-card">
+<table class="table is-stacked" id="session-list">
 	<thead>
 		<tr>
 			{# MSG: Session list column header for the session name. #}
@@ -662,12 +514,13 @@
 			{# MSG: Session list column header for when the session started. #}
 			<th>{% trans %}Started{% endtrans %}</th>
 			{# MSG: Session list column header for how many songs were played. #}
-			<th class="has-text-right">{% trans %}Plays{% endtrans %}</th>
+			<th class="is-number">{% trans %}Plays{% endtrans %}</th>
 			<th></th>
 		</tr>
 	</thead>
 	<tbody id="sessions-body"></tbody>
 </table>
+</div>
 
 {{ pager.pager_controls("sessions") }}
 
@@ -675,43 +528,43 @@
 	<div class="modal-background"></div>
 	<div class="modal-card">
 		<header class="modal-card-head">
-			<p class="modal-card-title is-size-6 mb-0" id="session-modal-title"></p>
+			<p class="modal-card-title" id="session-modal-title"></p>
 			<button class="delete modal-close-btn" aria-label="close"></button>
 		</header>
 		<section class="modal-card-body">
-			<a id="opt-activate" class="panel-block py-3" href="#" data-action="activate">
-				<span class="icon has-text-info mr-2"><i class="ph ph-swap"></i></span>
+			<a id="opt-activate" class="menu-item" href="#" data-action="activate">
+				<span class="icon"><i class="ph ph-swap"></i></span>
 				{# MSG: Menu item which makes an old session the one new songs are recorded against. #}
 				{% trans %}Make active{% endtrans %}
 			</a>
-			<a id="opt-end" class="panel-block py-3" href="#" data-action="end">
-				<span class="icon has-text-warning mr-2"><i class="ph ph-x-circle"></i></span>
+			<a id="opt-end" class="menu-item" href="#" data-action="end">
+				<span class="icon"><i class="ph ph-x-circle"></i></span>
 				{# MSG: Menu item which closes the session that is currently running. #}
 				{% trans %}End session{% endtrans %}
 			</a>
-			<a id="opt-export" class="panel-block py-3 no-spa" href="#">
-				<span class="icon mr-2"><i class="ph ph-download-simple"></i></span>
+			<a id="opt-export" class="menu-item no-spa" href="#">
+				<span class="icon"><i class="ph ph-download-simple"></i></span>
 				{# MSG: Menu item which downloads the session's play log as a CSV file for spreadsheets. #}
 				{% trans %}Export CSV{% endtrans %}
 			</a>
-			<a id="opt-export-txt" class="panel-block py-3 no-spa" href="#">
-				<span class="icon mr-2"><i class="ph ph-list-numbers"></i></span>
+			<a id="opt-export-txt" class="menu-item no-spa" href="#">
+				<span class="icon"><i class="ph ph-list-numbers"></i></span>
 				{# MSG: Menu item which downloads the session's play log as a plain-text, human-readable set list. #}
 				{% trans %}Export list (text){% endtrans %}
 			</a>
 			{# Labelled from openSessionOptions(): naming an unnamed session promotes
 			   it, naming a named one is a rename. #}
-			<a id="opt-rename" class="panel-block py-3" href="#" data-action="rename">
-				<span class="icon mr-2"><i class="ph ph-pencil-simple"></i></span>
+			<a id="opt-rename" class="menu-item" href="#" data-action="rename">
+				<span class="icon"><i class="ph ph-pencil-simple"></i></span>
 				<span id="opt-rename-text"></span>
 			</a>
-			<a id="opt-clear-plays" class="panel-block py-3 has-text-danger" href="#" data-action="clear">
-				<span class="icon mr-2"><i class="ph ph-trash"></i></span>
+			<a id="opt-clear-plays" class="menu-item is-danger" href="#" data-action="clear">
+				<span class="icon"><i class="ph ph-trash"></i></span>
 				{# MSG: Menu item which deletes every play in the session but keeps the session itself. #}
 				{% trans %}Clear plays{% endtrans %}
 			</a>
-			<a id="opt-delete-session" class="panel-block py-3 has-text-danger" href="#" data-action="delete">
-				<span class="icon mr-2"><i class="ph ph-trash"></i></span>
+			<a id="opt-delete-session" class="menu-item is-danger" href="#" data-action="delete">
+				<span class="icon"><i class="ph ph-trash"></i></span>
 				{# MSG: Menu item which deletes the session and every play recorded in it. #}
 				{% trans %}Delete session{% endtrans %}
 			</a>

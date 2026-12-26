@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-theme="dark">
+<html>
 
 <head>
   {% if title %}
@@ -7,15 +7,14 @@
   {% else %}
   <title>{{site_title}}</title>
   {% endif %}
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <script type=text/javascript src="{{  url_for('static', filename='jquery-3.7.1.min.js') }}"></script>
   <script src="{{  url_for('static', filename='js.cookie-3.0.5.min.js') }}"></script>
   <script src="{{  url_for('static', filename='socket.io-4.8.3.min.js') }}"></script>
   <script src="{{  url_for('static', filename='spa-navigation.js') }}"></script>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lato:wght@300;400;500;700&display=swap">
-  <link rel="stylesheet" href="{{  url_for('static', filename='bulma.min.css') }}">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700..800&family=Onest:wght@400..700&display=swap">
   <link rel="stylesheet" href="{{  url_for('static', filename='phosphor/regular/style.css') }}">
-  <link rel="stylesheet" href="{{  url_for('static', filename='custom.css') }}">
+  <link rel="stylesheet" href="{{  url_for('static', filename='app.css') }}">
   <link rel="icon" type="image/png" href="{{  url_for('static', filename='images/microphone.png') }}">
 
   <script>
@@ -143,7 +142,7 @@
       };
     }
 
-    // One singer avatar for the navbar and the roster, loaded on every page so
+    // One singer avatar for the top bar and the roster, loaded on every page so
     // the two cannot drift. Retired face, system robot, else a person glyph for
     // a singer named or not. A plain icon for now: the named singer's coloured
     // identity and photo avatars are deferred to their own feature.
@@ -195,7 +194,7 @@
     // Shared by the management stack and the splash; they differ only in the
     // target stack and whether the toast carries a close button.
     window.addToast = function ($stack, message, categoryClass, { timeout = 3000, closeable = true } = {}) {
-      var $toast = $('<div class="notification mb-0"></div>')
+      var $toast = $('<div class="notification"></div>')
         .addClass(categoryClass);
       if (closeable) {
         $toast.append($('<button class="delete" aria-label="close"></button>'));
@@ -216,27 +215,27 @@
       return Cookies.get("user");
     }
 
-    // Shows the device's name in the navbar item, clearing the "Join in" state.
+    // Shows the device's name in the top bar, clearing the "Join in" state.
     window.setCurrentUser = function (name) {
       $("#current-user .is-truncated").text(name);
       $("#current-user .singer-avatar").replaceWith(window.renderSingerAvatar({ name: name }));
-      $("#current-user").attr({ title: name, "aria-label": name }).removeClass("has-text-success");
+      $("#current-user").attr({ title: name, "aria-label": name }).removeClass("is-nameless");
       // The one place a name is set. Pages that change when a device joins register
       // this hook so they update live, without waiting for a server event (the Home
       // welcome retires its Join button and switches its heading this way).
       if (typeof window.onIdentitySet === "function") window.onIdentitySet();
     };
 
-    // Reverts the navbar item to the unnamed "Join in" state, the inverse of
+    // Reverts the top bar to the unnamed "Join in" state, the inverse of
     // setCurrentUser. The caller clears the cookie and re-renders the page.
     window.clearCurrentUser = function () {
       var joinIn = window.translations.identityJoinTitle;
       $("#current-user .singer-avatar").replaceWith(window.renderSingerAvatar({}));
       $("#current-user .is-truncated").text(joinIn);
-      $("#current-user").attr({ title: joinIn, "aria-label": joinIn }).addClass("has-text-success");
+      $("#current-user").attr({ title: joinIn, "aria-label": joinIn }).addClass("is-nameless");
     };
 
-    // Persist this device's name and show it in the navbar. Returns whether the
+    // Persist this device's name and show it in the top bar. Returns whether the
     // name changed: the song list is server-rendered per singer preferences, so a
     // changed name must re-fetch whatever page is open.
     window.setIdentity = function (name) {
@@ -481,16 +480,12 @@
         starred ? window.translations.favouriteRemove : window.translations.favouriteAdd
       );
       $item.find(".icon i").attr("class", starred ? "ph ph-check" : "ph ph-plus");
-      $item.find(".icon").toggleClass("has-text-success", starred);
+      $item.toggleClass("is-main", starred);
     };
 
     // Shared by the row star and the options modal, so either keeps the row in step.
     window.setRowStar = function ($toggle, starred) {
-      $toggle.attr("data-starred", starred ? "1" : "0");
-      $toggle
-        .find(".icon")
-        .toggleClass("has-text-warning", starred)
-        .toggleClass("has-text-grey", !starred);
+      $toggle.attr("data-starred", starred ? "1" : "0").toggleClass("is-starred", starred);
     };
 
     // The row-options modal shared by the Songs and Rankings lists: a three-dots
@@ -543,7 +538,7 @@
           // Keep the row's trigger and star in step with what was saved.
           var $trigger = $modal.data("trigger");
           $trigger.attr("data-starred", nowStarred ? "1" : "0");
-          $trigger.closest("tr").find(".song-favourite-toggle").each(function () {
+          $trigger.closest(".row").find(".song-favourite-toggle").each(function () {
             window.setRowStar($(this), nowStarred);
           });
           $modal.removeClass("is-active");
@@ -560,7 +555,7 @@
         window.favouriteSong($toggle.attr("data-song"), !starred, $toggle.attr("data-title"), function (nowStarred) {
           window.setRowStar($toggle, nowStarred);
           // The trigger seeds its modal from data-starred, so keep it current.
-          $toggle.closest("tr").find(".song-options-trigger").attr("data-starred", nowStarred ? "1" : "0");
+          $toggle.closest(".row").find(".song-options-trigger").attr("data-starred", nowStarred ? "1" : "0");
         });
       });
 
@@ -584,8 +579,6 @@
         bindToastDismiss($(this), 3000);
       });
 
-      // Navbar burger menu is handled by spa-navigation.js
-
       window.spaNavigation.updateNavHighlight(window.location.pathname);
 
       // Reveal KJ-only controls when a host has opted into KJ mode.
@@ -601,206 +594,27 @@
         window.setCurrentUser(currentUser);
       }
 
-      // Username change handler is now in spa-navigation.js
-
     });
   </script>
   {% block scripts %}
   {% endblock %}
 </head>
 
-<style>
-  .navbar-item,
-  .navbar-link {
-    gap: 0.3rem;
-  }
-  /* The stack is the fixed anchor; toasts flow upward from the bottom edge,
-     newest nearest it. pointer-events lets clicks through the gaps between toasts. */
-  .notification-stack {
-    position: fixed;
-    width: 500px;
-    bottom: 5px;
-    left: 50%;
-    margin-left: -250px;
-    /* Above the sticky alpha-bar and navbar; Bulma's modal layer. */
-    z-index: 40;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    pointer-events: none;
-  }
-  .notification-stack .notification {
-    pointer-events: auto;
-    /* Tighter and symmetric; the floated close button clears its own space. */
-    padding: 0.875em 1.25em;
-  }
-  /* Float the close button so text flows around it, rather than Bulma's absolute
-     placement which lets a long first line run underneath. Keep position: relative
-     (not static) so the button stays the positioning context for its own X strokes. */
-  .notification-stack .notification > .delete {
-    position: relative;
-    float: right;
-    /* Clear Bulma's absolute-mode offsets, which relative mode would re-apply. */
-    top: 0;
-    inset-inline-end: 0;
-    margin-left: 0.75em;
-  }
-  .session-ribbon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    /* No horizontal margin: the .box below is flush with the container's
-       padding, and any inset here leaves the ribbon visibly narrower than
-       every other block on the page. */
-    margin: 4px 0 0;
-    padding: 4px 12px;
-    border-radius: var(--bulma-radius);
-    background-color: var(--bulma-dark);
-    color: var(--bulma-grey-light);
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-  }
-  .session-ribbon-dot {
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background-color: var(--bulma-success);
-    animation: session-ribbon-pulse 2s ease-in-out infinite;
-  }
-  @keyframes session-ribbon-pulse {
-    0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--bulma-success) 50%, transparent); }
-    50% { opacity: 0.55; box-shadow: 0 0 0 4px transparent; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .session-ribbon-dot { animation: none; }
-  }
-  @media screen and (max-width: 1088px) {
-    /* Labels hide at this width, leaving the icon (now a Bulma .icon span) as the
-       item's only signal; the avatar slot is the signal for #current-user. */
-    .navbar-brand > .navbar-item > span:not(.singer-avatar):not(.icon) {
-      display: none;
-    }
-    /* Name hidden here; trim the trailing padding before the burger. */
-    #current-user {
-      padding-right: 0.5rem;
-    }
-    .notification-stack {
-      width: 100%;
-      left: 0px;
-      margin-left: 0px;
-    }
-    body {
-      min-height: 120vh;
-    }
-  }
-</style>
+{% macro nav_item(id, href, icon) %}
+<a id="{{ id }}" class="nav-item" href="{{ href }}">
+  <span class="icon"><i class="ph ph-{{ icon }}"></i></span>
+  <span>{{ caller() }}</span>
+</a>
+{% endmacro %}
 
-<body>
+<body{% if not blank_page %} class="app"{% endif %}>
 
   {% if not blank_page %}
-  <div class="container" style="padding: 5px; max-width: 900px;">
-    <nav class="navbar is-primary" role="navigation" aria-label="main navigation">
-      <div class="navbar-brand ml-0" id="brand">
-        <a id="home" class="navbar-item" href="{{ url_for('home.home') }}">
-          <span class="icon"><i class="ph ph-house" title="{{ _('Home') }}"></i></span>
-          {# MSG: Navigation link for the home page. #}
-          <span>{% trans %}Home{% endtrans %}</span>
-        </a>
-
-        <a id="queue" class="navbar-item" href="{{ url_for('queue.queue') }}">
-          <span class="icon"><i class="ph ph-queue" title="{{ _('Queue') }}"></i></span>
-          {# MSG: Navigation link for the queue page. #}
-          <span>{% trans %}Queue{% endtrans %}</span>
-        </a>
-        <!-- The labels below are hidden under 1088px, so the icon is the only nav
-             signal a phone gets and the aria-label is the only accessible name.
-             Do not change these ids or hrefs: updateNavHighlight() derives the
-             active item from the first URL path segment. -->
-        <a id="browse" class="navbar-item" href="{{ url_for('files.browse') }}"
-          aria-label="{% trans %}Songs{% endtrans %}">
-          <span class="icon"><i class="ph ph-vinyl-record"></i></span>
-          {# MSG: Navigation link for the page listing songs already on this machine. #}
-          <span>{% trans %}Songs{% endtrans %}</span>
-        </a>
-        <a id="search" class="navbar-item" href="{{ url_for('search.search') }}"
-          aria-label="{% trans %}Add New{% endtrans %}">
-          <span class="icon"><i class="ph ph-music-notes-plus"></i></span>
-          {# MSG: Navigation link for the page used to get new songs into the library. #}
-          <span>{% trans %}Add New{% endtrans %}</span>
-        </a>
-        {% if is_admin() %}
-        <a id="processing" class="navbar-item" href="{{ url_for('processing.processing') }}"
-          aria-label="{% trans %}Processing{% endtrans %}">
-          <span class="icon"><i class="ph ph-waveform"></i></span>
-          {# MSG: Navigation link to the admin page showing songs being made into karaoke tracks. #}
-          <span>{% trans %}Processing{% endtrans %}</span>
-        </a>
-        {% endif %}
-        {# The person item: "Join in" (green tint) until named, then the name,
-           set by JS from the cookie with no reload. #}
-        <a id="current-user" class="navbar-item has-text-success js-open-identity" href="#"
-          aria-label="{% trans %}Join in{% endtrans %}">
-          {# Avatar slot: the glyph fills the circle now; a later PR swaps in a photo. #}
-          <span class="singer-avatar"><i class="ph ph-user-circle"></i></span>
-          <span class="is-truncated">{% trans %}Join in{% endtrans %}</span>
-        </a>
-        <a role="button" class="navbar-burger" aria-label="menu" aria-expanded="false">
-          {# Bulma 1.x's burger needs four bars: the first two stack in the centre
-             and rotate into the close (X), the third and fourth are the top and
-             bottom lines. With three spans it renders only two visible bars. #}
-          <span aria-hidden="true"></span>
-          <span aria-hidden="true"></span>
-          <span aria-hidden="true"></span>
-          <span aria-hidden="true"></span>
-        </a>
-      </div>
-      {# One hamburger at every width. The brand burger toggles this panel, and
-         custom.css keeps the navbar in burger mode on desktop too, so the menu
-         is identical on a phone and a desktop. The main nav (Home, Queue, Songs,
-         Add New, Processing) stays in the bar; everything else lives here. The pages you act
-         on come first, then a divider and Info last as the "about this box" page. #}
-      <div class="navbar-menu mr-0" id="menu">
-        <div class="navbar-end">
-          <a id="rankings" class="navbar-item" href="{{ url_for('sessions.rankings') }}">
-            <span class="icon"><i class="ph ph-trophy"></i></span>
-            {# MSG: Menu link to the most-played songs and most active singers. #}
-            <span>{% trans %}Rankings{% endtrans %}</span>
-          </a>
-          <a id="history" class="navbar-item" href="{{ url_for('sessions.history') }}">
-            <span class="icon"><i class="ph ph-clock-counter-clockwise"></i></span>
-            {# MSG: Menu link to the log of everything that has been sung. #}
-            <span>{% trans %}Play History{% endtrans %}</span>
-          </a>
-          {% if is_admin() %}
-          <a id="sessions" class="navbar-item" href="{{ url_for('sessions.sessions') }}">
-            <span class="icon"><i class="ph ph-calendar-dots"></i></span>
-            {# MSG: Menu link to the karaoke session management page, only shown to the host. #}
-            <span>{% trans %}Sessions{% endtrans %}</span>
-          </a>
-          <a id="singers" class="navbar-item" href="{{ url_for('singers.singers') }}">
-            <span class="icon"><i class="ph ph-microphone-stage"></i></span>
-            {# MSG: Menu link to the admin page listing singers, where they are merged and deleted. #}
-            <span>{% trans %}Singers{% endtrans %}</span>
-          </a>
-          {% endif %}
-          <a id="settings" class="navbar-item" href="{{ url_for('settings.settings') }}">
-            <span class="icon"><i class="ph ph-gear"></i></span>
-            {# MSG: Menu link to the settings and host controls page. #}
-            <span>{% trans %}Settings{% endtrans %}</span>
-          </a>
-          <hr class="navbar-divider">
-          <a id="info" class="navbar-item" href="{{ url_for('info.info') }}">
-            <span class="icon"><i class="ph ph-info"></i></span>
-            {# MSG: Menu link to the page with the QR code to join and the system information. #}
-            <span>{% trans %}Info{% endtrans %}</span>
-          </a>
-        </div>
-      </div>
-    </nav>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('home.home') }}" aria-label="{{ site_title }}">
+      <span class="icon"><i class="ph ph-microphone-stage"></i></span>
+      <span>{{ site_title }}</span>
+    </a>
 
     {% set session_name = active_session_name() or '' %}
     {# Always in the DOM, hidden when empty, so setSessionRibbon() can show and
@@ -815,92 +629,128 @@
       <span class="session-ribbon-text is-truncated">{{ session_name }}</span>
     </div>
 
-    <!-- Server flashes render into the same stack showNotification appends to. -->
-    <div id="notification-stack" class="notification-stack">
-      {% for category, message in get_flashed_messages(with_categories=true) %}
-      <div class="notification mb-0 {{ category }}">
-        <button class="delete" aria-label="close"></button>
-        <div class="flash">{{ message }}</div>
-      </div>
-      {% endfor %}
-    </div>
+    {# "Join in" until named, then the name, set by JS from the cookie with no reload. #}
+    <a id="current-user" class="is-nameless js-open-identity" href="#" aria-label="{% trans %}Join in{% endtrans %}">
+      <span class="singer-avatar"><i class="ph ph-user-circle"></i></span>
+      <span class="is-truncated">{% trans %}Join in{% endtrans %}</span>
+    </a>
+  </header>
 
-    <div class="box" style="margin-top: 5px;">
-      {# Written once here rather than per page: the heading is chrome, and its
-         text is the same string the <title> tag uses. #}
-      <header class="block">
-        <div class="is-flex is-justify-content-space-between is-align-items-baseline is-gap-2">
-          <h1 class="title has-text-weight-normal mb-0">{% block heading %}{{ title }}{% endblock %}</h1>
-          {% block heading_action %}{% endblock %}
-        </div>
-        {% block header %}{% endblock %}
+  {# Tabs on a phone, a sidebar on a desktop. The ids matter: highlightNavItem()
+     finds the active item by the first segment of the URL's path. #}
+  <nav class="nav" aria-label="main navigation">
+    {# MSG: Navigation link for the home page. #}
+    {% call nav_item("home", url_for('home.home'), "house") %}{% trans %}Home{% endtrans %}{% endcall %}
+    {# MSG: Navigation link for the queue page. #}
+    {% call nav_item("queue", url_for('queue.queue'), "queue") %}{% trans %}Queue{% endtrans %}{% endcall %}
+    {# MSG: Navigation link for the page listing songs already on this machine. #}
+    {% call nav_item("browse", url_for('files.browse'), "vinyl-record") %}{% trans %}Songs{% endtrans %}{% endcall %}
+    {# MSG: Navigation link for the page used to get new songs into the library. #}
+    {% call nav_item("search", url_for('search.search'), "music-notes-plus") %}{% trans %}Add New{% endtrans %}{% endcall %}
+    <button class="nav-item nav-toggle" aria-expanded="false">
+      <span class="icon"><i class="ph ph-dots-three"></i></span>
+      {# MSG: Tab at the bottom of a phone's screen which opens the links to the rest of the pages. #}
+      <span>{% trans %}More{% endtrans %}</span>
+    </button>
+    <div class="nav-menu">
+      {% if is_admin() %}
+      {# MSG: Navigation link to the admin page showing songs being made into karaoke tracks. #}
+      {% call nav_item("processing", url_for('processing.processing'), "waveform") %}{% trans %}Processing{% endtrans %}{% endcall %}
+      {% endif %}
+      {# MSG: Menu link to the most-played songs and most active singers. #}
+      {% call nav_item("rankings", url_for('sessions.rankings'), "trophy") %}{% trans %}Rankings{% endtrans %}{% endcall %}
+      {# MSG: Menu link to the log of everything that has been sung. #}
+      {% call nav_item("history", url_for('sessions.history'), "clock-counter-clockwise") %}{% trans %}Play History{% endtrans %}{% endcall %}
+      {% if is_admin() %}
+      {# MSG: Menu link to the karaoke session management page, only shown to the host. #}
+      {% call nav_item("sessions", url_for('sessions.sessions'), "calendar-dots") %}{% trans %}Sessions{% endtrans %}{% endcall %}
+      {# MSG: Menu link to the admin page listing singers, where they are merged and deleted. #}
+      {% call nav_item("singers", url_for('singers.singers'), "microphone-stage") %}{% trans %}Singers{% endtrans %}{% endcall %}
+      {% endif %}
+      {# MSG: Menu link to the settings and host controls page. #}
+      {% call nav_item("settings", url_for('settings.settings'), "gear") %}{% trans %}Settings{% endtrans %}{% endcall %}
+      {# MSG: Menu link to the page with the QR code to join and the system information. #}
+      {% call nav_item("info", url_for('info.info'), "info") %}{% trans %}Info{% endtrans %}{% endcall %}
+    </div>
+  </nav>
+
+  <!-- Server flashes render into the same stack showNotification appends to. -->
+  <div id="notification-stack" class="notification-stack">
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="notification {{ category }}">
+      <button class="delete" aria-label="close"></button>
+      <div class="flash">{{ message }}</div>
+    </div>
+    {% endfor %}
+  </div>
+
+  {# What SPA navigation swaps; everything outside it stays. #}
+  <main id="page">
+    <header class="page-head">
+      <div class="page-title">
+        <h1>{% block heading %}{{ title }}{% endblock %}</h1>
+        {% block heading_action %}{% endblock %}
+      </div>
+      {% block header %}{% endblock %}
+    </header>
+    {% block content %}
+    {% endblock %}
+  </main>
+
+  {# Reusable text-prompt dialog, outside #page so SPA navigation cannot destroy
+     it. Driven by promptForText(). #}
+  <div class="modal" id="text-prompt-modal">
+    <div class="modal-background"></div>
+    <div class="modal-card">
+      <header class="modal-card-head">
+        <p class="modal-card-title" id="text-prompt-title"></p>
+        <button class="delete text-prompt-cancel" aria-label="close"></button>
       </header>
-      {% block content %}
-      {% endblock %}
+      <section class="modal-card-body">
+        <p class="space-below is-hidden" id="text-prompt-message"></p>
+        <label class="label is-hidden" id="text-prompt-label" for="text-prompt-input"></label>
+        <input id="text-prompt-input" class="input" type="text" autocomplete="off">
+        <p class="help is-hidden" id="text-prompt-help"></p>
+      </section>
+      <footer class="modal-card-foot">
+        {# Only in the profile dialog: log out, apart from the other two. #}
+        <button class="button is-quiet is-hidden" id="text-prompt-secondary"></button>
+        <button class="button text-prompt-cancel">{% trans %}Cancel{% endtrans %}</button>
+        <button class="button is-primary" id="text-prompt-ok">{% trans %}Save{% endtrans %}</button>
+      </footer>
     </div>
+  </div>
 
-    {# Reusable text-prompt dialog, kept outside .box so SPA navigation (which
-       swaps only .box) cannot destroy it. Driven by promptForText(). #}
-    <div class="modal" id="text-prompt-modal">
-      <div class="modal-background"></div>
-      <div class="modal-card is-prose">
-        <header class="modal-card-head">
-          <p class="modal-card-title is-size-5 mb-0" id="text-prompt-title"></p>
-          <button class="delete text-prompt-cancel" aria-label="close"></button>
-        </header>
-        <section class="modal-card-body">
-          <p class="mb-3 is-hidden" id="text-prompt-message"></p>
-          <div class="field">
-            <label class="label is-hidden" id="text-prompt-label" for="text-prompt-input"></label>
-            <div class="control">
-              <input id="text-prompt-input" class="input" type="text" autocomplete="off">
-            </div>
-            <p class="help is-hidden" id="text-prompt-help"></p>
-          </div>
-        </section>
-        <footer class="modal-card-foot is-justify-content-flex-end">
-          {# Left-pushed by mr-auto. A default (dark) button with green text and icon
-             -- the same success green as the "Join in" state logout returns you to --
-             so it reads as a button, distinct from the plain Cancel. Profile mode only. #}
-          <button class="button has-text-success is-hidden mr-auto" id="text-prompt-secondary"></button>
-          <button class="button text-prompt-cancel">{% trans %}Cancel{% endtrans %}</button>
-          <button class="button is-primary" id="text-prompt-ok">{% trans %}Save{% endtrans %}</button>
-        </footer>
-      </div>
-    </div>
-
-    {# Reusable confirm dialog, the yes/no companion to the text prompt and kept
-       outside .box for the same reason. Driven by confirmAction(). #}
-    <div class="modal" id="confirm-modal">
-      <div class="modal-background"></div>
-      <div class="modal-card is-prose">
-        <header class="modal-card-head">
-          <p class="modal-card-title is-size-5 mb-0" id="confirm-title"></p>
-          <button class="delete confirm-cancel" aria-label="close"></button>
-        </header>
-        <section class="modal-card-body">
-          <p id="confirm-message" class="is-hidden"></p>
-          {# Set apart from the question so an action with no going back reads as
-             one before the button is pressed. Text in its own span so the helper
-             rewrites it without dropping the icon. #}
-          <p id="confirm-warning" class="is-hidden has-text-danger has-text-weight-medium mt-4 is-flex is-align-items-center is-gap-2">
-            <span class="icon"><i class="ph ph-warning" aria-hidden="true"></i></span>
-            <span id="confirm-warning-text"></span>
-          </p>
-        </section>
-        <footer class="modal-card-foot is-justify-content-flex-end">
-          <button class="button confirm-cancel">{% trans %}Cancel{% endtrans %}</button>
-          {# Icon and label set by confirmAction(). #}
-          <button class="button" id="confirm-ok">
-            <span class="icon is-hidden" id="confirm-ok-icon"><i class="ph" aria-hidden="true"></i></span>
-            <span id="confirm-ok-text"></span>
-          </button>
-        </footer>
-      </div>
+  {# Reusable confirm dialog, the yes/no companion to the text prompt and kept
+     outside #page for the same reason. Driven by confirmAction(). #}
+  <div class="modal" id="confirm-modal">
+    <div class="modal-background"></div>
+    <div class="modal-card">
+      <header class="modal-card-head">
+        <p class="modal-card-title" id="confirm-title"></p>
+        <button class="delete confirm-cancel" aria-label="close"></button>
+      </header>
+      <section class="modal-card-body">
+        <p id="confirm-message" class="is-hidden"></p>
+        {# Set apart from the question so an action with no going back reads as
+           one before the button is pressed. Text in its own span so the helper
+           rewrites it without dropping the icon. #}
+        <p id="confirm-warning" class="warning-line is-hidden">
+          <span class="icon"><i class="ph ph-warning" aria-hidden="true"></i></span>
+          <span id="confirm-warning-text"></span>
+        </p>
+      </section>
+      <footer class="modal-card-foot">
+        <button class="button confirm-cancel">{% trans %}Cancel{% endtrans %}</button>
+        {# Icon and label set by confirmAction(). #}
+        <button class="button" id="confirm-ok">
+          <span class="icon is-hidden" id="confirm-ok-icon"><i class="ph" aria-hidden="true"></i></span>
+          <span id="confirm-ok-text"></span>
+        </button>
+      </footer>
     </div>
   </div>
   {% endif %}
-
 
   {% block body %}
   {% endblock %}

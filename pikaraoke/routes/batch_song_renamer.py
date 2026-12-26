@@ -33,13 +33,20 @@ class RenameSongForm(Schema):
 
 RESULTS_PER_PAGE = 10
 
+loading_line = """
+<div id="loading" class="loading-line" style="display:none">
+	{# MSG: Message displaying that the songs are currently being loaded #}
+	<p>{% trans %}Loading songs...{% endtrans %}</p>
+</div>
+"""
+
 table_lines_template = """
 
 {% for song in songs %}
 <tr>
-    <td class="is-vcentered col-num px-2">{{ loop.index + skip }}</td>
-    <td class="is-vcentered col-old-name px-1 old-name">{{ song.name }}</td>
-    <td class="is-vcentered col-new-name pr-0"><input class="input is-small new-name
+    <td class="col-num">{{ loop.index + skip }}</td>
+    <td class="col-old-name old-name">{{ song.name }}</td>
+    <td class="col-new-name"><input class="input new-name
         {% if song.correct_name and song.is_equal %}
             is-success
         {% elif song.correct_name and not song.is_equal %}
@@ -47,41 +54,41 @@ table_lines_template = """
         {% else %}
             is-danger
         {% endif %}" type="text" value="{{ song.correct_name or 'N/A' }}" data-new-name="{{ song.correct_name or 'N/A' }}" data-old-name="{{ song.name }}" /></td>
-    <td class="is-vcentered col-btn pr-2">
-    <div class="buttons are-small is-flex-wrap-nowrap">
-		  <a class="accept-change button has-text-weight-bold has-text-success is-small"
-    			href="#" data-old-name="{{ song.file }}"
-				title="{% trans %}Accept suggested name{% endtrans %}"
+    <td class="col-btn">
+        <a class="accept-change button is-icon"
+            href="#" data-old-name="{{ song.file }}"
+            title="{% trans %}Accept suggested name{% endtrans %}"
             {{ 'disabled' if song.is_equal or song.correct_name == none else '' }}>
-			  <span class="icon"><i class="ph ph-check"></i></span>
+            <span class="icon"><i class="ph ph-check"></i></span>
         </a>
-        </div>
     </td>
 </tr>
 {% endfor %}
 
 """
 
-all_songs_template = """
+all_songs_template = (
+    """
 {{ pagination.links }} {{ pagination.info }}
-<div id="loading" style="display:none">
-	<div class="skeleton-block is-flex is-justify-content-center is-align-items-center mb-3" style="height: 10rem">
-		<p class="has-text-white">
-			{# MSG: Message displaying that the songs are currently being loaded #} {% trans %}Loading songs...{% endtrans %}
-		</p>
-	</div>
-</div>
-<table id="results-table" class="table is-striped songs-table">
+"""
+    + loading_line
+    + """
+<div class="card table-card">
+<table id="results-table" class="table">
 <tbody>
 {{ table_lines|safe }}
 </tbody>
 </table>
+</div>
 {{ pagination.links }}
 """
+)
 
-songs_to_rename_template = """
+songs_to_rename_template = (
+    """
 {% if page|int == 1 %}
-<table id="results-table" class="table is-striped songs-table">
+<div class="card table-card">
+<table id="results-table" class="table">
 <tbody>
 {% endif %}
 
@@ -90,18 +97,14 @@ songs_to_rename_template = """
 {% if page|int == 1 %}
 </tbody>
 </table>
-{% endif %}
-
-<div id="loading" style="display:none">
-	<div class="skeleton-block is-flex is-justify-content-center is-align-items-center mb-3" style="height: 10rem">
-		<p class="has-text-white">
-			{# MSG: Message displaying that the songs are currently being loaded #} {% trans %}Loading songs...{% endtrans
-			%}
-		</p>
-	</div>
 </div>
-<button id="load-more-songs" class="button is-fullwidth" data-page="{{ page }}" data-last-song-index="{{ song_index }}">{# MSG: Label of the button to load more songs #} {% trans %}Load more songs{% endtrans %}</button>
+{% endif %}
 """
+    + loading_line
+    + """
+<button id="load-more-songs" class="button is-wide" data-page="{{ page }}" data-last-song-index="{{ song_index }}">{# MSG: Label of the button to load more songs #} {% trans %}Load more songs{% endtrans %}</button>
+"""
+)
 
 
 def _normalize_name_for_comparison(name: str) -> str:

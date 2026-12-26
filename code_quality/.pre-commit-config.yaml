@@ -42,8 +42,8 @@ repos:
     types: [python]
     require_serial: true
 
-  # Templates may carry layout but never a colour: colours come from Bulma's variables,
-  # configured in custom.css, so a literal here is a second theme that drifts from the first.
+  # Templates may carry layout but never a colour: colours come from the variables
+  # at the top of app.css, so a literal here is a second theme that drifts from the first.
 - repo: local
   hooks:
   - id: no-template-colour-literals

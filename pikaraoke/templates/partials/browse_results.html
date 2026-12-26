@@ -4,10 +4,10 @@
    changes the count and the number of pages. #}
 {% import 'partials/pager.html' as pager %}
 {% if view == 'favourites' and not songs and not q and not letter %}
-{# Favourites view with nothing starred: the notice stands in for the table, and
+{# Favourites view with nothing starred: the notice stands in for the list, and
    because it lives in the swapped fragment it survives a filter keystroke. #}
 {# MSG: Shown in the Favourites view of the song list when the singer has starred nothing. #}
-<p class="has-text-grey">{% trans %}No favourites yet. Tap the star on a song to add it.{% endtrans %}</p>
+<p class="empty">{% trans %}No favourites yet. Tap the star on a song to add it.{% endtrans %}</p>
 {% else %}
 {# The A-Z bar lives outside this fragment; ferry the rebuilt bar across for the
    unstar refresh. Partial-only, so a full load does not duplicate it. #}
@@ -15,59 +15,54 @@
 <template id="alpha-bar-fresh">{% include 'partials/alpha_bar.html' %}</template>
 {% endif %}
 {{ pager.pager(page, per_page, total, page_href, size_options=per_page_options) }}
-<table class="table is-striped songs-table">
+<ul class="rows">
 	{% for song in songs %}
 	{% set display_name = filename_from_path(song) %}
 	{% set is_fav = song in favourite_paths() %}
 	{% set encoded = url_escape(song.encode('utf-8','surrogateescape')) %}
-	<tr value="{{ song }}">
-		<td id="{{display_name[0].lower()}}" class="action-cell">
-			<a
-				class="add-song-link has-text-weight-bold has-text-success"
-				title="{{ _('Add to queue') | forceescape }}"
-				href="#"
-				data-song="{{encoded}}"
-				><span class="icon"><i class="ph ph-plus-circle"></i></span>
-			</a>
-		</td>
-		<td class="break-word px-0">{{display_name}}</td>
-		<td class="action-cell">
-			{# setRowStar() keeps this and the trigger in step. #}
-			<a
-				class="song-favourite-toggle"
-				href="#"
-				data-song="{{encoded}}"
-				data-title="{{display_name}}"
-				data-starred="{% if is_fav %}1{% else %}0{% endif %}"
-				title="{{ _('Favourite') | forceescape }}"
-				aria-label="{{ _('Favourite') | forceescape }}"
-				><span class="icon {% if is_fav %}has-text-warning{% else %}has-text-grey{% endif %}"><i class="ph ph-star"></i></span>
-			</a>
-		</td>
-		<td class="action-cell">
-			{# One trigger per row opens the shared options modal (queue, favourite,
-			   and for admins rename, reprocess and delete). data-starred seeds its favourite state from
-			   this device's favourites, resolved once per render. #}
-			<a
-				class="song-options-trigger has-text-grey-light"
-				href="#"
-				data-song="{{encoded}}"
-				data-title="{{display_name}}"
-				data-starred="{% if is_fav %}1{% else %}0{% endif %}"
-				{% if admin %}data-edit-url="{{url_for('files.edit_file')}}?song={{encoded}}&referrer={{url_escape(current_url)}}"
-				data-delete-url="{{url_for('files.delete_file')}}?song={{encoded}}&referrer={{url_escape(current_url)}}"{% endif %}
-				{% if can_process %}
-				{# MSG: Row-options menu items, admin only: make a karaoke song again, or make a song played as is karaoke. #}
-				data-karaoke-label="{% if song in karaoke_paths %}{{ _('Reprocess') | forceescape }}{% else %}{{ _('Make karaoke') | forceescape }}{% endif %}"
-				{% endif %}
-				title="{{ _('Options') | forceescape }}"
-				aria-label="{{ _('Options') | forceescape }}"
-				><span class="icon"><i class="ph ph-dots-three-vertical"></i></span>
-			</a>
-		</td>
-	</tr>
+	<li class="row">
+		<span class="row-main row-title">{{display_name}}</span>
+		{# setRowStar() keeps this and the options trigger in step. #}
+		<a
+			class="row-action song-favourite-toggle{% if is_fav %} is-starred{% endif %}"
+			href="#"
+			data-song="{{encoded}}"
+			data-title="{{display_name}}"
+			data-starred="{% if is_fav %}1{% else %}0{% endif %}"
+			title="{{ _('Favourite') | forceescape }}"
+			aria-label="{{ _('Favourite') | forceescape }}"
+			><span class="icon"><i class="ph ph-star"></i></span>
+		</a>
+		{# One trigger per row opens the shared options modal (queue, favourite,
+		   and for admins rename, reprocess and delete). data-starred seeds its favourite state from
+		   this device's favourites, resolved once per render. #}
+		<a
+			class="row-action song-options-trigger"
+			href="#"
+			data-song="{{encoded}}"
+			data-title="{{display_name}}"
+			data-starred="{% if is_fav %}1{% else %}0{% endif %}"
+			{% if admin %}data-edit-url="{{url_for('files.edit_file')}}?song={{encoded}}&referrer={{url_escape(current_url)}}"
+			data-delete-url="{{url_for('files.delete_file')}}?song={{encoded}}&referrer={{url_escape(current_url)}}"{% endif %}
+			{% if can_process %}
+			{# MSG: Row-options menu items, admin only: make a karaoke song again, or make a song played as is karaoke. #}
+			data-karaoke-label="{% if song in karaoke_paths %}{{ _('Reprocess') | forceescape }}{% else %}{{ _('Make karaoke') | forceescape }}{% endif %}"
+			{% endif %}
+			title="{{ _('Options') | forceescape }}"
+			aria-label="{{ _('Options') | forceescape }}"
+			><span class="icon"><i class="ph ph-dots-three-vertical"></i></span>
+		</a>
+		<a
+			class="row-action add-song-link"
+			title="{{ _('Add to queue') | forceescape }}"
+			aria-label="{{ _('Add to queue') | forceescape }}"
+			href="#"
+			data-song="{{encoded}}"
+			><span class="icon"><i class="ph ph-plus"></i></span>
+		</a>
+	</li>
 	{% endfor %}
-</table>
+</ul>
 
 {# The top pager always renders: it carries the count and the size control, which
    are worth having even on a single page. This one exists only to save scrolling

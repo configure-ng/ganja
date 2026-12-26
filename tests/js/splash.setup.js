@@ -132,7 +132,7 @@ const TEMPLATE = `
   <div id="splash-notification" class="notification" style="display: none"></div>
   <div id="permissions-modal" class="modal"></div>
   <div id="permissions-modal-content"></div>
-  <div id="menu"><a role="button" class="navbar-burger"></a></div>
+  <div id="menu"><a role="button"></a></div>
   <div id="menu-container" style="display: none"><iframe></iframe></div>
   <div id="menu-background"></div>
   <div id="clock" style="display: none"></div>

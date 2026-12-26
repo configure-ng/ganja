@@ -134,7 +134,7 @@
 		}
 
 		function tag(colour, label) {
-			return $("<span class='tag is-rounded is-flex-shrink-0'>").addClass(colour).text(label);
+			return $("<span class='tag'>").addClass(colour).text(label);
 		}
 
 		function renderRow(row) {
@@ -143,9 +143,9 @@
 			const chosen = video(row);
 			row.$el.find("input[type=checkbox]").prop({ disabled: !chosen, checked: Boolean(chosen) && row.wanted });
 			if (!chosen) {
-				$body.append($("<span class='has-text-grey'>").text(text[row.state]));
+				$body.append($("<span class='hint'>").text(text[row.state]));
 				if (row.state === "failed") {
-					$body.append($("<button class='button is-small ml-2'>").text(text.retry).on("click", function () {
+					$body.append($("<button class='button is-small space-above'>").text(text.retry).on("click", function () {
 						row.state = "waiting";
 						renderRow(row);
 						matchNext();
@@ -165,17 +165,17 @@
 				renderRow(row);
 				renderProgress();
 			});
-			$body.append($("<div class='is-flex is-align-items-center is-gap-2'>").append(
-				$("<div class='select is-small is-flex-grow-1 import-videos'>").append($videos),
-				$("<a class='is-flex-shrink-0' target='_blank' rel='noopener noreferrer'>").attr("href", chosen.url).text(text.watch)
+			$body.append($("<div class='import-line'>").append(
+				$("<div class='select is-small'>").append($videos),
+				$("<a target='_blank' rel='noopener noreferrer'>").attr("href", chosen.url).text(text.watch)
 			));
 
 			if (!row.karaoke) return;
 			const lyrics = lyricsOf(row);
 			if (isDoubtful(row, lyrics)) $tags.append(tag("is-warning", text.check));
-			$body.append($("<div class='is-flex is-align-items-center is-gap-2 mt-1'>").append(
-				$("<span class='is-flex-grow-1'>").text(describeLyrics(lyrics, chosen)),
-				$("<button class='button is-small is-flex-shrink-0'>").text(text.change).on("click", function () { pickLyrics(row); })
+			$body.append($("<div class='import-line'>").append(
+				$("<span>").text(describeLyrics(lyrics, chosen)),
+				$("<button class='button is-small'>").text(text.change).on("click", function () { pickLyrics(row); })
 			));
 		}
 
@@ -238,17 +238,17 @@
 			const $rows = $("#import-rows").empty();
 			rows = songs.map(function (song) {
 				const row = { song: song, karaoke: wantsKaraoke(song), state: "waiting", found: null, chosen: 0, picked: null, wanted: false };
-				row.$el = $("<div class='is-flex is-gap-3 py-3 import-row'>").append(
-					$("<input type='checkbox' class='mt-1' disabled>").attr("aria-label", listedName(song)).on("change", function () {
+				row.$el = $("<div class='import-row'>").append(
+					$("<input type='checkbox' disabled>").attr("aria-label", listedName(song)).on("change", function () {
 						row.wanted = this.checked;
 						renderProgress();
 					}),
-					$("<div class='is-flex-grow-1 import-row-body'>").append(
-						$("<div class='is-flex is-align-items-center is-gap-2 mb-1'>").append(
-							$("<strong class='is-flex-grow-1'>").text(listedName(song)),
-							$("<span class='import-tags is-flex is-gap-1'>")
+					$("<div class='import-row-body'>").append(
+						$("<div class='import-title'>").append(
+							$("<strong>").text(listedName(song)),
+							$("<span class='import-tags'>")
 						),
-						$("<div class='import-found is-size-7'>")
+						$("<div class='import-found'>")
 					)
 				).appendTo($rows);
 				renderRow(row);
@@ -322,51 +322,31 @@
 </script>
 {% endblock %}
 
-{% block header %}
-<style>
-	/* Lets a long video title shorten rather than widen the page; Bulma's select
-	   grows with its longest option. */
-	.import-row-body,
-	.import-videos {
-		min-width: 0;
-	}
-	.import-videos select {
-		width: 100%;
-		text-overflow: ellipsis;
-	}
-	.import-row + .import-row {
-		border-top: 1px solid var(--bulma-border);
-	}
-</style>
-{% endblock %}
-
 {% block content %}
-<div class="box">
+<div class="card">
 	{# MSG: Explains the page which adds many songs at once from a list. #}
-	<p class="mb-3">{% trans %}Write a song on each line, or upload a text or JSON file. Each song is looked up on YouTube, and you check the matches before anything is downloaded.{% endtrans %}</p>
-	<div class="file has-name mb-3">
-		<label class="file-label">
-			<input id="import-file" class="file-input" type="file" accept=".json,.txt,application/json,text/plain" />
-			<span class="file-cta">
-				<span class="file-icon"><i class="ph ph-upload-simple"></i></span>
-				{# MSG: Button which uploads a file with a list of songs. #}
-				<span class="file-label">{% trans %}Choose a file{% endtrans %}</span>
-			</span>
-			<span id="import-file-name" class="file-name"></span>
+	<p class="space-below">{% trans %}Write a song on each line, or upload a text or JSON file. Each song is looked up on YouTube, and you check the matches before anything is downloaded.{% endtrans %}</p>
+	<div class="toolbar">
+		<label class="button file-pick">
+			<input id="import-file" type="file" accept=".json,.txt,application/json,text/plain" />
+			<span class="icon"><i class="ph ph-upload-simple"></i></span>
+			{# MSG: Button which uploads a file with a list of songs. #}
+			<span>{% trans %}Choose a file{% endtrans %}</span>
 		</label>
+		<span id="import-file-name" class="hint"></span>
 	</div>
 	{# MSG: Label, for screen readers, of the box a list of songs is written in. #}
-	<textarea id="import-text" class="textarea mb-3" rows="6" aria-label="{{ _('List of songs') }}" placeholder="Queen - Bohemian Rhapsody&#10;a-ha - Take On Me&#10;https://www.youtube.com/watch?v=dQw4w9WgXcQ"></textarea>
-	<details id="format-guide" class="mb-3">
+	<textarea id="import-text" class="textarea" rows="6" aria-label="{{ _('List of songs') }}" placeholder="Queen - Bohemian Rhapsody&#10;a-ha - Take On Me&#10;https://www.youtube.com/watch?v=dQw4w9WgXcQ"></textarea>
+	<details id="format-guide">
 		{# MSG: Heading which unfolds how to write a list of songs, with samples to download. #}
 		<summary>{% trans %}How to write the list, with samples to download{% endtrans %}</summary>
-		<div class="columns mt-2">
-			<div class="column is-half">
+		<div class="guide-columns">
+			<div>
 				{# MSG: Heading of how to write a list of songs as plain text. #}
-				<h3 class="title is-6 mb-2">{% trans %}Text file{% endtrans %}</h3>
+				<h3>{% trans %}Text file{% endtrans %}</h3>
 				{# MSG: Explains a plain text list of songs. #}
-				<p class="is-size-7 mb-2">{% trans %}One song on each line: the artist and title, or a YouTube link. Empty lines and lines starting with # are skipped.{% endtrans %}</p>
-				<pre id="sample-text" class="is-size-7 mb-2"># Friday night
+				<p class="hint">{% trans %}One song on each line: the artist and title, or a YouTube link. Empty lines and lines starting with # are skipped.{% endtrans %}</p>
+				<pre id="sample-text"># Friday night
 Queen - Bohemian Rhapsody
 a-ha - Take On Me
 https://www.youtube.com/watch?v=dQw4w9WgXcQ
@@ -377,12 +357,12 @@ https://www.youtube.com/watch?v=dQw4w9WgXcQ
 					<span>{% trans %}Download songs.txt{% endtrans %}</span>
 				</button>
 			</div>
-			<div class="column is-half">
+			<div>
 				{# MSG: Heading of how to write a list of songs as JSON. #}
-				<h3 class="title is-6 mb-2">{% trans %}JSON file{% endtrans %}</h3>
+				<h3>{% trans %}JSON file{% endtrans %}</h3>
 				{# MSG: Explains a JSON list of songs. #}
-				<p class="is-size-7 mb-2">{% trans %}For settings of their own for some songs. A song is its name in quotes, or its settings in braces.{% endtrans %}</p>
-				<pre id="sample-json" class="is-size-7 mb-2">[
+				<p class="hint">{% trans %}For settings of their own for some songs. A song is its name in quotes, or its settings in braces.{% endtrans %}</p>
+				<pre id="sample-json">[
   "Queen - Bohemian Rhapsody",
   { "artist": "a-ha", "title": "Take On Me" },
   {
@@ -404,8 +384,8 @@ https://www.youtube.com/watch?v=dQw4w9WgXcQ
 			</div>
 		</div>
 		{# MSG: Heading of the table of settings a song in a JSON list can have. #}
-		<h3 class="title is-6 mb-2">{% trans %}JSON settings{% endtrans %}</h3>
-		<table class="table is-fullwidth is-narrow is-size-7">
+		<h3>{% trans %}JSON settings{% endtrans %}</h3>
+		<table class="table guide-table hint">
 			<tbody>
 				{# MSG: Explains the "title" and "artist" settings of a song in a JSON list. #}
 				<tr><td><code>title</code>, <code>artist</code></td><td>{% trans %}What to look for on YouTube. The artist is optional but helps.{% endtrans %}</td></tr>
@@ -420,24 +400,24 @@ https://www.youtube.com/watch?v=dQw4w9WgXcQ
 			</tbody>
 		</table>
 	</details>
-	<div class="is-flex is-align-items-center is-justify-content-space-between is-gap-2">
+	<div class="toolbar">
 		<label class="checkbox {% if not karaoke_available %}is-hidden{% endif %}">
 			<input type="checkbox" class="switch" id="make-karaoke" checked />
 			{# MSG: Checkbox which makes the songs of a list karaoke from the original recordings, rather than downloading karaoke videos. #}
 			{% trans %}Make karaoke from the original songs{% endtrans %}
 		</label>
 		{# MSG: Button which looks for each song of a list on YouTube. #}
-		<button id="import-go" class="button is-primary ml-auto">{% trans %}Find the songs{% endtrans %}</button>
+		<button id="import-go" class="button is-primary push-right">{% trans %}Find the songs{% endtrans %}</button>
 	</div>
-	<div id="import-error" class="notification is-danger is-light mt-3 is-hidden"></div>
+	<div id="import-error" class="notification is-danger is-hidden"></div>
 </div>
 
-<div id="import-results" class="box is-hidden">
-	<div class="is-flex is-align-items-center is-justify-content-space-between is-gap-2 mb-2">
-		<span id="import-progress" class="has-text-grey"></span>
-		<button id="import-add" class="button is-success" disabled></button>
+<div id="import-results" class="card is-hidden">
+	<div class="toolbar">
+		<span id="import-progress" class="hint"></span>
+		<button id="import-add" class="button is-primary push-right" disabled></button>
 	</div>
-	<progress id="import-bar" class="progress is-small is-primary"></progress>
+	<progress id="import-bar" class="progress"></progress>
 	<div id="import-rows"></div>
 </div>
 
@@ -446,10 +426,10 @@ https://www.youtube.com/watch?v=dQw4w9WgXcQ
 	<div class="modal-background"></div>
 	<div class="modal-card">
 		<header class="modal-card-head">
-			<p id="lyrics-modal-title" class="modal-card-title is-size-6 mb-0"></p>
+			<p id="lyrics-modal-title" class="modal-card-title"></p>
 			<button class="delete" aria-label="close"></button>
 		</header>
-		<section class="modal-card-body p-4">
+		<section class="modal-card-body">
 			{% include 'partials/lyrics_choice.html' %}
 		</section>
 	</div>
