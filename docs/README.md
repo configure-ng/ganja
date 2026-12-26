@@ -193,7 +193,7 @@ The lyric timing is ported from [kagebarton's PiKaraoke fork](https://github.com
 - Pick another video from a song's list, or press **Change** for other lyrics. Songs tagged **Check** have no lyrics, lyrics from Genius, or lyrics whose length does not match the video.
 - Without the add-on, or with **Make karaoke** off, karaoke videos are downloaded as they are.
 
-A JSON file is a list of titles or objects. Only `title` or `url` is needed:
+The page explains both formats, with sample files to download. A JSON file is a list of titles or objects. Only `title` or `url` is needed:
 
 ```json
 [

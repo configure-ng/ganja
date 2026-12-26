@@ -1,5 +1,7 @@
 """Tests for adding many songs from a list: reading it, matching, and the host's routes."""
 
+import html
+import re
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -182,6 +184,12 @@ class TestRoutes:
         assert 'id="genius-query"' in self.client().get("/import").data.decode()
         k.preferences.get_or_default.return_value = ""
         assert 'id="genius-query"' not in self.client().get("/import").data.decode()
+
+    @pytest.mark.parametrize("sample, count", [("sample-text", 3), ("sample-json", 4)])
+    def test_the_samples_on_the_page_can_be_read(self, k, sample, count):
+        page = self.client().get("/import").data.decode()
+        shown = re.search(rf'<pre id="{sample}"[^>]*>(.*?)</pre>', page, re.DOTALL).group(1)
+        assert len(parse_song_list(html.unescape(shown))) == count
 
     def test_guests_are_refused(self, k):
         guest = self.client(admin=False)

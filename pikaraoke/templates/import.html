@@ -283,6 +283,15 @@
 
 		$("#import-go").on("click", readList);
 
+		// A sample is the very example shown.
+		$(".sample-download").on("click", function () {
+			const content = $("#" + this.dataset.sample).text();
+			const url = URL.createObjectURL(new Blob([content], { type: "text/plain" }));
+			// Never put on the page, where spa-navigation.js would follow the click.
+			$("<a>").attr({ href: url, download: this.dataset.file })[0].click();
+			URL.revokeObjectURL(url);
+		});
+
 		$("#import-add").on("click", function () {
 			const $add = $(this).addClass("is-loading");
 			const songs = wantedRows().map(function (row) {
@@ -348,17 +357,68 @@
 	</div>
 	{# MSG: Label, for screen readers, of the box a list of songs is written in. #}
 	<textarea id="import-text" class="textarea mb-3" rows="6" aria-label="{{ _('List of songs') }}" placeholder="Queen - Bohemian Rhapsody&#10;a-ha - Take On Me&#10;https://www.youtube.com/watch?v=dQw4w9WgXcQ"></textarea>
-	<details class="mb-3">
-		{# MSG: Heading which unfolds an example of a JSON file with a list of songs. #}
-		<summary>{% trans %}JSON example{% endtrans %}</summary>
-		<pre class="is-size-7 mt-2">[
+	<details id="format-guide" class="mb-3">
+		{# MSG: Heading which unfolds how to write a list of songs, with samples to download. #}
+		<summary>{% trans %}How to write the list, with samples to download{% endtrans %}</summary>
+		<div class="columns mt-2">
+			<div class="column is-half">
+				{# MSG: Heading of how to write a list of songs as plain text. #}
+				<h3 class="title is-6 mb-2">{% trans %}Text file{% endtrans %}</h3>
+				{# MSG: Explains a plain text list of songs. #}
+				<p class="is-size-7 mb-2">{% trans %}One song on each line: the artist and title, or a YouTube link. Empty lines and lines starting with # are skipped.{% endtrans %}</p>
+				<pre id="sample-text" class="is-size-7 mb-2"># Friday night
+Queen - Bohemian Rhapsody
+a-ha - Take On Me
+https://www.youtube.com/watch?v=dQw4w9WgXcQ
+</pre>
+				<button class="button is-small sample-download" data-sample="sample-text" data-file="songs.txt">
+					<span class="icon"><i class="ph ph-download-simple"></i></span>
+					{# MSG: Button which downloads a sample list of songs. Keep the file name as it is. #}
+					<span>{% trans %}Download songs.txt{% endtrans %}</span>
+				</button>
+			</div>
+			<div class="column is-half">
+				{# MSG: Heading of how to write a list of songs as JSON. #}
+				<h3 class="title is-6 mb-2">{% trans %}JSON file{% endtrans %}</h3>
+				{# MSG: Explains a JSON list of songs. #}
+				<p class="is-size-7 mb-2">{% trans %}For settings of their own for some songs. A song is its name in quotes, or its settings in braces.{% endtrans %}</p>
+				<pre id="sample-json" class="is-size-7 mb-2">[
   "Queen - Bohemian Rhapsody",
   { "artist": "a-ha", "title": "Take On Me" },
-  { "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "lyrics": "captions" },
-  { "artist": "ABBA", "title": "Dancing Queen", "karaoke": false }
-]</pre>
-		{# MSG: Explains the optional fields of a JSON list of songs. Keep the quoted words as they are. #}
-		<p class="is-size-7">{% trans %}Only a title or a url is needed. "lyrics" can be "captions" or "transcribe"; "lrclib_id" or "genius_id" names the exact lyrics; "karaoke": false downloads a karaoke video as it is.{% endtrans %}</p>
+  {
+    "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "lyrics": "captions"
+  },
+  {
+    "artist": "ABBA",
+    "title": "Dancing Queen",
+    "karaoke": false
+  }
+]
+</pre>
+				<button class="button is-small sample-download" data-sample="sample-json" data-file="songs.json">
+					<span class="icon"><i class="ph ph-download-simple"></i></span>
+					{# MSG: Button which downloads a sample list of songs. Keep the file name as it is. #}
+					<span>{% trans %}Download songs.json{% endtrans %}</span>
+				</button>
+			</div>
+		</div>
+		{# MSG: Heading of the table of settings a song in a JSON list can have. #}
+		<h3 class="title is-6 mb-2">{% trans %}JSON settings{% endtrans %}</h3>
+		<table class="table is-fullwidth is-narrow is-size-7">
+			<tbody>
+				{# MSG: Explains the "title" and "artist" settings of a song in a JSON list. #}
+				<tr><td><code>title</code>, <code>artist</code></td><td>{% trans %}What to look for on YouTube. The artist is optional but helps.{% endtrans %}</td></tr>
+				{# MSG: Explains the "url" setting of a song in a JSON list. #}
+				<tr><td><code>url</code></td><td>{% trans %}The exact YouTube video. Every song needs a title or a url.{% endtrans %}</td></tr>
+				{# MSG: Explains the "karaoke" setting of a song in a JSON list. Keep true and false as they are. #}
+				<tr><td><code>karaoke</code></td><td>{% trans %}true makes karaoke from the original song (needs the AI add-on); false downloads a karaoke video as it is. Left out, the switch below decides.{% endtrans %}</td></tr>
+				{# MSG: Explains the "lyrics" setting of a song in a JSON list. Keep the words in quotes as they are. #}
+				<tr><td><code>lyrics</code></td><td>{% trans %}"captions" uses the video's subtitles; "transcribe" writes the words down from the singing. Left out, the best match is found.{% endtrans %}</td></tr>
+				{# MSG: Explains the "lrclib_id" and "genius_id" settings of a song in a JSON list. #}
+				<tr><td><code>lrclib_id</code>, <code>genius_id</code></td><td>{% trans %}The number of the exact lyrics on LRCLIB or Genius.{% endtrans %}</td></tr>
+			</tbody>
+		</table>
 	</details>
 	<div class="is-flex is-align-items-center is-justify-content-space-between is-gap-2">
 		<label class="checkbox {% if not karaoke_available %}is-hidden{% endif %}">

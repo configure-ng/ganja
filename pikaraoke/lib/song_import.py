@@ -237,9 +237,7 @@ def _video_match(video: SearchResult, query: str, entries: list[dict]) -> VideoM
             "artist": entry["artistName"],
             "duration": entry.get("duration"),
         }
-    return VideoMatch(
-        video.url, video.video_id, video.title, video.channel, video.duration, lyrics
-    )
+    return VideoMatch(video.url, video.video_id, video.title, video.channel, video.duration, lyrics)
 
 
 def _genius_match(query: str, genius: GeniusClient) -> dict | None:
