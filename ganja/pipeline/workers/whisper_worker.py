@@ -85,6 +85,8 @@ class _State:
             with _half_precision(self.model), cancel_between_chunks(self.model.encoder, cancel):
                 return fn()
         finally:
+            # Off the card between jobs: a 6 GB one has no room for the separator beside it.
+            self.model.to("cpu")
             _end_job()
 
     def refine(self, audio: str, result, cancel: threading.Event):
