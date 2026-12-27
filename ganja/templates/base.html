@@ -508,6 +508,8 @@
         setFavouriteItem($t.attr("data-starred") === "1");
         var editUrl = $t.attr("data-edit-url") || "";
         $("#opt-edit").toggle(!!editUrl).attr("href", editUrl || "#");
+        var exportUrl = $t.attr("data-export-url") || "";
+        $("#opt-export").toggle(!!exportUrl).attr("href", exportUrl || "#");
         var deleteUrl = $t.attr("data-delete-url") || "";
         $("#opt-delete").toggle(!!deleteUrl).attr("href", deleteUrl || "#");
         var karaokeLabel = $t.attr("data-karaoke-label") || "";
@@ -515,9 +517,10 @@
         $modal.addClass("is-active");
       });
 
-      // Its own handler (confirm-delete-file) asks to confirm; this makes way.
-      $(document).off("click.songopts", "#opt-delete");
-      $(document).on("click.songopts", "#opt-delete", function () {
+      // The browser downloads the one and confirm-delete-file asks to confirm the
+      // other; this makes way.
+      $(document).off("click.songopts", "#opt-export, #opt-delete");
+      $(document).on("click.songopts", "#opt-export, #opt-delete", function () {
         $("#song-options-modal").removeClass("is-active");
       });
 

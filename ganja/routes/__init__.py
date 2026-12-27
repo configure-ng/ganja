@@ -29,6 +29,7 @@ from ganja.routes.search_api import search_api_bp
 from ganja.routes.sessions import sessions_bp
 from ganja.routes.sessions_api import sessions_api_bp
 from ganja.routes.settings import settings_bp
+from ganja.routes.sharing import sharing_bp
 from ganja.routes.singers import singers_bp
 from ganja.routes.singers_api import singers_api_bp
 from ganja.routes.song_import import song_import_bp
@@ -73,5 +74,6 @@ INTERNAL_BLUEPRINTS = [
     cheers_bp,
     processing_bp,
     song_import_bp,
+    sharing_bp,
     batch_song_renamer_bp,
 ]

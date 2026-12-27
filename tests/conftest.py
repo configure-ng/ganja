@@ -35,6 +35,8 @@ _BASE_TEMPLATE_ENDPOINTS = [
     ("/singers", "singers.singers"),
     ("/processing", "processing.processing"),
     ("/import", "song_import.song_import"),
+    ("/share", "sharing.share"),
+    ("/share/song", "sharing.export_song"),
     ("/api/sessions/singers", "sessions_api.get_singers"),
     ("/api/enqueue", "queue_api.enqueue_form"),
     ("/api/singer/favourite", "singers_api.set_favourite"),

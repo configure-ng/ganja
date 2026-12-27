@@ -310,6 +310,9 @@
 
 {% block heading_action %}
 {% if admin %}
+<a class="button is-small" href="{{ url_for('sharing.share') }}"
+	><span class="icon"><i class="ph ph-export"></i></span>{# MSG: Button to the page for exporting songs and adding songs someone else exported. #} {% trans %}Share{% endtrans %}</a
+>
 <a class="button is-small" href="{{ url_for('batch_song_renamer.browse')}}" title="{{ _('Bulk rename') }}"
 	><span class="icon"><i class="ph ph-note-pencil"></i></span>{# MSG: Button to open the batch song renamer page. #} {% trans %}Bulk rename{%
 	endtrans %}</a

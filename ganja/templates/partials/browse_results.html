@@ -34,7 +34,7 @@
 			><span class="icon"><i class="ph ph-star"></i></span>
 		</a>
 		{# One trigger per row opens the shared options modal (queue, favourite,
-		   and for admins rename, reprocess and delete). data-starred seeds its favourite state from
+		   and for admins rename, reprocess, export and delete). data-starred seeds its favourite state from
 		   this device's favourites, resolved once per render. #}
 		<a
 			class="row-action song-options-trigger"
@@ -43,6 +43,7 @@
 			data-title="{{display_name}}"
 			data-starred="{% if is_fav %}1{% else %}0{% endif %}"
 			{% if admin %}data-edit-url="{{url_for('files.edit_file')}}?song={{encoded}}&referrer={{url_escape(current_url)}}"
+			data-export-url="{{url_for('sharing.export_song')}}?song={{encoded}}"
 			data-delete-url="{{url_for('files.delete_file')}}?song={{encoded}}&referrer={{url_escape(current_url)}}"{% endif %}
 			{% if can_process %}
 			{# MSG: Row-options menu items, admin only: make a karaoke song again, or make a song played as is karaoke. #}

@@ -13,6 +13,7 @@ Ganja turns a computer or Raspberry Pi into a karaoke box: songs play full scree
 - 🈂️ **Lyrics for videos without them**: with furigana, romaji or kana for Japanese songs.
 - 📦 **One file per song**: video, music, vocals, lyrics and notes in one MP4 that also plays anywhere else.
 - 📝 **Add many songs at once**: paste or upload a list, check the matches, and see how far each song is and how long it has left.
+- 🎁 **Share songs**: export one song or the whole library, ready to sing in someone else's Ganja.
 - 📱 **Made for phones**: search, queue, control playback and send cheers to the TV, with no app to install.
 - 📊 **Every night kept**: play history, rankings and top scores, by session or for all time.
 - 🐧 **Runs on most things**: Raspberry Pi, Linux, macOS and Windows. Only the AI features want a graphics card.
@@ -48,6 +49,7 @@ Ganja is a modified version of [PiKaraoke](https://github.com/vicwomg/pikaraoke)
 - [Note guide](#note-guide-and-note-charts)
 - [Karaoke tracks](#karaoke-tracks-from-ordinary-songs)
 - [Adding many songs](#adding-many-songs-at-once)
+- [Sharing songs](#sharing-songs)
 - [Docker](#docker-instructions)
 - [Contributing](#contributing)
 - [Troubleshooting](#troubleshooting-and-guides)
@@ -238,6 +240,18 @@ The page explains both formats, with sample files to download. A JSON file is a 
 ```
 
 `lyrics` can be `captions` or `transcribe` (speech recognition); `lrclib_id` or `genius_id` names the exact lyrics.
+
+## Sharing songs
+
+The host can hand songs to someone else, and add songs someone else exported.
+
+- **One song**: choose **Export** in its menu on the **Songs** page. A karaoke song downloads as its one file, with its lyrics, notes and vocals. A song of several files (an MP3 with its CDG, a video with subtitles) downloads as a ZIP.
+- **The whole library**: press **Share** on the **Songs** page, then **Export the whole library**. It downloads as one ZIP, folders included.
+- **Adding them**: the other person opens the same **Share** page in their Ganja and chooses the files. Karaoke songs are ready to sing at once, without the AI add-on. Songs they already have are left alone.
+
+Songs still being processed are exported without their karaoke track, so wait for the **Processing** page to finish. A song made karaoke from a file other than an `.mp4` is always exported without it. Play history, scores and favourites are not exported.
+
+For a very large library, unpacking the ZIP into the other song folder and pressing **Sync Now** in Settings does the same as uploading it.
 
 ## Docker instructions
 

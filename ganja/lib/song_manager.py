@@ -20,6 +20,9 @@ from ganja.lib.metadata_parser import (
 )
 from ganja.lib.song_list import SongList
 
+# Files that belong to the song of the same name.
+COMPANION_EXTENSIONS = {".cdg", ".mcg", ".ass"}
+
 
 def _is_same_file(src: str, dst: str) -> bool:
     """True when `dst` exists and is `src` itself, as a case-only rename's target is.
@@ -276,7 +279,7 @@ class SongManager:
         """Songs sitting directly in `folder`, excluding its subfolders, in list order."""
         return [path for *_, path in self._scoped_index(folder)]
 
-    def _get_companion_files(self, song_path: str) -> list[str]:
+    def companion_files(self, song_path: str) -> list[str]:
         """Return paths to companion files (.cdg, .mcg, .ass) that exist alongside a song."""
         dirpath = os.path.dirname(song_path)
         base = os.path.splitext(os.path.basename(song_path))[0]
@@ -288,7 +291,7 @@ class SongManager:
         companions = []
         for f in files:
             f_base, f_ext = os.path.splitext(f)
-            if f_base.lower() == base_lower and f_ext.lower() in (".cdg", ".mcg", ".ass"):
+            if f_base.lower() == base_lower and f_ext.lower() in COMPANION_EXTENSIONS:
                 companions.append(os.path.join(dirpath, f))
         return companions
 
@@ -308,7 +311,7 @@ class SongManager:
         """Delete a song from disk, SongList, and DB."""
         self._require_in_library(song_path)
         logging.info(f"Deleting song: {song_path}")
-        companions = self._get_companion_files(song_path)
+        companions = self.companion_files(song_path)
         with contextlib.suppress(FileNotFoundError):
             os.remove(song_path)
         for companion in companions:
@@ -347,7 +350,7 @@ class SongManager:
         self._require_in_library(song_path)
         new_name = sanitize_filename(new_name)
         logging.info(f"Renaming song: '{song_path}' to: {new_name}")
-        companions = self._get_companion_files(song_path)
+        companions = self.companion_files(song_path)
         dirpath = os.path.dirname(song_path)
         new_path = self.rename_target(song_path, new_name)
         # The caller's pre-check races: POSIX os.rename replaces an existing
