@@ -743,6 +743,8 @@
     function cleanupOldPage() {
         // Remove old event handlers on elements that will be replaced
         $(config.contentSelector).off();
+        // Pages bind what they put on document as ".page", for this.
+        $(document).off('.page');
 
         // Drop this page's socket listeners; the socket itself and base.html's
         // permanent handlers persist.

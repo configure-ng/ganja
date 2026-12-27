@@ -107,6 +107,18 @@ def test_preference_manager_type_conversion_string(temp_config_file):
     assert isinstance(result, str)
 
 
+def test_a_percent_sign_is_only_a_percent_sign(temp_config_file):
+    """Score phrases have them, and configparser reads them as references."""
+    prefs = PreferenceManager(temp_config_file)
+
+    success, _ = prefs.set("high_score_phrases", "You gave 110%!|%(name)s")
+
+    assert success
+    assert PreferenceManager(temp_config_file).get("high_score_phrases") == (
+        "You gave 110%!|%(name)s"
+    )
+
+
 def test_preference_manager_clear(temp_config_file):
     """Test clearing user preferences removes [USERPREFERENCES] section."""
     prefs = PreferenceManager(temp_config_file)

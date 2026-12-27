@@ -79,7 +79,7 @@ class PreferenceManager:
             config_file_path: Path to config.ini (relative paths go in data directory)
             target: Optional object to sync attributes on when preferences change
         """
-        self._config_obj = configparser.ConfigParser()
+        self._config_obj = configparser.ConfigParser(interpolation=None)
         self._target = target  # Object to sync attributes on
 
         # Migrate config.ini from old default to new data directory

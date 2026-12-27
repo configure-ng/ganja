@@ -5,13 +5,10 @@ Pure library module -- no Flask imports.
 
 import logging
 import re
-import ssl
 import time
 from typing import Protocol
 
 import requests
-import urllib3.connection
-import urllib3.util.ssl_
 
 from ganja.lib.metadata_parser import (
     _FEAT_CREDIT_RE,
@@ -58,29 +55,6 @@ _STYLIZED_CHARS = str.maketrans({"!": "i", "$": "s"})
 # Leading or trailing, because a library writes the same name three ways:
 # "The Commodores", "Commodores, The", and the vendor's bare "Commodores".
 _ARTICLE_RE = re.compile(r"^(?:the|a|an)\s+|\s+(?:the|a|an)$")
-
-
-def _fix_ssl_recursion() -> None:
-    """Fix ssl.SSLContext.minimum_version RecursionError.
-
-    On some Python/macOS/OpenSSL combinations, ssl.SSLContext.minimum_version's
-    setter can infinitely recurse (observed on Python 3.11 and 3.13). We wrap
-    urllib3's create_urllib3_context to catch the RecursionError and return a
-    safe default context instead. On unaffected environments this is a no-op.
-    """
-    original = urllib3.util.ssl_.create_urllib3_context
-
-    def _safe_create_urllib3_context(*args, **kwargs):
-        try:
-            return original(*args, **kwargs)
-        except RecursionError:
-            return ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-
-    urllib3.util.ssl_.create_urllib3_context = _safe_create_urllib3_context
-    urllib3.connection.create_urllib3_context = _safe_create_urllib3_context
-
-
-_fix_ssl_recursion()
 
 
 class MetadataProvider(Protocol):

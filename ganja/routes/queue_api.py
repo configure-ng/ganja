@@ -1,7 +1,5 @@
 """API for the song queue and the downloads feeding it."""
 
-from urllib.parse import unquote
-
 import flask_babel
 from flask import Response, jsonify
 from flask_smorest import Blueprint
@@ -106,7 +104,7 @@ def queue_edit(query):
         broadcast_event("skip", "clear queue")
         return jsonify({"success": True})
 
-    song = unquote(query.get("song", ""))
+    song = query.get("song", "")
     if action == "top":
         success = k.queue_manager.move_to_top(song)
     elif action == "bottom":
@@ -131,7 +129,7 @@ def queue_pitch(query):
     socket, so this path adds no broadcast_event.
     """
     k = get_karaoke_instance()
-    song = unquote(query["song"])
+    song = query["song"]
     semitones = query["semitones"]
     # The queue item names the singer, so read it before the write.
     user = k.queue_manager.get_song_user(song)

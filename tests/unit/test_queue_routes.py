@@ -72,6 +72,19 @@ class TestQueueRoutes:
 
         assert response.get_json() == {"success": True, "message": ""}
 
+    @patch("ganja.routes.queue_api.broadcast_event")
+    @patch("ganja.routes.queue_api.get_karaoke_instance")
+    def test_a_percent_sign_in_a_song_name_is_left_alone(
+        self, mock_get_instance, mock_broadcast, client
+    ):
+        """Flask has decoded the query already; again would turn %25 into %."""
+        k = mock_get_instance.return_value
+        song = "/songs/Queen - 100%25 Magic.mp4"
+
+        client.post("/api/queue/edit", query_string={"action": "delete", "song": song})
+
+        k.queue_manager.queue_edit.assert_called_once_with(song, "delete")
+
     @patch("ganja.routes.queue_api.get_karaoke_instance")
     def test_delete_download_error(self, mock_get_instance, client):
         """Test the delete_download_error route."""

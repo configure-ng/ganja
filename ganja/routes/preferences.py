@@ -63,7 +63,7 @@ def clear_preferences():
     """Reset all preferences to defaults.
 
     Answers `[success, message]` like `change_preferences` beside it. The caller
-    re-renders /info, whose controls are server-rendered and listen for nothing.
+    re-renders the Settings page, whose controls are server-rendered and listen for nothing.
     """
     k = get_karaoke_instance()
     success, message = k.preferences.reset_all()

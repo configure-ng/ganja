@@ -218,11 +218,6 @@ def main() -> None:
 
     args = parse_ganja_args()
 
-    # --- LOGGING SETUP ---
-    # Optional: Force the log file to go to AppData too, so you can debug installation issues
-    # log_path = os.path.join(get_data_directory(), 'ganja.log')
-    # logging.basicConfig(filename=log_path, level=logging.INFO)
-
     if not is_ffmpeg_installed():
         logging.error(
             "ffmpeg is not installed, which is required to run Ganja. See: https://www.ffmpeg.org/"
@@ -318,7 +313,7 @@ def main() -> None:
     if not admin_auth.is_password_set():
         logging.info(
             "No admin password set: everyone on the network can control playback and "
-            "shut down the system. Set one on the info page."
+            "shut down the system. Set one on the Settings page."
         )
 
     # expose shared configuration variables to the flask app

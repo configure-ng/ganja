@@ -1,13 +1,5 @@
-from ganja.karaoke import Karaoke
-from ganja.lib.get_platform import get_platform
+# Nothing heavier here: app.py must patch in gevent before anything imports ssl, or
+# every HTTPS request recurses without end.
 from ganja.version import __version__
 
-PACKAGE = __package__
 VERSION = __version__
-
-__all__ = [
-    "VERSION",
-    "PACKAGE",
-    Karaoke.__name__,
-    get_platform.__name__,
-]

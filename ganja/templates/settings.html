@@ -45,8 +45,10 @@
 				});
 			})
 			function showChartProgress() {
+				var $progress = $("#chart-progress");
+				// The page was left.
+				if (!$progress.length) return;
 				$.get("{{ url_for('notes.status') }}").done(function (status) {
-					var $progress = $("#chart-progress");
 					if (!status.making) {
 						$progress.text("");
 						return;
@@ -237,13 +239,13 @@
 			$("#mic-echo-cancel").prop("checked", state.echo_cancel);
 		});
 
-		$(document).on("input", "#mic-latency", debounce(function() {
+		$(document).on("input.page", "#mic-latency", debounce(function() {
 			var val = parseInt($(this).val());
 			$("#mic-latency-value").text(val + "ms");
 			window.socket.emit("mic_latency_change", {latency_ms: val});
 		}, 500));
 
-		$(document).on("change", "#mic-echo-cancel", function() {
+		$(document).on("change.page", "#mic-echo-cancel", function() {
 			window.socket.emit("mic_echo_cancel_change", {enabled: $(this).is(":checked")});
 		});
 
@@ -289,7 +291,7 @@
 			}
 		});
 
-		$(document).on("change", ".mic-toggle", function() {
+		$(document).on("change.page", ".mic-toggle", function() {
 			var deviceId = $(this).data("device-id");
 			var label = $(this).data("label");
 			var enabled = $(this).is(":checked");
@@ -303,7 +305,7 @@
 			});
 		});
 
-		$(document).on("input", ".mic-volume", debounce(function() {
+		$(document).on("input.page", ".mic-volume", debounce(function() {
 			var deviceId = $(this).data("device-id");
 			var label = $(this).data("label");
 			var volume = parseFloat($(this).val());
