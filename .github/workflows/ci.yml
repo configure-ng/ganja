@@ -83,6 +83,11 @@ jobs:
       if: runner.os != 'Windows'
       run: ./build_scripts/ci/smoketest.sh
 
+    - name: Check which cards get AMD's PyTorch (Windows)
+      if: runner.os == 'Windows'
+      shell: powershell
+      run: ./build_scripts/ci/radeon_cards.ps1
+
     - name: Install, launch and verify Ganja (Windows)
       if: runner.os == 'Windows'
       shell: powershell

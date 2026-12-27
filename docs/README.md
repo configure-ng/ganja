@@ -216,7 +216,7 @@ It is an open format: a [Stems](https://www.native-instruments.com/en/specials/s
 
 Only songs that are `.mp4` files, as downloads are, become one file. Others keep their karaoke track in Ganja's data folder.
 
-The add-on is optional because it is large: PyTorch and the models take 3-6 GB with an NVIDIA card, about 15 GB with an AMD card on Linux. The installers ask whether to add it (or pass `--ai` to `install.sh`, `-AI` to `install.ps1`), and pick the PyTorch build for the graphics card: CUDA for NVIDIA, ROCm for AMD on Linux, otherwise the CPU.
+The add-on is optional because it is large: PyTorch and the models take 3-6 GB with an NVIDIA card, about 15 GB with an AMD card on Linux. The installers ask whether to add it (or pass `--ai` to `install.sh`, `-AI` to `install.ps1`), and pick the PyTorch build for the graphics card: CUDA for NVIDIA, ROCm for AMD, otherwise the CPU. On Windows, AMD cards need Windows 11, AMD Software: Adrenalin Edition 26.11.2 or newer, and a card that [AMD's PyTorch for Windows covers](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/compatibility/compatibility-matrix.html): most desktop Radeon RX 7000 and 9000 cards. This is new and has not been tried on a real Radeon under Windows yet.
 
 The lyric timing is ported from [kagebarton's PiKaraoke fork](https://github.com/kagebarton/pikaraoke).
 
