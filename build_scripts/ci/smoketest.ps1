@@ -2,13 +2,18 @@
 # This script starts Ganja in headless mode, waits for initialization,
 # and verifies that key web endpoints are serving content.
 
+# -Installed: check the Ganja a package installed, rather than installing this checkout.
+Param([switch]$Installed = $false)
+
 $ErrorActionPreference = "Stop"
 
 # Ensure ganja is in the PATH for this session
 $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
 
-Write-Host "Installing Ganja for CI..."
-./build_scripts/install/install.ps1 -NoConfirm -Local
+if (!$Installed) {
+    Write-Host "Installing Ganja for CI..."
+    ./build_scripts/install/install.ps1 -NoConfirm -Local
+}
 
 # Reload path again just in case installer updated it
 $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")

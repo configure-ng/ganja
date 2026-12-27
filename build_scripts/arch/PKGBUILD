@@ -1,0 +1,24 @@
+# Built with build_package.sh, which gathers the sources and sets GANJA_VERSION.
+pkgname=ganja
+pkgver=$GANJA_VERSION
+pkgrel=1
+pkgdesc="Karaoke machine: songs on the TV, picked and queued from everyone's phone"
+arch=(any)
+url="https://github.com/configure-ng/ganja"
+license=(GPL-3.0-only)
+# pciutils: ganja-setup looks up the graphics card.
+depends=(uv ffmpeg deno libpulse pciutils hicolor-icon-theme)
+optdepends=("chromium: shows the TV screen (or any other browser)")
+install=ganja.install
+source=("ganja-$pkgver-py3-none-any.whl" constraints.txt ganja ganja-setup
+    ganja.desktop ganja-setup.desktop logo.png LICENSE)
+noextract=("ganja-$pkgver-py3-none-any.whl")
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP)
+
+package() {
+    install -Dm755 -t "$pkgdir/usr/bin" ganja ganja-setup
+    install -Dm644 -t "$pkgdir/usr/share/ganja" "ganja-$pkgver-py3-none-any.whl" constraints.txt
+    install -Dm644 -t "$pkgdir/usr/share/applications" ganja.desktop ganja-setup.desktop
+    install -Dm644 logo.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/ganja.png"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/ganja" LICENSE
+}

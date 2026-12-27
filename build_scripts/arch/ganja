@@ -1,0 +1,9 @@
+#!/bin/bash
+# Starts Ganja, first setting it up for this user if it is new or was upgraded.
+set -e
+
+env_dir="${XDG_DATA_HOME:-$HOME/.local/share}/ganja/env"
+if [ "$(cat "$env_dir/installed-wheel" 2>/dev/null)" != "$(echo /usr/share/ganja/*.whl)" ]; then
+    ganja-setup --keep
+fi
+exec "$env_dir/bin/ganja" "$@"

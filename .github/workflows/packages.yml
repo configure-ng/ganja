@@ -1,0 +1,109 @@
+name: Packages
+
+# Builds the Windows installer and the Omarchy package, installs each on a clean
+# machine and checks that Ganja starts. Called by CI and by the Release workflow.
+on:
+  workflow_call:
+    inputs:
+      bump:
+        description: Build the next patch, minor or major version; empty builds the current one
+        type: string
+        default: ''
+
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    name: Wheel
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0  # The release notes come from the commits
+
+    - name: Install uv
+      # setup-uv stopped publishing moving major tags at v8, so pin the exact version.
+      uses: astral-sh/setup-uv@v9.0.0
+
+    - name: Move to the next version
+      if: inputs.bump != ''
+      env:
+        BUMP: ${{ inputs.bump }}
+      run: python3 build_scripts/release/bump_version.py "$BUMP"
+
+    - name: Build
+      run: ./build_scripts/release/build_wheel.sh
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: wheel
+        path: dist/
+
+  windows:
+    runs-on: windows-latest
+    needs: wheel
+    name: Windows installer
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - uses: actions/download-artifact@v8
+      with:
+        name: wheel
+        path: dist
+
+    - name: Install Inno Setup
+      run: choco install innosetup -y --no-progress
+
+    - name: Build
+      run: .\build_scripts\install\build_installer.ps1
+
+    - name: Install
+      shell: powershell
+      run: |
+        $setup = Start-Process dist\Ganja-setup.exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/LOG=setup.log" -Wait -PassThru
+        Get-Content setup.log
+        exit $setup.ExitCode
+
+    - name: Check that it starts
+      shell: powershell
+      run: ./build_scripts/ci/smoketest.ps1 -Installed
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: windows
+        path: dist/Ganja-setup.exe
+
+  omarchy:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    needs: wheel
+    name: Omarchy package
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - uses: actions/download-artifact@v8
+      with:
+        name: wheel
+        path: dist
+
+    - name: Build
+      run: |
+        useradd --create-home singer
+        chown -R singer .
+        runuser -u singer -- ./build_scripts/arch/build_package.sh
+
+    - name: Install
+      run: |
+        pacman -Syu --noconfirm
+        pacman -U --noconfirm dist/ganja.pkg.tar.zst
+        runuser -u singer -- env HOME=/home/singer ganja-setup --no-ai
+
+    - name: Check that it starts
+      # XDG_RUNTIME_DIR, as any desktop sets: without it Ganja does not log its start.
+      run: runuser -u singer -- env HOME=/home/singer XDG_RUNTIME_DIR=/tmp ./build_scripts/ci/smoketest.sh --installed
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: omarchy
+        path: dist/ganja.pkg.tar.zst

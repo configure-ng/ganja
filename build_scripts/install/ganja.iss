@@ -24,6 +24,7 @@ PrivilegesRequired=lowest
 ; Holds only the uninstaller and its helper; uv owns the package itself.
 DefaultDirName={autopf}\{#AppName}
 DisableDirPage=yes
+DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\logo.ico
 
@@ -32,7 +33,8 @@ MinVersion=10.0.17763
 ArchitecturesAllowed=x64compatible
 
 OutputDir=..\..\dist
-OutputBaseFilename={#AppName}-{#AppVersion}-setup
+; No version in the name, so that the README can link to the latest release.
+OutputBaseFilename={#AppName}-setup
 SetupIconFile=..\..\ganja\static\icons\logo.ico
 Compression=lzma2/max
 WizardStyle=modern
@@ -40,13 +42,18 @@ WizardStyle=modern
 ; Captures the PowerShell output; the only record of a failed dependency install.
 SetupLogging=yes
 
+#define Wheel "ganja-" + AppVersion + "-py3-none-any.whl"
+
 [Tasks]
+Name: "aiaddon"; Description: "Make karaoke tracks of ordinary songs (downloads 3-6 GB, best with an NVIDIA card)"; GroupDescription: "AI add-on:"; Flags: unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "headlessicon"; Description: "Create a headless (server only) shortcut"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 ; dontcopy: install.ps1 runs before the file copy step, from {tmp}.
 Source: "install.ps1"; Flags: dontcopy
+Source: "..\..\dist\{#Wheel}"; Flags: dontcopy
+Source: "..\..\dist\constraints.txt"; Flags: dontcopy
 Source: "uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\ganja\static\icons\logo.ico"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -116,12 +123,19 @@ var
   ResultCode: Integer;
 begin
   ExtractTemporaryFile('install.ps1');
+  ExtractTemporaryFile('{#Wheel}');
+  ExtractTemporaryFile('constraints.txt');
   ScriptPath := ExpandConstant('{tmp}\install.ps1');
   ExeOutFile := ExpandConstant('{tmp}\ganja_exe.txt');
 
   { -File passes arguments as literal strings, so switches must be bare tokens. }
   Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '"' +
-            ' -NoConfirm -NoShortcuts -ExePathOutFile "' + ExeOutFile + '"';
+            ' -NoConfirm -NoShortcuts -ExePathOutFile "' + ExeOutFile + '"' +
+            ' -Wheel "' + ExpandConstant('{tmp}\{#Wheel}') + '"' +
+            ' -Constraints "' + ExpandConstant('{tmp}\constraints.txt') + '"';
+  { Unticked, an upgrade still keeps an add-on that is there. }
+  if WizardIsTaskSelected('aiaddon') then
+    Params := Params + ' -AI';
 
   WizardForm.StatusLabel.Caption :=
     'Installing ffmpeg, deno and Ganja. This can take several minutes...';

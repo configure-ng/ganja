@@ -1,0 +1,9 @@
+post_install() {
+    echo "Start Ganja from the app launcher, or run: ganja"
+    echo "The first start downloads its Python libraries and asks about the AI add-on."
+}
+
+post_remove() {
+    echo "Each user's Ganja libraries are left in ~/.local/share/ganja, its settings in"
+    echo "~/.ganja and its songs in ~/ganja-songs. Delete them yourself if you want them gone."
+}

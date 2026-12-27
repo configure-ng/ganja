@@ -6,8 +6,11 @@
 
 set -e
 
-echo "Installing Ganja for CI..."
-./build_scripts/install/install.sh -y --local
+# --installed: check the Ganja a package installed, rather than installing this checkout.
+if [ "$1" != "--installed" ]; then
+    echo "Installing Ganja for CI..."
+    ./build_scripts/install/install.sh -y --local
+fi
 
 echo "Starting Ganja in headless mode..."
 ganja --headless --skip-youtubedl-upgrade > output.log 2>&1 &

@@ -1,7 +1,4 @@
-Param(
-    # Defaults to the version in ganja/version.py
-    [string]$Version = ""
-)
+# Builds dist\Ganja-setup.exe from the wheel that release/build_wheel.sh made.
 
 $ErrorActionPreference = "Stop"
 
@@ -31,20 +28,17 @@ Inno Setup compiler (ISCC.exe) not found. Install it with:
 }
 Write-Host "Using compiler: $iscc"
 
-# 2. Resolve the version
-if (!$Version) {
-    $versionFile = Join-Path $repoRoot "ganja\version.py"
-    $match = Select-String -Path $versionFile -Pattern '__version__\s*=\s*"([^"]+)"'
-    if (!$match) { throw "Could not read __version__ from $versionFile" }
-    $Version = $match.Matches[0].Groups[1].Value
-}
+# 2. Resolve the version from the wheel
+$wheel = Get-ChildItem (Join-Path $repoRoot "dist\ganja-*.whl")
+if (!$wheel) { throw "No wheel in dist. Run build_scripts/release/build_wheel.sh first." }
+$Version = $wheel.Name.Split("-")[1]
 Write-Host "Building version: $Version" -ForegroundColor Yellow
 
 # 3. Compile
 & $iscc "/DAppVersion=$Version" $issPath
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed with exit code $LASTEXITCODE" }
 
-$output = Join-Path $repoRoot "dist\Ganja-$Version-setup.exe"
+$output = Join-Path $repoRoot "dist\Ganja-setup.exe"
 
 Write-Host "`n--------------------------------------------------------" -ForegroundColor Green
 Write-Host "Build complete!" -ForegroundColor Green

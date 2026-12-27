@@ -139,4 +139,11 @@ For the maintainer. Before releasing, consider:
 - [ ] Do you need to bump the minimum yt-dlp version?
 - [ ] Are there dependabot updates that should be included?
 
-When master is ready, fire off a release from `Actions tab > release-please > Run workflow`. This creates a release PR with the changelist; review it, then merge. Run the same workflow again and Github actions handles the releasing to docker, and creates the new release page summary.
+When master is ready, open the [Release workflow](https://github.com/configure-ng/ganja/actions/workflows/release.yml), press **Run workflow** and pick what changed: `minor` for new features, `patch` for fixes only, `major` for a break with the past. It takes no other steps:
+
+1. It builds the Windows installer and the Omarchy package, installs each on a clean machine and checks that Ganja starts. If any of that fails, nothing is published.
+2. It commits the new version and its changelog to master, tags it, and publishes the release with both packages. The notes are the `feat`, `fix`, `perf` and `docs` commits since the last release.
+
+Run it from a branch other than master to try the packages without publishing them; they are attached to the run.
+
+To build the packages by hand, run `build_scripts/release/build_wheel.sh`, then `build_scripts/arch/build_package.sh` on Arch or `build_scripts/install/build_installer.ps1` on Windows. Both put their package in `dist`.

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ganja
+Comment=Karaoke on the TV, picked from everyone's phone
+Exec=/usr/bin/ganja
+Icon=ganja
+Terminal=true
+Categories=AudioVideo;Player;
+Keywords=karaoke;sing;

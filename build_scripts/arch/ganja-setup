@@ -1,0 +1,77 @@
+#!/bin/bash
+# Installs Ganja's Python side for the current user, and asks about the AI add-on.
+#
+# Not part of the package: the add-on is several gigabytes, and a different
+# download for each kind of graphics card. The environment has a Python of its
+# own, so a system upgrade to a new Python does not break it.
+set -euo pipefail
+
+data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/ganja"
+env_dir="$data_dir/env"
+choice_file="$data_dir/ai-addon" # "y" or "n", as last answered
+
+ai=""
+case "${1:-}" in
+    --ai) ai=y ;;
+    --no-ai) ai=n ;;
+    --keep) ai="$(cat "$choice_file" 2>/dev/null || true)" ;; # an upgrade: ask nothing again
+    "") ;;
+    *) echo "Usage: ganja-setup [--ai | --no-ai | --keep]"; exit 1 ;;
+esac
+
+# Started from the app launcher, the window would close on the error.
+on_error() {
+    echo "Setting up Ganja failed; see above. It is tried again the next time Ganja starts."
+    if [ -t 0 ]; then read -r -p "Press Enter to close. "; fi
+}
+trap on_error ERR
+
+if [ -z "$ai" ] && [ -t 0 ]; then
+    echo "The AI add-on makes karaoke tracks of ordinary songs (the singer taken out, the"
+    echo "lyrics timed word by word) and draws each song's melody as notes to sing along to."
+    echo "It downloads 3-15 GB (PyTorch and its models) and works best with an NVIDIA or AMD graphics card."
+    read -r -p "Do you want the AI add-on? You can change this later with Ganja Setup. (y/n) " ai
+fi
+if [[ "$ai" =~ ^[Yy] ]]; then ai=y; else ai=n; fi
+
+wheel="$(echo /usr/share/ganja/*.whl)"
+package="ganja"
+options=()
+if [ "$ai" == y ]; then
+    package="ganja[ai]"
+    cards="$(lspci | grep -iE 'vga|3d|display' || true)"
+    if grep -qi nvidia <<< "$cards"; then
+        backend=auto
+    elif [ -e /dev/kfd ] && grep -qiE 'amd|ati' <<< "$cards"; then
+        backend=rocm7.2
+    else
+        backend=cpu
+    fi
+    options+=(--torch-backend "$backend")
+fi
+
+echo "Setting up Ganja..."
+# --no-config: a uv project in the current folder must not change what is installed.
+uv="/usr/bin/uv --no-config"
+rm -f "$env_dir/installed-wheel"
+if [ ! -x "$env_dir/bin/python" ]; then
+    $uv venv --managed-python --python 3.13 --clear "$env_dir"
+fi
+# The overrides are those of pyproject.toml, which a wheel does not carry.
+$uv pip install --python "$env_dir/bin/python" --exact --reinstall-package ganja \
+    --constraints /usr/share/ganja/constraints.txt \
+    --overrides <(printf '%s\n' 'beartype>=0.22' 'triton; sys_platform == "never"') \
+    "${options[@]}" "$package @ file://$wheel"
+
+first_setup=n
+if [ ! -f "$choice_file" ]; then first_setup=y; fi
+echo "$ai" > "$choice_file"
+echo "$wheel" > "$env_dir/installed-wheel"
+
+if [ "$first_setup" == y ] && [ -t 0 ] && ! "$env_dir/bin/ganja" set-admin-password --status > /dev/null 2>&1; then
+    echo
+    echo "Without an admin password, anyone on your network can control playback, edit"
+    echo "songs and shut the system down."
+    "$env_dir/bin/ganja" set-admin-password || echo "No password was set."
+fi
+echo "Ganja is set up."

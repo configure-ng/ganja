@@ -6,6 +6,10 @@ Param(
     # The AI add-on: -AI installs it, -NoAI skips the question.
     [switch]$AI = $false,
     [switch]$NoAI = $false,
+    # A release's own files, passed by its installer: Ganja, and the library
+    # versions it was tested with. Without them, the latest from GitHub.
+    [string]$Wheel = "",
+    [string]$Constraints = "",
     [string]$ExePathOutFile = ""
 )
 
@@ -15,6 +19,7 @@ $ErrorActionPreference = "Stop"
 # GitHub. A source archive rather than git+https: uv needs git for that, and
 # most Windows machines lack it.
 $PackageSource = "ganja @ https://github.com/configure-ng/ganja/archive/refs/heads/master.zip"
+if ($Wheel) { $PackageSource = "ganja @ " + ([uri]$Wheel).AbsoluteUri }
 
 Write-Host "--- Ganja Windows Installer ---" -ForegroundColor Cyan
 
@@ -135,6 +140,8 @@ $uvPackages = uv tool list | Out-String
 $wasInstalled = $uvPackages -match "ganja"
 $source = if ($Local) { "." } else { $PackageSource }
 $extraArgs = @()
+# The pinned versions have ready-made builds for this Python.
+if ($Constraints) { $extraArgs += @("--constraints", $Constraints, "--managed-python", "--python", "3.13") }
 if ($withAI) {
     Write-Host "Including the AI add-on..." -ForegroundColor Yellow
     $source = if ($Local) { ".[ai]" } else { $PackageSource -replace "^ganja @", "ganja[ai] @" }
@@ -142,7 +149,7 @@ if ($withAI) {
     # The vocal separator pins an old beartype that fails on new Pythons.
     $overrides = Join-Path $env:TEMP "ganja-overrides.txt"
     Set-Content -Path $overrides -Value "beartype>=0.22" -Encoding ASCII
-    $extraArgs = @("--torch-backend", "auto", "--overrides", $overrides)
+    $extraArgs += @("--torch-backend", "auto", "--overrides", $overrides)
 }
 if ($wasInstalled) {
     # Reinstall rather than "uv tool upgrade": the archive URL never changes, so

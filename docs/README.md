@@ -37,6 +37,7 @@ Ganja is a modified version of [PiKaraoke](https://github.com/vicwomg/pikaraoke)
 ## Table of Contents
 
 - [Supported Devices / OS / Platforms](#supported-devices--os--platforms)
+- [Download](#download)
 - [Quick Install](#quick-install)
 - [Manual Installation](#manual-installation-advanced-users)
 - [Usage](#usage)
@@ -58,9 +59,23 @@ Ganja is a modified version of [PiKaraoke](https://github.com/vicwomg/pikaraoke)
 - Linux
 - Raspberry Pi 4 or higher (Pi3 works ok with overclocking)
 
+## Download
+
+The [latest release](https://github.com/configure-ng/ganja/releases/latest) has a package for Windows and one for Omarchy. Both download ffmpeg and the libraries they need while installing or on the first start, and offer the [AI add-on](#karaoke-tracks-from-ordinary-songs) as a choice.
+
+- **Windows 10 and 11**: download and run [Ganja-setup.exe](https://github.com/configure-ng/ganja/releases/latest/download/Ganja-setup.exe). The installer is not signed, so Windows may warn that it does not know the app: choose **More info**, then **Run anyway**.
+
+- **Omarchy**, and other Arch-based distributions: run this, then start **Ganja** from the app launcher.
+
+  ```sh
+  curl -fLO https://github.com/configure-ng/ganja/releases/latest/download/ganja.pkg.tar.zst && sudo pacman -U ganja.pkg.tar.zst
+  ```
+
+To upgrade, install the new release the same way. To add or remove the AI add-on later, run the Windows installer again with the add-on ticked, or **Ganja Setup** from the Omarchy app launcher. Removing Ganja (Windows Settings, or `sudo pacman -R ganja`) keeps your songs and settings.
+
 ## Quick Install
 
-For a streamlined installation that handles all dependencies (uv, ffmpeg, deno) and installs Ganja, run the following in your terminal:
+These scripts install the newest code instead of a release, and also cover macOS and other Linux distributions. For a streamlined installation that handles all dependencies (uv, ffmpeg, deno) and installs Ganja, run the following in your terminal:
 
 ### Linux & macOS
 

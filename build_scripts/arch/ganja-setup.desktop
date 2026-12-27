@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ganja Setup
+Comment=Add or remove Ganja's AI add-on
+Exec=/usr/bin/ganja-setup
+Icon=ganja
+Terminal=true
+Categories=AudioVideo;Player;
