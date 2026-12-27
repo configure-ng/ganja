@@ -10,7 +10,7 @@ assignees: ''
 **Describe the bug**
 PLEASE FILL THIS FORM OUT ENTIRELY for a response. 
 
-Is this a bug or a question? Questions and tech support inquiries should be directed to the "Discussions" section where your question may already be answered. If it's a bug, provide a clear and concise description of what the bug is here. 
+A clear and concise description of what the bug is.
 
 **To Reproduce**
 Steps to reproduce the behavior:

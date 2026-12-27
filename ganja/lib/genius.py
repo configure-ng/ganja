@@ -61,7 +61,6 @@ class GeniusClient:
 
     def __init__(self, api_token: str = "", timeout: float = 15.0) -> None:
         self._token = api_token
-        self._timeout = timeout
         self._lock = threading.Lock()
 
         # Suppress noisy lyricsgenius INFO logs (e.g. "Done.")

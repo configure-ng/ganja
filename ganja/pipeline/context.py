@@ -29,7 +29,6 @@ class Phase(enum.Enum):
     DEREVERB = "dereverb"
     REALIGN = "realign"
     CHART = "chart"
-    SAVE = "save"
 
 
 class Cancellable(Protocol):
