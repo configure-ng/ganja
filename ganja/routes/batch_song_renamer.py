@@ -86,23 +86,17 @@ all_songs_template = (
 
 songs_to_rename_template = (
     """
-{% if page|int == 1 %}
 <div class="card table-card">
 <table id="results-table" class="table">
 <tbody>
-{% endif %}
-
 {{ table_lines|safe }}
-
-{% if page|int == 1 %}
 </tbody>
 </table>
 </div>
-{% endif %}
 """
     + loading_line
     + """
-<button id="load-more-songs" class="button is-wide" data-page="{{ page }}" data-last-song-index="{{ song_index }}">{# MSG: Label of the button to load more songs #} {% trans %}Load more songs{% endtrans %}</button>
+<button id="load-more-songs" class="button is-wide" data-page="{{ page }}" data-last-song-index="{{ song_index }}" {{ '' if more else 'hidden' }}>{# MSG: Label of the button to load more songs #} {% trans %}Load more songs{% endtrans %}</button>
 """
 )
 
@@ -192,7 +186,10 @@ def get_all_songs(page):
 @batch_song_renamer_bp.route("/api/batch-song-renamer/get-songs-to-rename", methods=["GET"])
 @batch_song_renamer_bp.arguments(GetSongsToRenameQuery, location="query")
 def get_songs_to_rename(query):
-    """Get songs that have rename suggestions different from their current name."""
+    """Get songs that have rename suggestions different from their current name.
+
+    The first page is the whole table, and later ones are rows to add to it.
+    """
     song_index = query["song_index"]
     page = query["page"]
 
@@ -218,14 +215,18 @@ def get_songs_to_rename(query):
             {"file": song, "name": song_name, "correct_name": correct_name, "is_equal": False}
         )
 
-    table_lines_html = render_template_string(
-        table_lines_template, songs=songs, skip=display_offset
-    )
-    html = render_template_string(
-        songs_to_rename_template, table_lines=table_lines_html, page=page + 1, song_index=song_index
-    )
+    more = song_index < len(available_songs)
+    html = render_template_string(table_lines_template, songs=songs, skip=display_offset)
+    if page == 0:
+        html = render_template_string(
+            songs_to_rename_template,
+            table_lines=html,
+            page=page + 1,
+            song_index=song_index,
+            more=more,
+        )
 
-    return jsonify({"html": html, "page": page + 1, "song_index": song_index})
+    return jsonify({"html": html, "page": page + 1, "song_index": song_index, "more": more})
 
 
 @batch_song_renamer_bp.route("/api/batch-song-renamer/rename-song", methods=["POST"])

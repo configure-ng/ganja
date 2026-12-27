@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from ganja.lib.metadata_parser import (
     clean_search_query,
@@ -12,7 +13,7 @@ from ganja.lib.metadata_parser import (
     has_artist_title_separator,
     has_youtube_id,
     is_discardable_qualifier,
-    lookup_lastfm,
+    lookup_deezer,
     regex_tidy,
     sanitize_filename,
     score_result,
@@ -305,13 +306,6 @@ class TestScoreResult:
         score = score_result(result, "Artist - Song")
         assert isinstance(score, int)
 
-    def test_mbid_bonus(self):
-        result_with_mbid = {"name": "Song", "artist": "Artist", "mbid": "abc123"}
-        result_without_mbid = {"name": "Song", "artist": "Artist"}
-        score_with = score_result(result_with_mbid, "Artist - Song")
-        score_without = score_result(result_without_mbid, "Artist - Song")
-        assert score_with > score_without
-
     def test_artist_in_track_name_penalization(self):
         result = {"name": "Coldplay - Viva La Vida", "artist": "Coldplay"}
         score = score_result(result, "Coldplay - Viva La Vida")
@@ -359,69 +353,69 @@ class TestGetBestResult:
         assert "Viva La Vida" in result
         assert "Coldplay" in result
 
+    def test_an_unrelated_song_is_no_result(self):
+        """Deezer's answer to a name it does not know."""
+        results = [{"name": "La Famille", "artist": "Soprano"}]
+        assert get_best_result(results, "Filler - Song 14") is None
+
+    def test_missing_apostrophes_still_match(self):
+        results = [{"name": "Sweet Child O' Mine", "artist": "Guns N' Roses"}]
+        assert get_best_result(results, "Guns N Roses - Sweet Child O Mine") == (
+            "Guns N' Roses - Sweet Child O' Mine"
+        )
+
     def test_multiple_results_sorted_by_score(self):
         results = [
+            {"name": "Song (Live)", "artist": "Artist"},
             {"name": "Song", "artist": "Artist"},
-            {"name": "Song", "artist": "Artist", "mbid": "bonus"},
         ]
-        result = get_best_result(results, "Artist - Song")
-        assert " - " in result
+        assert get_best_result(results, "Artist - Song") == "Artist - Song"
 
 
-class TestLookupLastfm:
-    """Tests for the lookup_lastfm function (pure Last.fm path)."""
+class TestLookupDeezer:
+    """Tests for the lookup_deezer function."""
 
     @patch("requests.get")
     def test_returns_none_on_api_error(self, mock_get):
-        mock_get.return_value.status_code = 500
-        result = lookup_lastfm("Artist - Song")
-        assert result is None
+        """And asked again next time: a server's bad moment is not an answer."""
+        mock_get.return_value.raise_for_status.side_effect = requests.HTTPError("500")
+        assert lookup_deezer("Artist - Song") is None
+        assert lookup_deezer("Artist - Song") is None
+        assert mock_get.call_count == 2
 
     @patch("requests.get")
     def test_returns_none_on_empty_results(self, mock_get):
         mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = {"results": {"trackmatches": {"track": []}}}
-        result = lookup_lastfm("Unknown Song That Doesn't Exist")
+        mock_get.return_value.json.return_value = {"data": []}
+        result = lookup_deezer("Unknown Song That Doesn't Exist")
         assert result is None
 
     @patch("requests.get")
     def test_returns_best_match(self, mock_get):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = {
-            "results": {
-                "trackmatches": {
-                    "track": [
-                        {"name": "Viva La Vida", "artist": "Coldplay"},
-                    ]
-                }
-            }
+            "data": [{"title": "Viva La Vida", "artist": {"name": "Coldplay"}}]
         }
-        result = lookup_lastfm("Coldplay - Viva La Vida")
+        result = lookup_deezer("Coldplay - Viva La Vida")
         assert result == "Coldplay - Viva La Vida"
 
     @patch("requests.get")
     def test_cleans_query_before_search(self, mock_get):
         mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = {"results": {"trackmatches": {"track": []}}}
-        lookup_lastfm("Artist - Song (Official Video) karaoke")
+        mock_get.return_value.json.return_value = {"data": []}
+        lookup_deezer("Artist - Song (Official Video) karaoke")
         call_args = mock_get.call_args
         params = call_args[1]["params"]
-        assert "karaoke" not in params["track"].lower()
-        assert "official" not in params["track"].lower()
+        assert "karaoke" not in params["q"].lower()
+        assert "official" not in params["q"].lower()
 
     @patch("requests.get")
     def test_the_filename_order_does_not_decide(self, mock_get):
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = {
-            "results": {
-                "trackmatches": {
-                    "track": [
-                        {"name": "Song Title", "artist": "Artist Name"},
-                    ]
-                }
-            }
+            "data": [{"title": "Song Title", "artist": {"name": "Artist Name"}}]
         }
-        result = lookup_lastfm("Song Title - Artist Name (Official Video) karaoke")
+        result = lookup_deezer("Song Title - Artist Name (Official Video) karaoke")
         assert result == "Artist Name - Song Title"
 
     @patch("requests.get")
@@ -429,38 +423,30 @@ class TestLookupLastfm:
         """Without it the second call would serve the first call's join."""
         mock_get.return_value.status_code = 200
         mock_get.return_value.json.return_value = {
-            "results": {
-                "trackmatches": {
-                    "track": [
-                        {"name": "Viva La Vida", "artist": "Coldplay"},
-                    ]
-                }
-            }
+            "data": [{"title": "Viva La Vida", "artist": {"name": "Coldplay"}}]
         }
-        assert lookup_lastfm("Viva La Vida", artist_first=True) == "Coldplay - Viva La Vida"
-        assert lookup_lastfm("Viva La Vida", artist_first=False) == "Viva La Vida - Coldplay"
+        assert lookup_deezer("Viva La Vida", artist_first=True) == "Coldplay - Viva La Vida"
+        assert lookup_deezer("Viva La Vida", artist_first=False) == "Viva La Vida - Coldplay"
 
     @patch("requests.get")
-    def test_returns_none_on_missing_trackmatches(self, mock_get):
+    def test_returns_none_on_a_reply_without_tracks(self, mock_get):
         mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = {"results": {}}
-        result = lookup_lastfm("Artist - Song")
+        mock_get.return_value.json.return_value = {}
+        result = lookup_deezer("Artist - Song")
         assert result is None
 
 
-VALID_RESPONSE = {
-    "results": {"trackmatches": {"track": [{"name": "Viva La Vida", "artist": "Coldplay"}]}}
-}
+VALID_RESPONSE = {"data": [{"title": "Viva La Vida", "artist": {"name": "Coldplay"}}]}
 
-RATE_LIMIT_RESPONSE = {"error": 29, "message": "Rate limit exceeded"}
+RATE_LIMIT_RESPONSE = {"error": {"type": "Exception", "message": "Quota limit exceeded", "code": 4}}
 
 
 class TestRateLimiting:
-    """Tests for Last.fm rate limiting, retry, and cache-skip behavior."""
+    """Tests for Deezer rate limiting, retry, and cache-skip behavior."""
 
     @patch("ganja.lib.metadata_parser.time.sleep")
     @patch("requests.get")
-    def test_error_29_triggers_retry_and_succeeds(self, mock_get, mock_sleep):
+    def test_going_over_the_quota_triggers_retry_and_succeeds(self, mock_get, mock_sleep):
         rate_limit_resp = MagicMock(status_code=200)
         rate_limit_resp.json.return_value = RATE_LIMIT_RESPONSE
 
@@ -468,23 +454,10 @@ class TestRateLimiting:
         ok_resp.json.return_value = VALID_RESPONSE
 
         mock_get.side_effect = [rate_limit_resp, ok_resp]
-        result = lookup_lastfm("Coldplay - Viva La Vida")
+        result = lookup_deezer("Coldplay - Viva La Vida")
         assert result is not None
         assert "Viva La Vida" in result
         assert mock_get.call_count == 2
-
-    @patch("ganja.lib.metadata_parser.time.sleep")
-    @patch("requests.get")
-    def test_http_429_triggers_retry_and_succeeds(self, mock_get, mock_sleep):
-        http_429_resp = MagicMock(status_code=429)
-
-        ok_resp = MagicMock(status_code=200)
-        ok_resp.json.return_value = VALID_RESPONSE
-
-        mock_get.side_effect = [http_429_resp, ok_resp]
-        result = lookup_lastfm("Coldplay - Viva La Vida")
-        assert result is not None
-        assert "Viva La Vida" in result
 
     @patch("ganja.lib.metadata_parser.time.sleep")
     @patch("requests.get")
@@ -493,13 +466,13 @@ class TestRateLimiting:
         rate_limit_resp.json.return_value = RATE_LIMIT_RESPONSE
 
         mock_get.side_effect = [rate_limit_resp, rate_limit_resp, rate_limit_resp]
-        result = lookup_lastfm("Coldplay - Viva La Vida")
+        result = lookup_deezer("Coldplay - Viva La Vida")
         assert result is None
 
         ok_resp = MagicMock(status_code=200)
         ok_resp.json.return_value = VALID_RESPONSE
         mock_get.side_effect = [ok_resp]
-        result = lookup_lastfm("Coldplay - Viva La Vida")
+        result = lookup_deezer("Coldplay - Viva La Vida")
         assert result is not None
         assert "Viva La Vida" in result
 
@@ -507,11 +480,11 @@ class TestRateLimiting:
     @patch("requests.get")
     def test_genuine_no_results_is_cached(self, mock_get, mock_sleep):
         ok_resp = MagicMock(status_code=200)
-        ok_resp.json.return_value = {"results": {"trackmatches": {"track": []}}}
+        ok_resp.json.return_value = {"data": []}
         mock_get.return_value = ok_resp
 
-        result1 = lookup_lastfm("Completely Unknown Song XYZ")
-        result2 = lookup_lastfm("Completely Unknown Song XYZ")
+        result1 = lookup_deezer("Completely Unknown Song XYZ")
+        result2 = lookup_deezer("Completely Unknown Song XYZ")
         assert result1 is None
         assert result2 is None
         assert mock_get.call_count == 1
@@ -523,7 +496,7 @@ class TestRateLimiting:
         rate_limit_resp.json.return_value = RATE_LIMIT_RESPONSE
         mock_get.return_value = rate_limit_resp
 
-        result = lookup_lastfm("Coldplay - Viva La Vida")
+        result = lookup_deezer("Coldplay - Viva La Vida")
         assert result is None
         assert mock_get.call_count == 3
 
@@ -534,7 +507,7 @@ class TestRateLimiting:
         rate_limit_resp.json.return_value = RATE_LIMIT_RESPONSE
         mock_get.return_value = rate_limit_resp
 
-        lookup_lastfm("Coldplay - Viva La Vida")
+        lookup_deezer("Coldplay - Viva La Vida")
 
         backoff_calls = [
             call.args[0] for call in mock_sleep.call_args_list if call.args and call.args[0] >= 1.0
@@ -881,7 +854,7 @@ class TestHasArtistTitleSeparator:
 class TestGetSongCorrectName:
     """Every song is looked up; provenance decides only the fallback."""
 
-    @patch("ganja.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_deezer")
     def test_a_youtube_file_with_a_separator_is_still_looked_up(self, mock_lookup):
         """The filename's own order is not evidence of which half is the artist."""
         mock_lookup.return_value = "Artist - Song Title"
@@ -891,7 +864,7 @@ class TestGetSongCorrectName:
         mock_lookup.assert_called_once_with("Song Title - Artist", artist_first=True)
         assert result == "Artist - Song Title"
 
-    @patch("ganja.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_deezer")
     def test_a_failed_lookup_falls_back_to_the_tidied_name(self, mock_lookup):
         """A lookup that finds nothing costs the ordering, not the suggestion."""
         mock_lookup.return_value = None
@@ -901,7 +874,7 @@ class TestGetSongCorrectName:
         )
         assert result == "Artist - Song Title"
 
-    @patch("ganja.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_deezer")
     def test_youtube_file_without_separator_falls_through(self, mock_lookup):
         mock_lookup.return_value = "Sweet Caroline - Neil Diamond"
         result = get_song_correct_name(
@@ -910,27 +883,27 @@ class TestGetSongCorrectName:
         mock_lookup.assert_called_once_with("Sweet Caroline", artist_first=True)
         assert result == "Sweet Caroline - Neil Diamond"
 
-    @patch("ganja.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_deezer")
     def test_a_non_youtube_file_has_no_tidy_fallback(self, mock_lookup):
         """Only YouTube filenames carry the noise regex_tidy exists to strip."""
         mock_lookup.return_value = None
         result = get_song_correct_name("Artist - Song", raw_filename="/songs/Artist - Song.mp4")
         assert result is None
 
-    @patch("ganja.lib.metadata_parser.lookup_lastfm")
-    def test_non_youtube_file_always_uses_lastfm(self, mock_lookup):
+    @patch("ganja.lib.metadata_parser.lookup_deezer")
+    def test_non_youtube_file_always_uses_deezer(self, mock_lookup):
         mock_lookup.return_value = "Artist - Song"
         result = get_song_correct_name("Artist - Song", raw_filename="/songs/Artist - Song.mp4")
         mock_lookup.assert_called_once_with("Artist - Song", artist_first=True)
         assert result == "Artist - Song"
 
-    @patch("ganja.lib.metadata_parser.lookup_lastfm")
-    def test_no_raw_filename_uses_lastfm(self, mock_lookup):
+    @patch("ganja.lib.metadata_parser.lookup_deezer")
+    def test_no_raw_filename_uses_deezer(self, mock_lookup):
         mock_lookup.return_value = "Artist - Song"
         result = get_song_correct_name("Artist - Song")
         mock_lookup.assert_called_once_with("Artist - Song", artist_first=True)
 
-    @patch("ganja.lib.metadata_parser.lookup_lastfm")
+    @patch("ganja.lib.metadata_parser.lookup_deezer")
     def test_youtube_bracket_format_falls_back_too(self, mock_lookup):
         mock_lookup.return_value = None
         result = get_song_correct_name(

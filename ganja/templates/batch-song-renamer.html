@@ -1,63 +1,53 @@
 {% extends 'base.html' %} {% block scripts %}
 
 <script>
-	function fecthSongs(url){
+	function showLoadError(error) {
+		$("#loading").hide();
+		showNotification(window.translations.errorLabel + ": " + error, "is-danger");
+	}
+
+	function fetchSongs(url) {
 		$("#results-table").remove();
 		$("#loading").show();
-
-			fetch(url)
-				.then((response) => response.json())
-				.then((data) => {
-					// Esconde loading
-					$("#loading").remove();
-
-					// Mostra tabela e insere os dados
-					$("#content-area").html(data.html);
-				})
-				.catch((error) => {
-					$("#loading").hide();
-					alert(window.translations.errorLabel + ": " + error);
-				});
+		fetch(url)
+			.then((response) => response.json())
+			.then((data) => {
+				// The table brings its own loading line, for the songs after it.
+				$("#loading").remove();
+				$("#content-area").html(data.html);
+			})
+			.catch(showLoadError);
 	}
 
-	function fecthMoreSongs(url){
-
+	function fetchMoreSongs(url) {
 		$("#loading").show();
-
-			fetch(url)
-				.then((response) => response.json())
-				.then((data) => {
-
-					// Esconde loading
-					$("#loading").hide();
-
-					// Mostra tabela e insere os dados
-					$("#results-table tbody").append(data.html);
-
-					$("#load-more-songs").attr("data-page", data.page).attr("data-last-song-index", data["song_index"]).show()
-
-				})
-				.catch((error) => {
-					$("#loading").hide();
-					alert(window.translations.errorLabel + ": " + error);
-				});
+		fetch(url)
+			.then((response) => response.json())
+			.then((data) => {
+				$("#loading").hide();
+				$("#results-table tbody").append(data.html);
+				$("#load-more-songs")
+					.attr("data-page", data.page)
+					.attr("data-last-song-index", data.song_index)
+					.toggle(data.more);
+			})
+			.catch(showLoadError);
 	}
-
 
 	$(document).ready(function () {
 		if ({{ show_all_songs|lower }}) {
 			let url = "{{ url_for('batch_song_renamer.get_all_songs', page=page) }}"
-			fecthSongs(url);
+			fetchSongs(url);
 		} else {
 			let url = "{{ url_for('batch_song_renamer.get_songs_to_rename') }}"
-			fecthSongs(url);
+			fetchSongs(url);
 		}
 
 		$("#content-area").on("click", ".pagination-link", function(e){
 			e.preventDefault();
 			let page = $(this).text().trim();
 			let url = "{{ url_for('batch_song_renamer.get_all_songs', page=1) }}".replace(/\/\d+$/, "/" + page);
-			fecthSongs(url)
+			fetchSongs(url)
 		})
 
 		$("#content-area").on("click", "#load-more-songs", function(e){
@@ -65,7 +55,7 @@
 			let page = $(this).attr("data-page");
 			let lastSongIndex = $(this).attr("data-last-song-index");
 			let url = "{{ url_for('batch_song_renamer.get_songs_to_rename') }}?page=" + page + "&song_index=" + lastSongIndex
-			fecthMoreSongs(url)
+			fetchMoreSongs(url)
 		})
 
 		$("#content-area").on("click", ".accept-change", function(e){
@@ -97,8 +87,8 @@
 					newNameField.val(newName)
 				}
 			})
-			.fail(function(error) {
-				console.error("Erro:", error);
+			.fail(function() {
+				showNotification(window.translations.errorLabel, "is-danger");
 			});
 		})
 

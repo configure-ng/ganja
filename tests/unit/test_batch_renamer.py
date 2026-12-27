@@ -180,9 +180,36 @@ class TestNameOrderPreference:
 
         with (
             patch("ganja.routes.batch_song_renamer.get_karaoke_instance", return_value=k),
-            patch("ganja.lib.metadata_parser._lastfm_track_search", return_value=[]),
+            patch("ganja.lib.metadata_parser._deezer_track_search", return_value=[]),
         ):
             html = client.get("/api/batch-song-renamer/get-songs-to-rename").get_json()["html"]
 
         assert "ABBA - Waterloo - Karaoke Version from Zoom Karaoke" in html
         assert 'value="ABBA - Waterloo"' in html
+
+
+class TestLoadingMoreSongs:
+    """The page adds later pages to the first page's table."""
+
+    def _get(self, client, count: int, **query):
+        k = MagicMock()
+        k.song_manager.songs = [f"/songs/Song {n}.mp4" for n in range(count)]
+        k.song_manager.filename_from_path.side_effect = SongManager.filename_from_path
+        with (
+            patch("ganja.routes.batch_song_renamer.get_karaoke_instance", return_value=k),
+            patch("ganja.lib.metadata_parser._deezer_track_search", return_value=[]),
+        ):
+            return client.get(
+                "/api/batch-song-renamer/get-songs-to-rename", query_string=query
+            ).get_json()
+
+    def test_later_pages_are_only_rows(self, client):
+        first = self._get(client, 12)
+        assert first["more"] is True
+        assert "load-more-songs" in first["html"]
+
+        second = self._get(client, 12, page=first["page"], song_index=first["song_index"])
+        assert second["more"] is False
+        assert second["html"].count("<tr>") == 2
+        assert "load-more-songs" not in second["html"]
+        assert "loading" not in second["html"]

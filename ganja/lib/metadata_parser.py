@@ -1,4 +1,4 @@
-"""Song metadata parsing: Last.fm lookup, regex tidying, and search scoring.
+"""Song metadata parsing: Deezer lookup, regex tidying, and search scoring.
 
 Pure library module — no Flask imports. Extracted from batch_song_renamer.py
 to enable reuse in the SQLite enrichment pipeline.
@@ -9,6 +9,8 @@ import os
 import re
 import time
 import unicodedata
+
+import requests
 
 from ganja.lib.get_platform import is_windows
 
@@ -113,10 +115,11 @@ _SPECIAL_VERSION_RE = re.compile(
     re.IGNORECASE,
 )
 
-LASTFM_API_KEY = "058c382f5fd686b4146f6028961c14da"
-LASTFM_API_URL = "http://ws.audioscrobbler.com/2.0/"
-# Last.fm rate limit: approximately 5 requests/second (conservative estimate)
-LASTFM_RATE_LIMIT = 0.2  # seconds between requests (5 req/sec)
+# Deezer's search needs no key.
+_DEEZER_SEARCH_URL = "https://api.deezer.com/search"
+# Half of what Deezer allows, 50 requests in 5 seconds.
+_DEEZER_RATE_LIMIT = 0.2  # seconds between requests
+_DEEZER_QUOTA_ERROR = 4
 _MAX_RETRIES = 3
 _BACKOFF_BASE = 1.0  # seconds: retries at 1s, 2s
 
@@ -368,6 +371,9 @@ def clean_search_query(song_name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+_PUNCTUATION_RE = re.compile(r"[^\w\s]")
+
+
 def _match_score(query_part: str, track_title: str) -> int:
     """Score how well a query part matches a track title."""
     if query_part == track_title:
@@ -384,7 +390,7 @@ def _word_match_score(query_part: str, track_title: str) -> int:
 
 
 def score_result(result: dict, original_query: str) -> int:
-    """Score a Last.fm result against the original query for relevance."""
+    """Score a Deezer result against the original query for relevance."""
     score = 0
 
     if result.get("name", "").isupper() or result.get("artist", "").isupper():
@@ -395,10 +401,11 @@ def score_result(result: dict, original_query: str) -> int:
 
     part1, part2 = _split_query_parts(original_query)
 
-    part1_normalized = clean_search_query(remove_accents(part1))
-    part2_normalized = clean_search_query(remove_accents(part2))
-    track_normalized = remove_accents(track_name)
-    artist_normalized = remove_accents(artist_name)
+    # Without punctuation, which file names lose or change: Guns N' Roses, R.E.M., AC/DC.
+    part1_normalized = _PUNCTUATION_RE.sub("", clean_search_query(remove_accents(part1)))
+    part2_normalized = _PUNCTUATION_RE.sub("", clean_search_query(remove_accents(part2)))
+    track_normalized = _PUNCTUATION_RE.sub("", remove_accents(track_name))
+    artist_normalized = _PUNCTUATION_RE.sub("", remove_accents(artist_name))
 
     score += _score_query_match(
         part1_normalized, part2_normalized, track_normalized, artist_normalized
@@ -406,9 +413,6 @@ def score_result(result: dict, original_query: str) -> int:
     score += _score_penalties(
         track_name, artist_name, artist_normalized, part1_normalized, part2_normalized
     )
-
-    if result.get("mbid"):
-        score += 5
 
     return score
 
@@ -515,27 +519,27 @@ def _strip_artist_from_track(track_name: str, artist_name: str) -> str:
     return track_name
 
 
-def _preserve_original_artist(original_name: str, lastfm_artist: str) -> str | None:
-    """Use the original artist from filename when Last.fm returned a subset.
+def _preserve_original_artist(original_name: str, found_artist: str) -> str | None:
+    """Use the original artist from filename when Deezer returned a subset.
 
-    Last.fm only returns a single primary artist, but the original filename
+    Deezer only returns a single primary artist, but the original filename
     may credit multiple artists (e.g., 'Elton John & Kiki Dee'). If the
-    Last.fm artist appears within the original artist part, preserve the original.
+    Deezer artist appears within the original artist part, preserve the original.
     """
     parts = re.split(r"\s+[-|]\s+", original_name, maxsplit=1)
     if len(parts) < 2:
         return None
 
     original_artist = parts[0].strip()
-    lastfm_lower = lastfm_artist.lower()
+    found_lower = found_artist.lower()
     original_lower = original_artist.lower()
 
     has_multi_artist = any(sep in original_lower for sep in [" & ", " and ", ", "])
-    if has_multi_artist and lastfm_lower in original_lower and lastfm_lower != original_lower:
+    if has_multi_artist and found_lower in original_lower and found_lower != original_lower:
         return original_artist
 
-    # Preserve original artist when Last.fm returned the accent-stripped equivalent
-    if remove_accents(original_lower) == remove_accents(lastfm_lower):
+    # Preserve original artist when Deezer returned the accent-stripped equivalent
+    if remove_accents(original_lower) == remove_accents(found_lower):
         return original_artist
 
     return None
@@ -547,11 +551,17 @@ def get_best_result(
     original_name: str | None = None,
     artist_first: bool = True,
 ) -> str | None:
-    """Select the highest-scoring result and join it in the admin's chosen order."""
+    """Select the highest-scoring result and join it in the admin's chosen order.
+
+    Deezer nearly always finds something, so a result scoring below zero, a
+    different song or somebody else's, counts as none.
+    """
     if not results:
         return None
 
     best = max(results, key=lambda r: score_result(r, original_query))
+    if score_result(best, original_query) < 0:
+        return None
 
     # Strip parenthetical extras like "(Single 2014)" but preserve featuring credits
     clean_track_name = _PAREN_NOT_FEAT.sub("", best["name"])
@@ -573,88 +583,57 @@ def get_best_result(
 
 
 # ---------------------------------------------------------------------------
-# Last.fm API
+# Deezer API
 # ---------------------------------------------------------------------------
 
 
-def _lastfm_track_search(cleaned_query: str) -> list[dict] | object:
-    """Call Last.fm track.search with rate limiting and retry on rate limit errors.
+def _deezer_track_search(cleaned_query: str) -> list[dict] | object:
+    """Search Deezer for tracks, as [{name, artist}], retrying when over its quota.
 
-    Returns track list on success, empty list on definitive failure (no results,
-    API error), or _RATE_LIMITED sentinel on transient failures (timeout, network
-    error, rate limiting).
+    Returns an empty list when nothing is found or the search is refused, or the
+    _RATE_LIMITED sentinel on failures that may pass (network, server, quota).
     """
     global _last_api_request_time
-
-    params = {
-        "method": "track.search",
-        "track": cleaned_query,
-        "api_key": LASTFM_API_KEY,
-        "format": "json",
-    }
-
-    import requests
 
     for attempt in range(_MAX_RETRIES):
         if attempt > 0:
             backoff = _BACKOFF_BASE * (2 ** (attempt - 1))
             logging.info(
-                f"Rate limited by Last.fm, retrying in {backoff:.1f}s "
+                f"Over Deezer's quota, retrying in {backoff:.1f}s "
                 f"(attempt {attempt + 1}/{_MAX_RETRIES})"
             )
             time.sleep(backoff)
 
         elapsed = time.time() - _last_api_request_time
-        if elapsed < LASTFM_RATE_LIMIT:
-            time.sleep(LASTFM_RATE_LIMIT - elapsed)
+        if elapsed < _DEEZER_RATE_LIMIT:
+            time.sleep(_DEEZER_RATE_LIMIT - elapsed)
 
         try:
-            response = requests.get(LASTFM_API_URL, params=params, timeout=5)
-        except requests.exceptions.Timeout:
-            logging.warning(f"Last.fm API request timed out for query: {cleaned_query}")
-            return _RATE_LIMITED
-        except requests.exceptions.RequestException as e:
-            logging.error(f"Last.fm API request failed for query: {cleaned_query}: {e}")
+            response = requests.get(_DEEZER_SEARCH_URL, params={"q": cleaned_query}, timeout=5)
+            response.raise_for_status()
+            data = response.json()
+        except requests.RequestException as e:
+            logging.warning(f"Deezer search failed for query: {cleaned_query}: {e}")
             return _RATE_LIMITED
         finally:
             _last_api_request_time = time.time()
 
-        if response.status_code == 429:
-            logging.warning(f"Last.fm returned HTTP 429 for query: {cleaned_query}")
-            continue
-
-        if response.status_code != 200:
-            logging.warning(
-                f"Last.fm API returned status {response.status_code} for query: {cleaned_query}"
-            )
+        # Deezer answers HTTP 200 even for errors.
+        error = data.get("error")
+        if not error:
+            return [
+                {"name": track["title"], "artist": track["artist"]["name"]}
+                for track in data.get("data", [])
+            ]
+        if error.get("code") != _DEEZER_QUOTA_ERROR:
+            logging.warning(f"Deezer search error for query: {cleaned_query}: {error}")
             return []
 
-        try:
-            data = response.json()
-        except requests.exceptions.JSONDecodeError:
-            logging.error(f"Last.fm API returned invalid JSON for query: {cleaned_query}")
-            logging.error(f"Response text: {response.text[:200]}")
-            return []
-
-        # Last.fm returns HTTP 200 even for API-level errors; check the error field
-        if "error" in data:
-            error_code = data.get("error")
-            error_msg = data.get("message", "Unknown error")
-            if error_code == 29:
-                logging.warning(f"Last.fm rate limit exceeded for query: {cleaned_query}")
-                continue
-            logging.warning(
-                f"Last.fm API error {error_code} ({error_msg}) for query: {cleaned_query}"
-            )
-            return []
-
-        return data.get("results", {}).get("trackmatches", {}).get("track", [])
-
-    logging.warning(f"Last.fm rate limit retries exhausted for query: {cleaned_query}")
+    logging.warning(f"Deezer quota retries exhausted for query: {cleaned_query}")
     return _RATE_LIMITED
 
 
-# Cache for lookup_lastfm: maps (song filename, artist_first) -> corrected name.
+# Cache for lookup_deezer: maps (song filename, artist_first) -> corrected name.
 # The order is part of the key because the cached value is already joined.
 # Uses a plain dict instead of lru_cache so that rate-limited None results
 # are not cached (they should be retried on next request).
@@ -666,8 +645,8 @@ def clear_song_name_cache() -> None:
     _song_name_cache.clear()
 
 
-def lookup_lastfm(song: str, artist_first: bool = True) -> str | None:
-    """Look up the canonical song name via the Last.fm API.
+def lookup_deezer(song: str, artist_first: bool = True) -> str | None:
+    """Look up the canonical song name via the Deezer API.
 
     Definitive results (including genuine "no results") are cached for the
     lifetime of the process. Rate-limited failures are NOT cached so the
@@ -681,7 +660,7 @@ def lookup_lastfm(song: str, artist_first: bool = True) -> str | None:
     # "from Zoom Karaoke" in the query. suggest_metadata splits the two the
     # same way -- tidy to search with, untidied to compare against.
     cleaned_query = clean_search_query(regex_tidy(song))
-    results = _lastfm_track_search(cleaned_query)
+    results = _deezer_track_search(cleaned_query)
 
     if not isinstance(results, list):
         return None
@@ -887,7 +866,7 @@ def get_song_correct_name(
     a name is which. regex_tidy still supplies the fallback for a YouTube-sourced
     file, so a lookup that finds nothing costs the ordering, not the suggestion.
     """
-    resolved = lookup_lastfm(song, artist_first=artist_first)
+    resolved = lookup_deezer(song, artist_first=artist_first)
     if resolved:
         return resolved
 
