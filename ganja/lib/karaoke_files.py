@@ -47,6 +47,7 @@ class KaraokeFiles:
         self._spawn = spawn
         self._run = run
         self._pending: list[str] = []
+        self._saving: str | None = None
         self._working = False
         self._played: str | None = None
         events.on("song_processed", self.request)
@@ -71,6 +72,10 @@ class KaraokeFiles:
             self._working = True
             self._spawn(self._work)
 
+    def is_unfinished(self, song_path: str) -> bool:
+        """Whether a song's file has yet to be given what is being made for it."""
+        return song_path in self._pending or song_path == self._saving or self._is_busy(song_path)
+
     def request_all(self) -> None:
         for song in sorted(self._db.get_karaoke_paths()):
             self.request(song)
@@ -78,12 +83,13 @@ class KaraokeFiles:
     def _work(self) -> None:
         try:
             while self._pending:
-                song = self._pending.pop(0)
+                song = self._saving = self._pending.pop(0)
                 try:
                     self._save(song)
                 except Exception as e:  # it plays from its separate files as before
                     logging.error(f"Karaoke file: could not write {song}: {e}")
         finally:
+            self._saving = None
             self._working = False
 
     def _save(self, song: str) -> None:

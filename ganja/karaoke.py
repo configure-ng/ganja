@@ -1164,6 +1164,14 @@ class Karaoke:
                 namespace="/",
             )
 
+    def add_shared_songs(self, song_paths: list[str]) -> None:
+        """Add songs just put in the song folder: ones someone else exported,
+        ready to sing if they were karaoke there."""
+        for song_path in song_paths:
+            self.song_manager.register_download(song_path)
+        if self.karaoke_files.adopt(song_paths):
+            self.prepare_library()
+
     def run(self) -> None:
         """Main run loop - processes queue and plays songs.
 

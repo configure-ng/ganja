@@ -326,6 +326,8 @@
 <div class="card">
 	{# MSG: Explains the page which adds many songs at once from a list. #}
 	<p class="space-below">{% trans %}Write a song on each line, or upload a text or JSON file. Each song is looked up on YouTube, and you check the matches before anything is downloaded.{% endtrans %}</p>
+	{# MSG: Points from adding a list of songs to adding songs someone else exported. "Share songs" is the title of the page it links to. #}
+	<p class="hint space-below"><a href="{{ url_for('sharing.share') }}">{% trans %}Got songs exported from another Ganja? Add them under Share songs.{% endtrans %}</a></p>
 	<div class="toolbar">
 		<label class="button file-pick">
 			<input id="import-file" type="file" accept=".json,.txt,application/json,text/plain" />

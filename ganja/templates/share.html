@@ -1,0 +1,129 @@
+{% extends 'base.html' %}
+
+{% block scripts %}
+<script>
+	$(function () {
+		const text = {
+			// {# MSG: Progress of sending a file of songs to Ganja: {name} is the file, {percent} such as "42%". #}
+			sending: {{ _("Sending {name}: {percent}") | tojson }},
+			// {# MSG: Shown once a file of songs is sent, while its songs are put into the library. {name} is the file. #}
+			adding: {{ _("Adding the songs in {name}...") | tojson }},
+			// {# MSG: How many songs from exported files were added to the library. #}
+			added: {{ _("Songs added: {count}") | tojson }},
+			// {# MSG: Exported songs left out because the library has them; {songs} is their names. #}
+			skipped: {{ _("Already in the library: {songs}") | tojson }},
+			// {# MSG: Shown when a file of songs could not be sent or read; {name} is the file. #}
+			failed: {{ _("Could not add {name}") | tojson }},
+		};
+
+		// The file goes as it is, not as a form, so that Ganja can write it straight
+		// to the song folder however large it is.
+		function send(file, onProgress) {
+			return $.ajax({
+				url: "{{ url_for('sharing.add') }}?name=" + encodeURIComponent(file.name),
+				method: "POST",
+				contentType: "application/octet-stream",
+				data: file,
+				processData: false,
+				xhr: function () {
+					const xhr = $.ajaxSettings.xhr();
+					xhr.upload.addEventListener("progress", onProgress);
+					return xhr;
+				},
+			});
+		}
+
+		async function addFiles(files) {
+			const $results = $("#share-results").empty();
+			const say = (colour, message) => $("<div class='notification'>").addClass(colour).text(message).appendTo($results);
+			$("#share-pick").addClass("is-hidden");
+			$("#share-progress").removeClass("is-hidden");
+			const skipped = [], failures = [];
+			let added = 0;
+			for (const file of files) {
+				const show = function (done) {
+					const percent = Math.floor(100 * done);
+					$("#share-status").text(
+						percent < 100
+							? text.sending.replace("{name}", file.name).replace("{percent}", percent + "%")
+							: text.adding.replace("{name}", file.name)
+					);
+					$("#share-bar").attr("value", done);
+				};
+				show(0);
+				let reply;
+				try {
+					reply = await send(file, (e) => show(e.loaded / e.total));
+				} catch (xhr) {
+					// Songs before the one that went wrong were added all the same.
+					reply = Object.assign({ added: 0, skipped: [], error: "" }, xhr.responseJSON);
+					const failed = text.failed.replace("{name}", file.name);
+					failures.push(reply.error ? failed + ": " + reply.error : failed);
+				}
+				added += reply.added;
+				skipped.push(...reply.skipped);
+			}
+			$("#share-pick").removeClass("is-hidden");
+			$("#share-progress").addClass("is-hidden");
+			if (added) {
+				say("is-success", text.added.replace("{count}", added));
+				// The library has grown: show its new size.
+				$("#share-export").load("{{ url_for('sharing.share') }} #share-export > *");
+			}
+			if (skipped.length) say("is-warning", text.skipped.replace("{songs}", skipped.join(", ")));
+			failures.forEach((message) => say("is-danger", message));
+		}
+
+		$("#share-files").on("change", function () {
+			const files = Array.from(this.files);
+			// Emptied, so picking the same file again counts.
+			this.value = "";
+			if (files.length) addFiles(files);
+		});
+	});
+</script>
+{% endblock %}
+
+{% block content %}
+<div id="share-export" class="card">
+	{# MSG: Heading of downloading songs to give to someone else. #}
+	<h2>{% trans %}Export{% endtrans %}</h2>
+	{# MSG: Explains exporting. "Export" is the name of an item in a song's menu on the Songs page. #}
+	<p class="space-below">{% trans %}Download songs to give to someone else. Karaoke songs keep their lyrics, notes and vocals, so they are ready to sing in another Ganja, and play as ordinary videos anywhere else. For one song, choose Export in its menu on the Songs page.{% endtrans %}</p>
+	{% if unfinished %}
+	{# MSG: Warning above the button which exports every song. {count} is a number. #}
+	<div class="notification is-warning">{{ _("Songs still being processed: {count}. Wait for them to finish, or they are exported as they are now.").replace("{count}", unfinished | string) }}</div>
+	{% endif %}
+	<div class="toolbar">
+		{% if song_count %}
+		<a class="button is-primary no-spa" href="{{ url_for('sharing.export_library') }}">
+			<span class="icon"><i class="ph ph-export"></i></span>
+			{# MSG: Button which downloads every song in one file. #}
+			<span>{% trans %}Export the whole library{% endtrans %}</span>
+		</a>
+		{% endif %}
+		{# MSG: How many songs the library has and how large they are: {count} is a number, {size} such as "1.2 GB". #}
+		<span class="hint">{{ _("Songs: {count} ({size})").replace("{count}", song_count | string).replace("{size}", size | filesizeformat) }}</span>
+	</div>
+</div>
+
+<div class="card">
+	{# MSG: Heading of adding songs which someone else exported. #}
+	<h2>{% trans %}Add songs from someone else{% endtrans %}</h2>
+	{# MSG: Explains adding songs which someone else exported. #}
+	<p class="space-below">{% trans %}Choose the files they exported: single songs, or a ZIP of many. Songs you already have are left alone.{% endtrans %}</p>
+	<div id="share-pick" class="toolbar">
+		<label class="button is-primary file-pick">
+			<input id="share-files" type="file" accept="{{ accept }}" multiple />
+			<span class="icon"><i class="ph ph-upload-simple"></i></span>
+			{# MSG: Button which picks files of songs to add to the library. #}
+			<span>{% trans %}Choose files{% endtrans %}</span>
+		</label>
+	</div>
+	<div id="share-progress" class="space-below is-hidden">
+		<p id="share-status" class="hint space-below"></p>
+		<progress id="share-bar" class="progress" max="1" value="0"></progress>
+	</div>
+	<div id="share-results"></div>
+</div>
+{% endblock %}

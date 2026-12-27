@@ -5,8 +5,8 @@ import pytest
 from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.library_scanner import (
     LibraryScanner,
-    _extract_youtube_id,
     build_song_record,
+    extract_youtube_id,
 )
 
 
@@ -381,15 +381,15 @@ class TestBuildSongRecord:
 
 class TestExtractYoutubeId:
     def test_ganja_format(self):
-        assert _extract_youtube_id("Song---dQw4w9WgXcQ.mp4") == "dQw4w9WgXcQ"
+        assert extract_youtube_id("Song---dQw4w9WgXcQ.mp4") == "dQw4w9WgXcQ"
 
     def test_ytdlp_format(self):
-        assert _extract_youtube_id("Song [dQw4w9WgXcQ].mp4") == "dQw4w9WgXcQ"
+        assert extract_youtube_id("Song [dQw4w9WgXcQ].mp4") == "dQw4w9WgXcQ"
 
     def test_no_id(self):
-        assert _extract_youtube_id("Just A Song.mp4") is None
+        assert extract_youtube_id("Just A Song.mp4") is None
 
     def test_ganja_preferred_over_ytdlp(self):
         # Ganja format takes priority
-        result = _extract_youtube_id("Song [AAAAAAAAAAA]---BBBBBBBBBBB.mp4")
+        result = extract_youtube_id("Song [AAAAAAAAAAA]---BBBBBBBBBBB.mp4")
         assert result == "BBBBBBBBBBB"

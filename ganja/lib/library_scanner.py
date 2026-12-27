@@ -38,12 +38,12 @@ def build_song_record(
         files_lower = {f.lower() for f in files_in_dir}
     return {
         "file_path": file_path,
-        "youtube_id": _extract_youtube_id(file_path),
+        "youtube_id": extract_youtube_id(file_path),
         "format": _detect_format(file_path, files_lower),
     }
 
 
-def _extract_youtube_id(file_path: str) -> str | None:
+def extract_youtube_id(file_path: str) -> str | None:
     """Extract YouTube ID from Ganja (---ID) or yt-dlp ([ID]) format."""
     suffix = youtube_id_suffix(file_path)
     if not suffix:
