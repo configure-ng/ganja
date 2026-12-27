@@ -108,9 +108,11 @@ begin
   Result := GanjaExe;
 end;
 
-{ Mirrors the script's console output onto the wizard. }
+{ Mirrors the script's console output onto the wizard, and into the log, which
+  Setup leaves to a callback once there is one. }
 procedure OnInstallOutput(const S: String; const Error, FirstLine: Boolean);
 begin
+  Log(S);
   if Trim(S) <> '' then
     WizardForm.StatusLabel.Caption := Copy(Trim(S), 1, 100);
 end;

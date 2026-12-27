@@ -8,7 +8,7 @@ Param([switch]$Installed = $false)
 $ErrorActionPreference = "Stop"
 
 # Ensure ganja is in the PATH for this session
-$env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+$env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User") + ";" + $env:Path
 
 if (!$Installed) {
     Write-Host "Installing Ganja for CI..."
@@ -16,7 +16,7 @@ if (!$Installed) {
 }
 
 # Reload path again just in case installer updated it
-$env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+$env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User") + ";" + $env:Path
 
 Write-Host "Starting Ganja in headless mode..."
 $proc = Start-Process ganja -ArgumentList "--headless", "--skip-youtubedl-upgrade" -PassThru -RedirectStandardOutput output.log -RedirectStandardError error.log
