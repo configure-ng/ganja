@@ -153,6 +153,7 @@ def test_a_job_cancelled_before_it_started_is_cancelled_as_it_starts():
 # --- The worker's side: a real child process, with a model that does nothing ---
 
 _CHILD = """
+import subprocess
 import sys
 from ganja.pipeline.workers.protocol import Cancelled, serve
 
@@ -169,6 +170,9 @@ def handle(state, job, cancel):
         raise ValueError("bad audio")
     if job["op"] == "fatal":
         raise Fatal("out of memory")
+    if job["op"] == "program":
+        read = "import sys; print(len(sys.stdin.read()))"
+        return subprocess.check_output([sys.executable, "-c", read], text=True).strip()
     return [state, job["op"]]
 
 serve(lambda args: args[0], handle, fatal=(Fatal,))
@@ -206,3 +210,11 @@ def test_the_child_stops_a_job_cancelled_as_soon_as_it_was_sent(child):
 
 def test_the_child_exits_after_an_error_that_spoils_the_model(child):
     assert child({"op": "fatal"}, {"op": "echo"}) == [{"ready": True}, {"error": "out of memory"}]
+
+
+def test_programs_a_job_runs_cannot_take_the_jobs_meant_for_the_child(child):
+    assert child({"op": "program"}, {"op": "echo"}) == [
+        {"ready": True},
+        {"ok": "0"},
+        {"ok": ["model", "echo"]},
+    ]
