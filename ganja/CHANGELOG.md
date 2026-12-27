@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.1 (2026-12-27)
+
+
+
 ### Features
 
 - export songs or the whole library, and add ones others exported
