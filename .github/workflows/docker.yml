@@ -1,0 +1,69 @@
+name: Docker
+
+# Builds the images and checks that they start. For a release, also publishes
+# them: ganja:latest, and ganja:nvidia with the AI add-on.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The release to publish images of; without it, nothing is published
+        type: string
+        default: ''
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  image:
+    runs-on: ${{ matrix.runner }}
+    name: Image (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { name: amd64, runner: ubuntu-latest, extra: '' }
+        - { name: arm64, runner: ubuntu-24.04-arm, extra: '' }
+        - { name: nvidia, runner: ubuntu-latest, extra: cuda }
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.version || github.sha }}
+
+    - name: Build
+      # The label makes GitHub show the image on the repository's page.
+      run: |
+        docker build --file build_scripts/docker/Dockerfile --build-arg EXTRA=${{ matrix.extra }} \
+          --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+          --tag image .
+
+    - name: Check that it starts
+      run: ./build_scripts/ci/docker-smoketest.sh image
+
+    - name: Check the AI add-on
+      if: matrix.extra == 'cuda'
+      run: |
+        docker run --rm --entrypoint python image -c "
+        import torch
+        from ganja.pipeline.workers.calls import available
+        assert available() and torch.version.cuda, torch.__version__"
+
+    - name: Publish
+      if: inputs.version != ''
+      run: |
+        echo "${{ github.token }}" | docker login ghcr.io --username ${{ github.actor }} --password-stdin
+        docker tag image "$IMAGE:${{ inputs.version }}-${{ matrix.name }}"
+        docker push "$IMAGE:${{ inputs.version }}-${{ matrix.name }}"
+
+  tags:
+    runs-on: ubuntu-latest
+    name: Tags
+    needs: image
+    if: inputs.version != ''
+    steps:
+    - name: Move the tags to the new version
+      run: |
+        echo "${{ github.token }}" | docker login ghcr.io --username ${{ github.actor }} --password-stdin
+        version="$IMAGE:${{ inputs.version }}"
+        docker buildx imagetools create --tag "$version" --tag "$IMAGE:latest" "$version-amd64" "$version-arm64"
+        docker buildx imagetools create --tag "$IMAGE:nvidia" "$version-nvidia"

@@ -129,57 +129,8 @@ jobs:
         npm ci --no-audit --no-fund
         npm run test:coverage
 
-  docker-smoketest:
-    runs-on: ubuntu-latest
-    name: Docker Build Smoketest (amd64)
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v4
-
-    - name: Build and Load for Smoketest (amd64)
-      uses: docker/build-push-action@v7
-      with:
-        context: .
-        file: build_scripts/docker/Dockerfile
-        push: false
-        load: true
-        tags: ganja-ci-test-amd64:latest
-        cache-from: type=gha,scope=docker-build
-        cache-to: type=gha,mode=max,scope=docker-build
-
-    - name: Verify Runtime (amd64)
-      run: |
-        ./build_scripts/ci/docker-smoketest.sh ganja-ci-test-amd64:latest ganja-test-amd64
-
-
-  docker-smoketest-arm64:
-    runs-on: ubuntu-22.04-arm
-    name: Docker Build Smoketest (arm64)
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v4
-
-    - name: Build and Load for Smoketest (arm64)
-      uses: docker/build-push-action@v7
-      with:
-        context: .
-        file: build_scripts/docker/Dockerfile
-        platforms: linux/arm64
-        push: false
-        load: true
-        tags: ganja-ci-test-arm64:latest
-        cache-from: type=gha,scope=docker-build-arm64
-        cache-to: type=gha,mode=max,scope=docker-build-arm64
-
-    - name: Verify Runtime (arm64)
-      run: |
-        ./build_scripts/ci/docker-smoketest.sh ganja-ci-test-arm64:latest ganja-test-arm64
+  docker:
+    uses: ./.github/workflows/docker.yml
 
   # The release's own packages, so a broken one surfaces here rather than during
   # the release.

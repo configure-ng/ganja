@@ -255,17 +255,38 @@ For a very large library, unpacking the ZIP into the other song folder and press
 
 ## Docker instructions
 
-There is no ready-made image, so build one from a checkout of this repository, then run it. Note the requirements for port mapping, LAN IP specification, and persistent volume mounts (set to ~/.ganja in the example for simplicity):
+Each release has two images: `ghcr.io/configure-ng/ganja:latest`, for PCs and Raspberry Pi, and `ghcr.io/configure-ng/ganja:nvidia`, which includes the [AI add-on](#karaoke-tracks-from-ordinary-songs) for PCs with an NVIDIA card. Note the requirements for port mapping, LAN IP specification, and persistent volume mounts (set to ~/.ganja in the example for simplicity):
 
 ```sh
-docker build -f build_scripts/docker/Dockerfile -t ganja .
-docker run -p 5555:5555 \
+docker run -d --name ganja --restart unless-stopped -p 5555:5555 \
   -e TZ=Europe/London \
   -v ~/ganja-songs:/app/ganja-songs \
   -v ~/.ganja:/home/ganja/.ganja \
-  ganja \
+  ghcr.io/configure-ng/ganja:latest \
   -u http://<YOUR_LAN_IP>:5555
 ```
+
+For the NVIDIA image, change `latest` to `nvidia` and add `--gpus all`. It takes about 6 GB, plus 4 GB of models downloaded with the first song, and needs NVIDIA driver 580 or newer, the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) and a card with at least 6 GB of memory. On Linux, `--network host` in place of `-p` lets Ganja find its own address, so `-u` can be left out.
+
+Files are written as user 1000 and group 1000; set `PUID` and `PGID` to change that. To build an image from a checkout instead: `docker build -f build_scripts/docker/Dockerfile -t ganja .`, with `--build-arg EXTRA=cuda` for the NVIDIA one.
+
+### Unraid
+
+1. Install **Nvidia Driver** from the Apps tab, with driver 580 or newer, and restart Docker or the server when it asks.
+
+2. Open Unraid's terminal (the **>\_** icon) and run this, which adds Ganja to the list of templates:
+
+   ```sh
+   curl -fL --create-dirs -o /boot/config/plugins/dockerMan/templates-user/my-Ganja.xml https://raw.githubusercontent.com/configure-ng/ganja/master/build_scripts/docker/unraid.xml
+   ```
+
+3. On the **Docker** tab, choose **Add Container**, pick **Ganja** under **Template**, check the two folders and press **Apply**.
+
+4. Open `http://<UNRAID_IP>:5555`, and put `http://<UNRAID_IP>:5555/splash` on the TV from any computer's browser. The first song waits for the models to download.
+
+Without an NVIDIA card, change the repository to `ghcr.io/configure-ng/ganja:latest` and empty **Extra Parameters** (in the advanced view): songs play, but karaoke tracks are not made.
+
+### Settings
 
 Set `TZ` to your own timezone, taken from the "TZ identifier" column of the [tz database list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
 

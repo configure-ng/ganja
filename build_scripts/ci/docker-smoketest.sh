@@ -1,28 +1,21 @@
 #!/bin/bash
-# Script to run a ganja Docker container and verify that it initializes correctly.
+# Runs a Ganja image as on a server whose files belong to user 99, group 100
+# (Unraid's), and checks that it starts and that its files are theirs.
+set -euo pipefail
 
-IMAGE_NAME=${1:-"ganja-ci-test:latest"}
-CONTAINER_NAME=${2:-"ganja-test"}
+image=$1
+data=$(mktemp -d)/data # Left for Docker to create, which it does as root
+container=$(docker run -d -e PUID=99 -e PGID=100 -v "$data:/home/ganja/.ganja" "$image")
+trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
 
-echo "Running smoketest for image: $IMAGE_NAME (container: $CONTAINER_NAME)"
-
-docker run -d --name "$CONTAINER_NAME" "$IMAGE_NAME"
-
-# Wait for initialization (max 60s for emulation)
-INITIALIZED=false
-for i in {1..60}; do
-  if docker logs "$CONTAINER_NAME" 2>&1 | grep -q "Connect the player host to:"; then
-    echo "Found expected initialization output."
-    INITIALIZED=true
-    break
-  fi
-  sleep 1
+for _ in {1..60}; do
+    if docker logs "$container" 2>&1 | grep -q "Connect the player host to:"; then
+        docker exec "$container" curl -fsS -o /dev/null http://localhost:5555/
+        [ "$(stat -c %u:%g "$data/config.ini")" = 99:100 ]
+        echo "Ganja started, and its files belong to the right user."
+        exit 0
+    fi
+    sleep 1
 done
-
-if [ "$INITIALIZED" = false ]; then
-  echo "Error: Timed out waiting for Ganja to initialize."
-  docker logs "$CONTAINER_NAME"
-  exit 1
-fi
-
-docker rm -f "$CONTAINER_NAME"
+echo "Error: timed out waiting for Ganja to start."
+exit 1

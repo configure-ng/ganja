@@ -1,10 +1,9 @@
 services:
   ganja:
-    # Built from this repository: copy this file to its root as docker-compose.yml
-    build:
-      context: .
-      dockerfile: build_scripts/docker/Dockerfile
-    image: ganja
+    # "nvidia" in place of "latest" includes the AI add-on, for an NVIDIA card:
+    # uncomment "gpus" with it.
+    image: ghcr.io/configure-ng/ganja:latest
+    # gpus: all
 
     container_name: Ganja
 
@@ -19,6 +18,9 @@ services:
     # https://en.wikipedia.org/wiki/List_of_tz_database_time_zones
     environment:
       - TZ=Europe/London
+      # The user and group that own the folders below
+      - PUID=1000
+      - PGID=1000
 
     # --- VOLUMES ---
     # The <local_directory>:<container_directory> format is used.
