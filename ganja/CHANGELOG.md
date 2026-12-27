@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.0 (2026-12-27)
+
+### Features
+
+- publish Docker images with each release
+- use Radeon cards for the AI add-on on Windows
+
+### Bug Fixes
+
+- keep to the PyTorch versions that can transcribe
+- start the AI add-on's workers on Windows
+- patch gevent in first, and stop pages doubling up their handlers
+- suggest names in the bulk renamer again
+- install on Macs and in Docker again
+
+### Performance Improvements
+
+- fit the AI add-on on a 6 GB graphics card
+
+### Documentation
+
+- mention the images in the release steps
+
 ## 0.0.1 (2026-12-27)
 
 
