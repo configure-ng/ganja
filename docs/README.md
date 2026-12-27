@@ -102,7 +102,7 @@ Uninstalling removes the ganja package and its shortcuts. Your songs, settings, 
 ### Prerequisites
 
 - A modern web browser (Chrome/Chromium/Edge recommended)
-- Python 3.10 or greater: [Python downloads](https://www.python.org/downloads/)
+- Python 3.10 to 3.14: [Python downloads](https://www.python.org/downloads/)
 - FFmpeg (preferably a build with lib-rubberband for transposing): [FFmpeg downloads](https://ffmpeg.org/download.html)
 - A js runtime installed to your PATH. [Node.js](https://nodejs.org/en/download/) is most common, [Deno](https://deno.com/) is probably easiest for non-developers.
 
@@ -111,7 +111,7 @@ Uninstalling removes the ganja package and its shortcuts. Your songs, settings, 
 We recommend installing ganja via [uv](https://github.com/astral-sh/uv), straight from this repository:
 
 ```sh
-uv tool install "ganja @ https://github.com/configure-ng/ganja/archive/refs/heads/master.zip"
+uv tool install --python 3.13 "ganja @ https://github.com/configure-ng/ganja/archive/refs/heads/master.zip"
 ```
 
 Ganja is not on PyPI. The package called `ganja` there is somebody else's, so do not run `pip install ganja`.
@@ -131,7 +131,7 @@ See the help command `ganja --help` for available options.
 To upgrade to the latest version of ganja, run:
 
 ```sh
-uv tool install --reinstall "ganja @ https://github.com/configure-ng/ganja/archive/refs/heads/master.zip"
+uv tool install --python 3.13 --reinstall "ganja @ https://github.com/configure-ng/ganja/archive/refs/heads/master.zip"
 ```
 
 ## Coming from PiKaraoke

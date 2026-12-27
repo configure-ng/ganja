@@ -139,9 +139,10 @@ $uvPackages = uv tool list | Out-String
 # 6. install ganja with uv
 $wasInstalled = $uvPackages -match "ganja"
 $source = if ($Local) { "." } else { $PackageSource }
-$extraArgs = @()
-# The pinned versions have ready-made builds for this Python.
-if ($Constraints) { $extraArgs += @("--constraints", $Constraints, "--managed-python", "--python", "3.13") }
+# Not the newest Python: some libraries have no ready-made build for it until
+# months after it comes out, and fugashi does not build without MeCab.
+$extraArgs = @("--python", "3.13")
+if ($Constraints) { $extraArgs += @("--constraints", $Constraints) }
 if ($withAI) {
     Write-Host "Including the AI add-on..." -ForegroundColor Yellow
     $source = if ($Local) { ".[ai]" } else { $PackageSource -replace "^ganja @", "ganja[ai] @" }

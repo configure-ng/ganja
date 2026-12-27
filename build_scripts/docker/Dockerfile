@@ -1,6 +1,6 @@
-# Pinned to a stable release: alpine:edge is rolling, so a mid-flight ABI bump
-# (e.g. a simdutf soname change) can leave a package temporarily unsatisfiable.
-FROM alpine:3.24
+# Debian, not Alpine: fugashi has no ready-made build for Alpine's musl, nor
+# Alpine the MeCab it would take to build it.
+FROM python:3.13-slim-trixie
 
 WORKDIR /app
 
@@ -12,10 +12,13 @@ ENV UV_BREAK_SYSTEM_PACKAGES=1
 # Copy static ffmpeg binaries. 7.0 is a bit old, but significantly smaller while supporting librubberband
 COPY --from=mwader/static-ffmpeg:7.0 /ffprobe /ffmpeg /usr/local/bin/
 
-# node, not deno: deno's aarch64 apk build lags badly (an old arm64 Pi target),
-# while nodejs ships current in main on every arch. yt-dlp uses either.
-# tzdata: without the zoneinfo files, musl ignores a TZ zone name and stays on UTC
-RUN apk add --no-cache python3 nodejs curl tzdata
+# yt-dlp needs a JavaScript runtime, newer than Debian's own.
+COPY --from=node:24-trixie-slim /usr/local/bin/node /usr/local/bin/
+
+# libatomic1: node needs it on arm64
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends curl tzdata libatomic1 && \
+    rm -rf /var/lib/apt/lists/*
 
 # Copy dependency and metadata files first for better caching
 COPY pyproject.toml uv.lock ./
@@ -39,7 +42,7 @@ RUN uv pip install --no-cache-dir --no-deps .
 # Set up volumes and ports
 
 # Create a non-root user to run as
-RUN adduser -D -u 1000 ganja
+RUN useradd --create-home --uid 1000 ganja
 
 # Directories must exist prior to run, otherwise the local volume persistence won't work
 RUN mkdir -p /home/ganja/.ganja && \

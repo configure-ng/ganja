@@ -209,7 +209,9 @@ fi
 echo "Installing ganja via uv..."
 
 if [ "$LOCAL" == "y" ]; then SOURCE="."; else SOURCE="$PACKAGE_SOURCE"; fi
-EXTRA_ARGS=()
+# Not the newest Python: some libraries have no ready-made build for it until
+# months after it comes out, and fugashi does not build without MeCab.
+EXTRA_ARGS=(--python 3.13)
 if [ "$AI" == "y" ]; then
     echo "Including the AI add-on..."
     if [ "$LOCAL" == "y" ]; then SOURCE=".[ai]"; else SOURCE="${PACKAGE_SOURCE/ganja @/ganja[ai] @}"; fi
@@ -232,7 +234,7 @@ if [ "$AI" == "y" ]; then
     if [[ "$TORCH_BACKEND" == rocm* ]]; then
         echo 'triton; sys_platform == "never"' >> "$OVERRIDES"
     fi
-    EXTRA_ARGS=(--torch-backend "$TORCH_BACKEND" --overrides "$OVERRIDES")
+    EXTRA_ARGS+=(--torch-backend "$TORCH_BACKEND" --overrides "$OVERRIDES")
 fi
 if uv tool list | grep -q "ganja"; then
     WAS_INSTALLED=1
