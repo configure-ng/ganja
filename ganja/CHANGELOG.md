@@ -1,5 +1,128 @@
 # Changelog
 
+## 1.24.0 (2026-12-27)
+
+### Features
+
+- export songs or the whole library, and add ones others exported
+- show the new badge in the browser tab and the README screenshots
+- put a leaf around the microphone in the app's badge
+- rename the app to Ganja, with a singing leaf for the dolphins
+- rebuild the look of every page, phones first
+- explain the song list formats, with samples to download
+- add many songs at once from a list
+- show how far a song's processing is and how long it has left
+- hear soft singing, draw a smooth line, prepare songs faster
+- keep each karaoke song in one open-format file
+- tempo, guide vocals, key advice and cheers from the remote
+- break singing scores down, keep them and rank them
+- list karaoke songs on the Processing page while they download
+- delete and reprocess songs from the Songs page
+- show lyrics as a karaoke box does
+- put Processing in the top bar next to Add New
+- pick a song's lyrics when downloading it
+- download a song as is or make it karaoke
+- follow soft and low singing on the note guide
+- make karaoke tracks of ordinary songs
+- get songs ready before they are sung
+- note guide with generated note charts
+- generated lyrics, with romaji and kana for Japanese songs
+- real singing scores from the mics
+- native mic passthrough on Linux
+- native mic passthrough on Windows
+- remember a singer's key per song
+- set admin password during install
+- erase a singer's plays on delete
+- admin Singers page with merge and delete
+- self-service singer rename
+- favourites, backed by a singers table
+- redesign the home screen as the entry point
+- fill song duration on play, download, queue
+- toast when a key change is applied
+- name yourself from the navbar, in a dialog
+- self-updating yt-dlp via managed binary
+- throttle repeated admin login failures
+- schema v2 — migration machinery and the columns later features need
+- hide the URL and the QR code separately
+- make splash scaling a preference
+- add --enable-fair-queue, regroup --disable-score
+- accept a directory of background videos
+- allow a single or randomized bg music track and associated bug fixes
+- play CAVS .mcg karaoke graphics
+- copy the system info in one click
+- name the JS runtime on the Info page
+- refuse every route not marked public
+
+### Bug Fixes
+
+- keep the score when only the score screen is skipped
+- keep the party going, read lyrics as sung, renew an old yt-dlp
+- note chart bars that match what is sung
+- fit karaoke lyric timings to when the vocals are sung
+- ask for a click when the browser refuses to start a song
+- bugs found auditing history, singers, settings and the library
+- script error on Add New before a search
+- bugs found auditing playback, processing and lyrics
+- open databases from other builds and keep AMD's triton
+- make the karaoke pipeline work in the running server
+- retry the original's download when YouTube refuses it
+- release mic loopbacks when killed or the terminal closes
+- normalize drive casing in the JS test runner
+- complete and review the Traditional Chinese (Taiwan) translation
+- address yt-dlp option injection, arbitrary enqueue, and stored XSS
+- launch splash over loopback
+- stop rebuilding splash subtitles on every queue change
+- stop splash timestamp flashing between songs
+- fold punctuation in the library filter
+- skip the waiting song when autoplay is off
+- stop player controls jolting between songs
+- wrap notification text around close button
+- handle suffix byte ranges in stream route
+- round footless modal-card bottom corners
+- guard a cleared ffmpeg process in mp4 stream
+- confine delete and rename to the library
+- stack overlapping splash notifications
+- gate end_song on the master splash
+- reconnect home socket without replacing it
+- stop socket listeners stacking across pages
+- pin Alpine stable and use node in Docker
+- drop the server-side notification buffer
+- stack notifications instead of one shared slot
+- decide start failures by transcode progress, not a blind deadline
+- elect the splash master by liveness, not first registration
+- scope zipped-CDG extraction to the stream
+- scope song cleanup to the ended stream
+- keep the artist after an interior karaoke bracket
+- tidy backing-vocals and on-screen noise
+- give the navbar burger all three bars
+- resume a song a splash loads mid-way through
+- end a song the server can see has finished
+- let shutdown and reboot run without root
+- correct the score-phrase labels on the Info page
+- light the queue's cogs on hover like the rest
+- make the score-phrase placeholders legible
+- ignore playback events reported for an already-ended song
+- quote the appended karaoke search term
+- hold the last CDG frame so video is not shorter than audio
+- keep loopback an accepted socket.io origin when --url is set
+- require an audio track in the download fallbacks
+- make Clear reset a letter jump or page
+- leave an iTunes searchable name after tidying
+- fold article placement into name matching
+- the batch renamer ignored the filename and the order setting
+- gate the mic socket handlers on admin
+- log in under a URL base path
+
+### Performance Improvements
+
+- use the path yt-dlp reports instead of scanning for it
+
+### Documentation
+
+- fix the readme images on PyPI
+- add a security policy
+- add development guide
+
 ## [1.23.0](https://github.com/vicwomg/pikaraoke/compare/1.22.0...1.23.0) (2026-08-28)
 
 

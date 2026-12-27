@@ -1,6 +1,6 @@
 [project]
 name = "ganja"
-version = "1.23.0"
+version = "1.24.0"
 description = "Genuinely Awesome Neural Joysound Alternative: a karaoke machine for Raspberry Pi, macOS, Windows, and Linux"
 authors = [{name = "Vic Wong"}]
 readme = "docs/README.md"
