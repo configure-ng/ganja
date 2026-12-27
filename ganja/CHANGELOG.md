@@ -1,7 +1,5 @@
 # Changelog
 
-## 1.24.0 (2026-12-27)
-
 ### Features
 
 - export songs or the whole library, and add ones others exported
@@ -122,6 +120,10 @@
 - fix the readme images on PyPI
 - add a security policy
 - add development guide
+
+# PiKaraoke's changelog
+
+Ganja started from PiKaraoke 1.23.0 and counts its own versions from 0.0.1.
 
 ## [1.23.0](https://github.com/vicwomg/pikaraoke/compare/1.22.0...1.23.0) (2026-08-28)
 

@@ -65,5 +65,5 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         cat build_scripts/release/install_notes.md dist/release-notes.md > notes.md
-        gh release create "$VERSION" --title "Ganja $VERSION" --notes-file notes.md \
+        gh release create "$VERSION" --title "Ganja $VERSION" --notes-file notes.md --latest \
           packages/windows/Ganja-setup.exe packages/omarchy/ganja.pkg.tar.zst
