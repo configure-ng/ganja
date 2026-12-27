@@ -2,6 +2,9 @@ name: Packages
 
 # Builds the Windows installer and the Omarchy package, installs each on a clean
 # machine and checks that Ganja starts. Called by CI and by the Release workflow.
+#
+# The package jobs do not wait for the wheel job to start: they get their machines
+# ready meanwhile, and then wait for the wheel itself.
 on:
   workflow_call:
     inputs:
@@ -40,19 +43,31 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    needs: wheel
     name: Windows installer
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
 
-    - uses: actions/download-artifact@v8
+    - name: Install uv
+      # Its cache spares building the Japanese dictionary each time.
+      uses: astral-sh/setup-uv@v9.0.0
       with:
-        name: wheel
-        path: dist
+        enable-cache: true
 
-    - name: Install Inno Setup
-      run: choco install innosetup -y --no-progress
+    - name: Install ffmpeg
+      # Ganja's installer would get it by itself, as CI's smoke test checks, but
+      # a build twice the size.
+      shell: powershell
+      run: |
+        winget install --id=Gyan.FFmpeg.Essentials -e --silent --accept-source-agreements --accept-package-agreements
+        [Environment]::GetEnvironmentVariable("Path", "User") | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+
+    - name: Wait for the wheel
+      timeout-minutes: 3
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: until gh run download ${{ github.run_id }} --name wheel --dir dist; do sleep 1; done
 
     - name: Build
       run: .\build_scripts\install\build_installer.ps1
@@ -75,33 +90,23 @@ jobs:
 
   omarchy:
     runs-on: ubuntu-latest
-    container: archlinux:base-devel
-    needs: wheel
     name: Omarchy package
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
 
-    - uses: actions/download-artifact@v8
-      with:
-        name: wheel
-        path: dist
+    - name: Get Arch Linux
+      run: docker pull --quiet archlinux:base-devel
 
-    - name: Build
-      run: |
-        useradd --create-home singer
-        chown -R singer .
-        runuser -u singer -- ./build_scripts/arch/build_package.sh
+    - name: Wait for the wheel
+      timeout-minutes: 3
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: until gh run download ${{ github.run_id }} --name wheel --dir dist; do sleep 1; done
 
-    - name: Install
-      run: |
-        pacman -Syu --noconfirm
-        pacman -U --noconfirm dist/ganja.pkg.tar.zst
-        runuser -u singer -- env HOME=/home/singer ganja-setup --no-ai
-
-    - name: Check that it starts
-      # XDG_RUNTIME_DIR, as any desktop sets: without it Ganja does not log its start.
-      run: runuser -u singer -- env HOME=/home/singer XDG_RUNTIME_DIR=/tmp ./build_scripts/ci/smoketest.sh --installed
+    - name: Build, install and check that it starts
+      # Not --rm: removing the container takes 10 seconds, and the machine is thrown away.
+      run: docker run --volume "$PWD:/ganja" --workdir /ganja archlinux:base-devel build_scripts/ci/arch-package.sh
 
     - uses: actions/upload-artifact@v7
       with:
