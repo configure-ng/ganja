@@ -108,7 +108,6 @@ class ChartManager:
         self._pending: list[str] = []
         self._making: str | None = None
         self._working = False
-        self._is_available: bool | None = None
         # After the lyrics lookup, which may have found the original already,
         # or once the karaoke pipeline has found a song is not its to chart.
         events.on("lyrics_looked_up", self.request)
@@ -133,10 +132,8 @@ class ChartManager:
 
     @property
     def available(self) -> bool:
-        """Whether the add-on's chart libraries are installed; checked once."""
-        if self._is_available is None:
-            self._is_available = self._available()
-        return self._is_available
+        """Whether charts can be made: by the add-on here or the song server."""
+        return self._available()
 
     def request(self, song_path: str) -> None:
         """Make a song's chart in the background, unless that has been tried."""

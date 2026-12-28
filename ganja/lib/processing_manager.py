@@ -37,6 +37,7 @@ from ganja.lib.karaoke_file import Stems, find_stems
 from ganja.lib.lyrics import NO_VOCALS_TITLE, in_thread, next_in_line
 from ganja.lib.processing_estimate import ProcessingEstimate, Step, StepRates
 from ganja.lib.processing_problem import Problem
+from ganja.lib.song_server import SongServer
 from ganja.pipeline.config import PipelineConfig
 from ganja.pipeline.context import (
     Background,
@@ -144,6 +145,7 @@ class ProcessingManager:
         db: KaraokeDatabase,
         events: EventSystem,
         workers: Workers,
+        song_server: SongServer,
         genius: Callable[[], GeniusClient],
         get_now_playing: Callable[[], str | None],
         get_duration: Callable[[str], float | None],
@@ -163,6 +165,7 @@ class ProcessingManager:
         self._db = db
         self._events = events
         self._workers = workers
+        self._song_server = song_server
         # The workers' output is added to it by whoever started them.
         self.log = ProcessingLog(on_line=self._on_log_line)
         self._get_now_playing = get_now_playing
@@ -195,7 +198,6 @@ class ProcessingManager:
         ]
         self._chart = NoteChartStage(db, workers)
         self._rates = StepRates(db)
-        self._is_available: bool | None = None
         self._pending: list[str] = []
         self._choices: dict[str, dict] = {}
         # Songs processed already that only need this part made.
@@ -233,10 +235,8 @@ class ProcessingManager:
 
     @property
     def available(self) -> bool:
-        """Whether the AI add-on is installed; checked once."""
-        if self._is_available is None:
-            self._is_available = self._available()
-        return self._is_available
+        """Whether songs can be made karaoke: by the add-on here or the song server."""
+        return self._available()
 
     def owns(self, song_path: str) -> bool:
         """Whether this song is (or will be) made a karaoke track here, so its
@@ -375,7 +375,9 @@ class ProcessingManager:
 
     def karaoke_track(self, song_path: str) -> Stems | None:
         """The music and vocals a song plays with, if they were separated."""
-        if self._db.get_processing_status(song_path) not in (READY, UNFINISHED):
+        status = self._db.get_processing_status(song_path)
+        # One to be made again goes on playing as it was while it cannot be.
+        if status not in (READY, UNFINISHED) and not self.waits_for_server(song_path):
             return None
         return self._stems(song_path)
 
@@ -393,10 +395,23 @@ class ProcessingManager:
 
     def is_ready_to_sing(self, song_path: str) -> bool:
         """Whether a song's processing is over, or only a part of it is being
-        made: it plays, and the part comes up once done."""
+        made: it plays, and the part comes up once done. One the song server is
+        away for is not worth waiting for: who knows when it is back."""
+        if self.waits_for_server(song_path):
+            return True
         if song_path in self._only or (self._is_active(song_path) and self._active.only):
             return True
         return self.status(song_path) not in (None, "queued", "processing")
+
+    def waits_for_server(self, song_path: str) -> bool:
+        """Whether a song cannot be made now, as the song server is away."""
+        return self._song_server.is_away and self.status(song_path) in ("queued", "processing")
+
+    def plays_as_is(self, song_path: str) -> bool:
+        """Whether a song has to play with its own video and sound, as it is not
+        made yet and cannot be now. Its music alone would leave the singer
+        without words."""
+        return self.waits_for_server(song_path) and not self._can_be_sung(song_path)
 
     def progress(self) -> dict:
         """What the processing page shows."""
@@ -413,6 +428,7 @@ class ProcessingManager:
             }
         return {
             "available": self.available,
+            "server": self._song_server.describe(),
             "active": active,
             "queued": [{"song": s, "title": self._display_name(s)} for s in self._pending],
             "recent": [
@@ -480,13 +496,16 @@ class ProcessingManager:
             song_path, CancelToken(on_phase=self._on_phase), estimate, lyrics_choice, only
         )
         self.log.percent = None
+        waits = self._song_server.waits
         self._changed()
         logging.info(f"Processing: {name}")
         try:
             record.update(self._run(song_path, lyrics_choice, only))
             if FAILED not in (record["status"], record["lyrics"], record["chart"]):
                 estimate.finish()
-                self._rates.learn(estimate.took, song_seconds)
+                # How long the server was away says nothing of the next song.
+                if self._song_server.waits == waits:
+                    self._rates.learn(estimate.took, song_seconds)
         except PipelineCancelled:
             logging.info(f"Processing: cancelled {name}")
             record["status"] = self._stopped_status(song_path)

@@ -18,7 +18,7 @@ import queue
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from typing import Any
 
@@ -48,6 +48,9 @@ _NO_CARD = {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": "-1", STAND_IN: "
 class WorkerDied(Exception):
     """The worker process exited (a crash, a hang, or out of memory)."""
 
+    # Whether the job was tried again already, by the song server.
+    final = False
+
 
 class WorkerCancelled(Exception):
     """The job was cancelled; the worker is ready for the next."""
@@ -55,6 +58,8 @@ class WorkerCancelled(Exception):
 
 class WorkerError(Exception):
     """The job failed in the worker; the worker is ready for the next."""
+
+    final = False
 
 
 def _background_process() -> dict:
@@ -88,7 +93,7 @@ class Worker:
         as the worker starts unless its model is loaded without the card."""
         self._module = module
         self._args = args
-        self._on_log = on_log
+        self._listeners = [on_log]
         self._popen = popen
         self._process: subprocess.Popen | None = None
         # Jobs from the pipeline and the note charts take turns.
@@ -144,7 +149,17 @@ class Worker:
                 self._watchdog.sign_of_life()
             line = line.rstrip()
             if line:
-                self._on_log(line)
+                for listener in list(self._listeners):
+                    listener(line)
+
+    @contextmanager
+    def heard_by(self, listener: Callable[[str], None]) -> Iterator[None]:
+        """Give someone else the worker's log lines too, for a while."""
+        self._listeners.append(listener)
+        try:
+            yield
+        finally:
+            self._listeners.remove(listener)
 
     def _read(self, silence_s: float) -> dict:
         if self._process is None:

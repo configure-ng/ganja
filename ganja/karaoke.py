@@ -6,6 +6,7 @@ import socket
 import subprocess
 import threading
 import time
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -45,7 +46,9 @@ from ganja.lib.processing_manager import INSTRUMENTAL, ProcessingManager
 from ganja.lib.queue_manager import PLACEHOLDER_SINGERS, QueueManager
 from ganja.lib.score_keeper import PlaybackState, ScoreKeeper
 from ganja.lib.singer_manager import SingerManager, normalize_name
+from ganja.lib.song_host import SongHost
 from ganja.lib.song_manager import SongManager
+from ganja.lib.song_server import SongServer
 from ganja.lib.sound_manager import SoundManager
 from ganja.lib.url_prefix import append_base_path_to_url
 from ganja.lib.vocal_range import chart_range, suggest_key
@@ -401,12 +404,24 @@ class Karaoke:
             queue_position=self._queue_position,
         )
 
+        # Another Ganja that runs the AI models for this one, if one is set.
+        self.song_server = SongServer(
+            address=lambda: self.preferences.get_or_default("song_server_address"),
+            key=lambda: self.preferences.get_or_default("song_server_key"),
+            on_change=lambda: self.events.emit("processing_update"),
+        )
         # The AI add-on's models, in worker processes the karaoke pipeline and
         # the note charts share. Bound late: the processing manager keeps the log.
         self.workers = Workers(
             get_model_directory(),
             on_log=lambda line: self.processing_manager.log.add(line),
+            server=self.song_server,
         )
+        # Lends them to another Ganja, if the settings say so.
+        self.song_host = SongHost(
+            self.preferences, self.workers, Path(get_data_directory()) / "song_server"
+        )
+        self.song_host.get_ready()
         self._genius: tuple[str, GeniusClient] | None = None
 
         # Makes karaoke tracks of songs with their own vocals, after each
@@ -415,6 +430,8 @@ class Karaoke:
             db=self.db,
             events=self.events,
             workers=self.workers,
+            song_server=self.song_server,
+            available=self.workers.available,
             genius=self.genius_client,
             get_now_playing=lambda: playback.now_playing_filename,
             get_duration=self.db.get_duration,
@@ -440,6 +457,7 @@ class Karaoke:
             db=self.db,
             events=self.events,
             make_notes=note_maker(self.workers.stem),
+            available=self.workers.charts_available,
             get_now_playing=lambda: playback.now_playing_filename,
             get_query=self._lyrics_query,
             get_duration=self.db.get_duration,
@@ -1073,7 +1091,7 @@ class Karaoke:
     def _karaoke_version(self, song_path: str) -> KaraokeVersion | None:
         """How a song plays if it was picked to be made karaoke; None as is, as
         one with neither a karaoke track nor lyrics to put in place of its video."""
-        if not self.db.is_karaoke(song_path):
+        if not self.db.is_karaoke(song_path) or self.processing_manager.plays_as_is(song_path):
             return None
         track = self.processing_manager.karaoke_track(song_path)
         lyrics = self.lyrics_manager.state(song_path)

@@ -55,6 +55,23 @@ class TestChangePreferencesBroadcast:
 
         route_mocks["karaoke"].update_now_playing_socket.assert_called_once_with()
 
+    @pytest.mark.parametrize("pref", ["song_server_address", "song_server_key"])
+    def test_a_song_server_starts_on_the_songs_waiting_for_one(self, client, route_mocks, pref):
+        route_mocks["karaoke"].preferences.set.return_value = (True, "Success")
+
+        client.post("/api/change_preferences", data={"pref": pref, "val": "192.168.0.5"})
+
+        route_mocks["karaoke"].prepare_library.assert_called_once_with()
+
+    def test_making_songs_for_others_gets_the_models_ready(self, client, route_mocks):
+        route_mocks["karaoke"].preferences.set.return_value = (True, "Success")
+
+        client.post(
+            "/api/change_preferences", data={"pref": "make_songs_for_others", "val": "True"}
+        )
+
+        route_mocks["karaoke"].song_host.get_ready.assert_called_once_with()
+
     def test_broadcasts_preferences_update_on_success(self, client, route_mocks):
         route_mocks["karaoke"].preferences.set.return_value = (True, "Success")
 

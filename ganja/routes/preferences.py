@@ -16,6 +16,8 @@ preferences_bp = Blueprint("preferences", __name__)
 # Chosen in settings, though not one of the defaults: none means the browser's.
 _LANGUAGE = "preferred_language"
 
+_SONG_SERVER_KEYS = {"song_server_address", "song_server_key"}
+
 
 class ChangePreferenceForm(Schema):
     pref = fields.String(
@@ -56,6 +58,11 @@ def change_preferences(form):
     preference = form["pref"]
     val = form["val"]
     success, message = k.preferences.set(preference, val)
+    if success and preference in _SONG_SERVER_KEYS:
+        # Songs may be made now that could not be before.
+        k.prepare_library()
+    if success and preference == "make_songs_for_others":
+        k.song_host.get_ready()
     if success and preference not in PreferenceManager.SECRETS:
         broadcast_event("preferences_update", {"key": preference, "value": val})
         if preference == "guide_vocals":

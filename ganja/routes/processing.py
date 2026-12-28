@@ -67,6 +67,15 @@ def status():
     return jsonify(progress)
 
 
+@processing_bp.route("/api/processing/server")
+def song_server():
+    """The song server and whether it can take jobs, asked now; null if none is set."""
+    server = get_karaoke_instance().song_server
+    if server.is_set:
+        server.check()
+    return jsonify(server.describe())
+
+
 @processing_bp.route("/api/processing/cancel", methods=["POST"])
 def cancel():
     """Stop processing a song, or take it out of the queue."""

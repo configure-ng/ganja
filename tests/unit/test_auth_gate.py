@@ -49,6 +49,12 @@ EXPECTED_PUBLIC_ENDPOINTS = {
     "settings.settings",
     "singers_api.rename_singer",
     "singers_api.set_favourite",
+    # For another Ganja, which shows a key of its own (test_song_server.py).
+    "song_server.fetch",
+    "song_server.ready",
+    "song_server.run_job",
+    "song_server.send",
+    "song_server.warm",
     "splash.get_score",
     "splash.get_score_phrases",
     "splash.splash",

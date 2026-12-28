@@ -48,6 +48,11 @@ class PreferenceManager:
         "guide_vocals": 0.0,
         # Lets lyrics be picked from Genius on the processing page.
         "genius_token": "",
+        # Another Ganja that runs the AI models for this one, and the key it wants
+        # (song_server.py); and whether this one does so for others (song_host.py).
+        "song_server_address": "",
+        "song_server_key": "",
+        "make_songs_for_others": False,
         "autoplay": True,
         "limit_user_songs_by": 0,
         "enable_fair_queue": False,
@@ -85,7 +90,7 @@ class PreferenceManager:
     }
 
     # Kept out of logs and never broadcast to the room's screens.
-    SECRETS = frozenset({"genius_token"})
+    SECRETS = frozenset({"genius_token", "song_server_key"})
 
     def __init__(self, config_file_path: str = "config.ini", target: object | None = None) -> None:
         """Initialize with config path and optional target object to sync.

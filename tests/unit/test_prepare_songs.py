@@ -123,6 +123,7 @@ def test_a_karaoke_song_plays_on_a_plain_background_with_its_karaoke_track(scree
     k = MagicMock()
     k.screens_mix_vocals = screens_mix
     k.db.is_karaoke.return_value = True
+    k.processing_manager.plays_as_is.return_value = False
     stems = k.processing_manager.karaoke_track.return_value
     k.preferences.get_or_default.return_value = 0.25
 
@@ -135,6 +136,7 @@ def test_a_karaoke_song_plays_on_a_plain_background_with_its_karaoke_track(scree
 def test_a_karaoke_song_with_no_vocals_keeps_its_audio_and_one_as_is_its_video():
     k = MagicMock()
     k.db.is_karaoke.return_value = True
+    k.processing_manager.plays_as_is.return_value = False
     k.processing_manager.karaoke_track.return_value = None
     k.lyrics_manager.state.return_value = {"status": "found", "mode": "on"}
     assert Karaoke._karaoke_version(k, "/songs/a.mp4").tracks is None
@@ -144,6 +146,14 @@ def test_a_karaoke_song_with_no_vocals_keeps_its_audio_and_one_as_is_its_video()
     assert Karaoke._karaoke_version(k, "/songs/a.mp4") is None
 
     k.db.is_karaoke.return_value = False
+    assert Karaoke._karaoke_version(k, "/songs/a.mp4") is None
+
+
+def test_a_song_that_cannot_be_made_now_plays_with_its_own_video():
+    k = MagicMock()
+    k.db.is_karaoke.return_value = True
+    k.processing_manager.plays_as_is.return_value = True
+
     assert Karaoke._karaoke_version(k, "/songs/a.mp4") is None
 
 

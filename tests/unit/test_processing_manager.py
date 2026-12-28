@@ -12,6 +12,7 @@ from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.karaoke_file import KARAOKE_FILE, VOCALS_FILE
 from ganja.lib.processing_manager import Part, ProcessingLog, ProcessingManager
 from ganja.lib.processing_problem import Problem
+from ganja.lib.song_server import ServerState, SongServer
 from ganja.pipeline.context import PipelineCancelled
 from ganja.pipeline.stages.results import WrongLyrics
 from ganja.pipeline.workers.protocol import WorkerDied
@@ -63,10 +64,16 @@ class _Room:
         self.charts = charts
         self.spawned = []
         self.files = tmp_path / "files"
+        self.server_address = ""
+        self.now = 0.0
+        self.server = SongServer(
+            address=lambda: self.server_address, key=lambda: "", clock=lambda: self.now
+        )
         self.manager = ProcessingManager(
             db=self.db,
             events=self.events,
             workers=_Workers(),
+            song_server=self.server,
             genius=lambda: None,
             get_now_playing=lambda: self.playing,
             get_duration=lambda path: 200,
@@ -741,6 +748,60 @@ def test_a_song_is_ready_to_sing_once_processed(tmp_path):
     room.work()
     assert during == [False]
     assert room.manager.is_ready_to_sing(SONG)
+
+
+def _server_away(room):
+    """Set a song server that has not answered for a while."""
+    room.server_address = "192.168.0.5"
+    room.server._found(ServerState.AWAY)
+    room.now += 60
+
+
+def test_a_song_the_server_is_away_for_plays_as_it_is(tmp_path):
+    room = _Room(tmp_path)
+    room.manager.request(SONG)
+    assert not room.manager.is_ready_to_sing(SONG)
+
+    _server_away(room)
+
+    assert room.manager.is_ready_to_sing(SONG) and room.manager.plays_as_is(SONG)
+    assert room.manager.progress()["server"]["state"] == "away"
+    room.server._found(ServerState.OK)
+    assert not room.manager.is_ready_to_sing(SONG) and not room.manager.plays_as_is(SONG)
+
+
+def test_a_karaoke_song_to_be_made_again_plays_as_before_while_the_server_is_away(tmp_path):
+    room = _Room(tmp_path)
+    room.manager.request(SONG)
+    room.work()
+    room.manager.reprocess(SONG)
+    assert room.manager.karaoke_track(SONG) is None
+
+    _server_away(room)
+
+    assert room.manager.is_ready_to_sing(SONG) and not room.manager.plays_as_is(SONG)
+    assert room.manager.karaoke_track(SONG)
+
+
+def test_waiting_for_the_server_does_not_count_as_the_time_a_song_takes(tmp_path):
+    room = _Room(tmp_path)
+    learned = []
+    room.manager._rates.learn = lambda took, seconds: learned.append(took)
+    separate = room.manager._separate.effect
+
+    def wait_first(ctx):
+        room.server.waits += 1
+        separate(ctx)
+
+    room.manager._separate.effect = wait_first
+    room.manager.request(SONG)
+    room.work()
+    assert room.manager.status(SONG) == "ready" and not learned
+
+    room.manager._separate.effect = separate
+    room.manager.request(OTHER)
+    room.work()
+    assert len(learned) == 1
 
 
 def test_a_song_only_waiting_for_its_chart_is_ready_to_sing(tmp_path):

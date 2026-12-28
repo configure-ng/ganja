@@ -48,6 +48,7 @@ Ganja is a modified version of [PiKaraoke](https://github.com/vicwomg/pikaraoke)
 - [Lyrics](#lyrics-for-videos-without-them)
 - [Note guide](#note-guide-and-note-charts)
 - [Karaoke tracks](#karaoke-tracks-from-ordinary-songs)
+- [A song server](#a-song-server-for-a-small-computer)
 - [Adding many songs](#adding-many-songs-at-once)
 - [Sharing songs](#sharing-songs)
 - [Docker](#docker-instructions)
@@ -229,6 +230,18 @@ The add-on is optional because it is large: the models are a 5.2 GB download, an
 
 The lyric timing is ported from [kagebarton's PiKaraoke fork](https://github.com/kagebarton/pikaraoke). The lead singer is told from the backing vocals by [becruily's karaoke model](https://huggingface.co/becruily/mel-band-roformer-karaoke), which is downloaded with the first note chart and may not be used commercially.
 
+## A song server for a small computer
+
+A small PC or Raspberry Pi can run everything guests see (the TV, the phones, the queue, the mics and the scores) while another Ganja on your network, on a computer with a graphics card, makes the songs. The small one then needs no AI add-on. A computer that does both needs none of this.
+
+1. On the computer with the graphics card, install Ganja with the AI add-on (or use the [NVIDIA Docker image](#docker-instructions)). Under **Settings > Karaoke tracks and note charts**, turn on **Make songs for another Ganja**. It downloads the models if they are missing, and shows a key.
+2. On the small computer, install Ganja without the add-on. In the same place in its settings, enter the other computer's address as **Song server** (`192.168.0.5`, or `192.168.0.5:5556` if its port is not 5555) and the **Song server key**. It says at once whether it is connected.
+
+- The songs, the lyrics and the play history stay on the small computer. Only sound goes over, about 200 MB for a four-minute song, so connect it by cable if you can.
+- If the song server is off or restarting, songs wait on the **Processing** page and go on once it is back, losing only the step they were at. A song whose turn comes meanwhile plays with its own video and sound.
+- Run the same version of Ganja on both. The settings say so if one has to be updated.
+- The connection is not encrypted: use it at home, not over the internet.
+
 ## Adding many songs at once
 
 **Add many songs**, a link on the **Add New** page for the host, takes a list: a song on each line, or an uploaded text or JSON file. Each song is looked up on YouTube, and nothing is downloaded until you have seen the matches and pressed the button.
@@ -292,6 +305,8 @@ Files are written as user 1000 and group 1000; set `PUID` and `PGID` to change t
 3. On the **Docker** tab, choose **Add Container**, pick **Ganja** under **Template**, check the two folders and press **Apply**.
 
 4. Open `http://<UNRAID_IP>:5555`, and put `http://<UNRAID_IP>:5555/splash` on the TV from any computer's browser. The first song waits for the models to download.
+
+To have it make songs for a smaller computer at the TV instead, see [A song server](#a-song-server-for-a-small-computer).
 
 Without an NVIDIA card, change the repository to `ghcr.io/configure-ng/ganja:latest` and empty **Extra Parameters** (in the advanced view): songs play, but karaoke tracks are not made.
 

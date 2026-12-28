@@ -312,6 +312,9 @@ def test_preference_manager_defaults_exist():
         "note_guide",
         "guide_vocals",
         "genius_token",
+        "song_server_address",
+        "song_server_key",
+        "make_songs_for_others",
     }
 
     assert set(PreferenceManager.DEFAULTS.keys()) == expected_keys

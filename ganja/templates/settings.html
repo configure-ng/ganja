@@ -67,6 +67,12 @@
 				});
 			}
 			if ($("#make-all-charts").length) showChartProgress();
+			function showSongServer() {
+				$.get("{{ url_for('processing.song_server') }}").done(function (server) {
+					$("#song-server-state").text(server ? server.explanation : "");
+				});
+			}
+			if ($("#song-server").val()) showSongServer();
 			$("#make-all-charts").click(function () {
 				$.post("{{ url_for('notes.make_all') }}").done(function (result) {
 					// {# MSG: Notification after queueing songs to get ready (karaoke track, note chart); %(count)s is the number of songs. #}
@@ -89,6 +95,8 @@
 					"val": val
 				})
 				.done(function(data) {
+					if (pref == "song_server_address" || pref == "song_server_key") showSongServer();
+					if (pref == "make_songs_for_others") $("#song-host-key").toggleClass("is-hidden", val != "True");
 					// The language is chosen on every request, and it is in the menus
 					// and the strings base.html hands to scripts as well as this page,
 					// so a full reload is what shows it.
@@ -725,6 +733,40 @@
 					<a id="make-all-charts" class="button is-wide">{% trans %}Finish getting karaoke songs ready{% endtrans %}</a>
 					<p id="chart-progress" class="hint"></p>
 				</div>
+				{% endif %}
+				{% if admin %}
+				<div class="setting">
+					<label for="song-server">
+						{# MSG: Label for the address of another computer running Ganja, which does the heavy work of making songs karaoke for this one. #} {% trans %}Song server{% endtrans %}
+						{# MSG: Help text under the song server's address. #}
+						<span class="hint">{% trans %}Optional: the address of another Ganja with the AI add-on, like 192.168.0.5. It makes songs karaoke for this one, which then needs no add-on. Only for your own network.{% endtrans %}</span>
+					</label>
+					<input id="song-server" class="user-preference-input input" type="text" autocomplete="off" data-pref="song_server_address" data-start-value="{{ song_server_address }}" value="{{ song_server_address }}" />
+				</div>
+				<div class="setting">
+					<label for="song-server-key">
+						{# MSG: Label for the code that lets this Ganja use the song server. #} {% trans %}Song server key{% endtrans %}
+						{# MSG: Help text under the song server's key: where to find it. #}
+						<span class="hint">{% trans %}Shown in the settings of the other Ganja.{% endtrans %}</span>
+						<span id="song-server-state" class="hint"></span>
+					</label>
+					<input id="song-server-key" class="user-preference-input input" type="password" autocomplete="off" data-pref="song_server_key" data-start-value="{{ song_server_key }}" value="{{ song_server_key }}" />
+				</div>
+				{% if has_addon %}
+				<label class="setting">
+					<span>
+						{# MSG: Checkbox label for lending this computer's AI models to another Ganja. #} {% trans %}Make songs for another Ganja{% endtrans %}
+						{# MSG: Help text under the setting that lends this computer's AI models to another Ganja. #}
+						<span class="hint">{% trans %}Lets a Ganja on your network, on a small computer say, have its songs made karaoke here. Enter this address and key in its settings.{% endtrans %}</span>
+					</span>
+					<input id="pref-make-songs-for-others" type="checkbox" class="user-preference-checkbox switch" data-pref="make_songs_for_others" {% if make_songs_for_others == True %}checked{% endif %}>
+				</label>
+				<div id="song-host-key" class="setting {% if not make_songs_for_others %}is-hidden{% endif %}">
+					{# MSG: Label of the code to enter in the other Ganja's settings. #}
+					<span>{% trans %}Key for the other Ganja{% endtrans %}</span>
+					<code>{{ song_host_key }}</code>
+				</div>
+				{% endif %}
 				{% endif %}
 				{% if not karaoke_available %}
 				<div class="setting is-block">

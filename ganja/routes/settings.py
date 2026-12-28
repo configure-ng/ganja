@@ -47,6 +47,13 @@ def settings():
         karaoke_available=k.processing_manager.available,
         guide_vocals=round(k.preferences.get_or_default("guide_vocals") * 100),
         genius_token=k.preferences.get_or_default("genius_token") if is_admin() else "",
+        song_server_address=(
+            k.preferences.get_or_default("song_server_address") if is_admin() else ""
+        ),
+        song_server_key=k.preferences.get_or_default("song_server_key") if is_admin() else "",
+        has_addon=k.workers.has_addon,
+        make_songs_for_others=k.song_host.is_on,
+        song_host_key=k.song_host.key if is_admin() and k.workers.has_addon else "",
         hide_notifications=k.hide_notifications,
         show_splash_clock=k.show_splash_clock,
         hide_url=k.hide_url,

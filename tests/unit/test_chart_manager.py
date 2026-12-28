@@ -158,15 +158,6 @@ def test_a_played_song_not_yet_looked_up_waits_for_the_lookup(room):
     assert room.made == []
 
 
-def test_the_add_on_check_is_cheap_and_cached(tmp_path):
-    calls = []
-    room = _Room(tmp_path)
-    room.manager._available = lambda: calls.append(1) or True
-
-    assert room.manager.available and room.manager.available
-    assert calls == [1]
-
-
 def test_a_refused_download_is_tried_again(monkeypatch):
     answers = iter([None, None, "/tmp/original.webm"])
     monkeypatch.setattr(cm, "download_audio", lambda *a, **k: next(answers))
