@@ -1,5 +1,6 @@
 """Tests for `ganja download-models`, with the downloads themselves faked."""
 
+import threading
 import time
 
 import pytest
@@ -42,13 +43,26 @@ def test_the_progress_counts_a_model_still_on_its_way(monkeypatch, folder, capsy
 
 def test_a_model_that_fails_does_not_stop_the_others(monkeypatch, folder, capsys):
     def fail():
-        raise RuntimeError("no connection")
+        raise KeyError("no connection")  # as torch does, turned away by GitHub
 
     _fake(monkeypatch, fail, lambda: (folder / "b.pt").write_bytes(bytes(300)))
 
     assert download_models_command([]) == 1
     assert (folder / "b.pt").exists()
     assert "no connection" in capsys.readouterr().out
+
+
+def test_the_skip_button_stops_a_download_that_hangs(monkeypatch, folder, tmp_path):
+    ended = threading.Event()
+    monkeypatch.setattr(download_models, "_STOP_S", 0.05)
+    monkeypatch.setattr(download_models, "interrupt_main", lambda: None)  # unheeded
+    monkeypatch.setattr(download_models.os, "_exit", lambda code: ended.set())
+    (tmp_path / "skip").touch()
+    _fake(monkeypatch, lambda: ended.wait(10))
+
+    download_models_command(["--stop-file", str(tmp_path / "skip")])
+
+    assert ended.is_set()
 
 
 def test_the_installers_skip_button_stops_it(monkeypatch, folder, tmp_path, capsys):

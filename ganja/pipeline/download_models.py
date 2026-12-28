@@ -7,7 +7,6 @@ download them here too, so they check each file, there or new, as they always do
 """
 
 import argparse
-import http.client
 import logging
 import os
 import socket
@@ -38,6 +37,8 @@ _SIZES = {
 }
 # A connection that sends nothing for this long is given up on.
 _TIMEOUT_S = 60
+# A download told to stop has this long to end by itself.
+_STOP_S = 5
 
 
 class _Progress:
@@ -67,6 +68,9 @@ class _Progress:
             self._show()
             if self._stop_file and os.path.exists(self._stop_file):
                 interrupt_main()
+                # Which waits for the next bytes, and a dead connection has none.
+                if not self._done.wait(_STOP_S):
+                    os._exit(1)
                 return
 
     def _show(self) -> None:
@@ -140,7 +144,7 @@ def download_models_command(argv: list[str]) -> int:
             for download in _downloads(folder):
                 try:
                     download()
-                except (OSError, RuntimeError, http.client.HTTPException) as e:
+                except Exception as e:  # the libraries raise all sorts, and the rest may do
                     failures.append(e)
     except KeyboardInterrupt:
         print("Skipped. The rest downloads with the first song.")
