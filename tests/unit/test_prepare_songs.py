@@ -58,7 +58,10 @@ def test_a_song_downloaded_as_is_is_left_as_it_is():
 
     Karaoke.register_downloaded_song(k, "/songs/a.mp4", "abcdefghijk")
 
-    k.song_manager.register_download.assert_called_once_with("/songs/a.mp4")
+    # pylint, depending on how it splits its work, takes the mock for the real method.
+    k.song_manager.register_download.assert_called_once_with(  # pylint: disable=no-member
+        "/songs/a.mp4"
+    )
     k.db.set_karaoke.assert_not_called()
     k.prepare_song.assert_not_called()
     k.lyrics_manager.request.assert_not_called()

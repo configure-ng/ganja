@@ -79,8 +79,16 @@ class _Worker:
 
 class _Workers:
     def __init__(self, stem=None, whisper=None):
-        self.stem = _Worker({"notes": {"notes": [], "free": []}} | (stem or {}))
+        self.stem = _Worker(
+            {"notes": {"notes": [], "free": []}, "separate": _broken} | (stem or {})
+        )
         self.whisper = _Worker(whisper or {})
+
+
+@pytest.fixture(autouse=True)
+def no_ffmpeg(monkeypatch):
+    """The song is not decoded for its chart: there is none, nor ffmpeg on GitHub."""
+    monkeypatch.setattr(results, "to_wav", lambda source, wav, *args: wav.touch())
 
 
 @pytest.fixture
