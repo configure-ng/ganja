@@ -1,5 +1,65 @@
 # Changelog
 
+## 0.2.0 (2026-12-28)
+
+### Features
+
+- have another Ganja on the network make the songs
+- show who sings which line of a duet, and on which mic
+- download the AI models as the last step of an install
+- download a better lead vocals model with the first chart
+- chart the lead singer alone where a choir sings along
+- give each singer of a duet a colour
+- change guide vocals as the song plays
+- leave background vocals and free sections out of the note chart
+- make picking a song's lyrics simpler
+
+### Bug Fixes
+
+- give a duet made before its singers were told apart its colours
+- play a karaoke file as it was, without sending its stems to the TV
+- keep a duet's mic tags apart while both are sung into
+- leave nothing big behind when a hung model download is skipped
+- start the Docker image when PUID is 0 rather than loop
+- let Skip end a model download that hangs, and one failure not stop the rest
+- keep the karaoke track of a song with its lyrics off when a remake is cancelled
+- remake the notes of a song whose lyrics were moved, with all of the lead
+- tell singers from shouts, and read Genius headings that name both
+- turn down lyrics that are another song's
+- fail a song that has no usable lyrics, and say why
+- take lyrics in Japanese script over romaji
+- leave out notes heard far below a chord that nobody sings
+- go on when none of the lyrics could be aligned
+- keep a short word where it leads into the singing after a pause
+- move a line timed in a silence onto the singing beside it
+- do not take a long intro or solo for reverb
+- keep a word sung in turn from passing the one after it
+- suggest new names for songs in Japanese and other scripts
+- light up two lines put on the same singing in turn, not together
+- stop AMD cards garbling the speech model as it is loaded
+- prefer lyrics whose lines are all in letters the singer can read
+- turn the screensaver on and off while the TV is up
+- close with a browser that hangs, and send a long song to its end
+- skip the song on screen, not the next singer's, and say when a tap fails
+- refuse settings the app cannot work with, and tidy what testing turned up
+- make the note chart again along with redone lyrics
+- keep going when one part of the app fails
+- keep a song's note chart when making a new one fails
+- leave a line's words where they were heard when its first starts early
+- survive a failure at any step of making a song karaoke
+- chart the notes of sung harmonies
+- keep the lyrics when refining their timing fails
+- reconnect a mic whose sound comes through with gaps
+- finish a song when the graphics card crashes
+- listen again to singing that came back garbled
+- leave lines heard clearly where they are sung
+- keep the mic's delay low without shrinking the sound buffer
+- ask before replacing a ganja command the installer did not make
+
+### Documentation
+
+- say what the note chart leaves out
+
 ## 0.1.0 (2026-12-27)
 
 ### Features
