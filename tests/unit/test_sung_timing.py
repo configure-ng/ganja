@@ -55,6 +55,17 @@ def test_a_word_timed_across_a_pause_starts_where_the_singing_resumes():
     assert (line["start"], line["end"]) == (1.16, pytest.approx(7.52))
 
 
+def test_two_lines_put_on_the_same_singing_take_turns():
+    """Bohemian Rhapsody's "Ooh" and "Ooh, yeah" lit up together."""
+    ooh = _line(("Ooh", 4.96, 6.6))
+    yeah = _line(("Ooh,", 3.0, 5.2), ("yeah", 6.66, 7.5))
+
+    fit_to_singing([ooh, yeah], NOTES)
+
+    assert _timings(ooh) == [("Ooh", 4.96, 6.6)]
+    assert _timings(yeah) == [("Ooh,", 6.6, 6.66), ("yeah", 6.66, 7.52)]
+
+
 def test_a_word_ending_in_a_pause_ends_where_the_singing_stopped():
     line = _line(("好きさ", 1.2, 4.0))
 
