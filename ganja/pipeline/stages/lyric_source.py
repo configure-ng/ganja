@@ -117,6 +117,7 @@ class LyricSourceStage:
         genius: Callable[[], GeniusClient],
         get_duration: Callable[[str], float | None],
         language: Callable[[StageContext], str],
+        name_singers: Callable[[str, list[str]], dict | None] = lambda song, lines: None,
         fetch_captions: Callable[[str, str, str], str | None] = download_captions,
         fetch_auto_captions: Callable[[str, str], str | None] = download_auto_captions,
     ) -> None:
@@ -125,6 +126,8 @@ class LyricSourceStage:
         self._get_duration = get_duration
         # The language sung (lyric_align.sung_language): captions are fetched in it.
         self._language = language
+        # Published lyrics with the same words that name a duet's singers, as a row.
+        self._name_singers = name_singers
         self._fetch_captions = fetch_captions
         self._fetch_auto_captions = fetch_auto_captions
 
@@ -143,9 +146,6 @@ class LyricSourceStage:
     def _choose(self, ctx: StageContext) -> LyricSheet | None:
         song = str(ctx.song_path)
         choice = ctx.lyrics_choice or {}
-        row = self._db.get_lyrics(song)
-        stored = self._stored_sheet(row)
-
         if "genius" in choice:
             sheet = self._genius_sheet(song, int(choice["genius"]))
             if sheet is not None:
@@ -153,6 +153,7 @@ class LyricSourceStage:
         source = choice.get("source")
         if source == "transcribe":
             return None
+        stored = self._published_sheet(ctx)
         if source == "lrclib":
             return stored
         try:
@@ -174,6 +175,23 @@ class LyricSourceStage:
                 captions.singers = stored.singers
             return captions
         return stored
+
+    def _published_sheet(self, ctx: StageContext) -> LyricSheet | None:
+        """The LRCLIB lyrics the song has, or for one timed before without its
+        singers, ones that name them (``published``, a row to keep beside the new)."""
+        song = str(ctx.song_path)
+        row = self._db.get_lyrics(song)
+        stored = self._stored_sheet(row)
+        if stored is None or stored.parts:
+            return stored
+        if "method" not in json.loads(row["lyrics"]).get("source", {}):
+            return stored  # just looked up
+        named = self._name_singers(song, stored.lines)
+        if named is None:
+            return stored
+        logging.info("Lyrics: found the same with a duet's singers named")
+        ctx.artifacts["published"] = named
+        return self._stored_sheet(named)
 
     def _stored_sheet(self, row: dict | None) -> LyricSheet | None:
         rows = lrclib_lines(row)

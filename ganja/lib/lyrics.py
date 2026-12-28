@@ -188,11 +188,14 @@ def _with_singers(entry: dict) -> dict:
         if (
             _length_gap(other, entry.get("duration")) <= _UNNAMED_SINGERS_GAP_S
             and _names_singers(other)
-            and difflib.SequenceMatcher(None, words, _all_words(other), False).ratio()
-            >= _SAME_WORDS
+            and _same_words(words, _all_words(other))
         ):
             return other
     return entry
+
+
+def _same_words(a: str, b: str) -> bool:
+    return difflib.SequenceMatcher(None, a, b, False).ratio() >= _SAME_WORDS
 
 
 def _all_words(entry: dict) -> str:
@@ -583,6 +586,26 @@ class LyricsManager:
             logging.warning(f"Lyrics: could not look for others: {e}")
             return
         self._store(song_path, found)
+
+    def name_singers(self, song_path: str, lines: list[str]) -> dict | None:
+        """For a song with these published lyrics, ones that name a duet's singers
+        too, as a lyrics row not stored; None if there are none. A song made before
+        singers were told apart has its lyrics without them."""
+        query = self._get_query(song_path, self._db.get_lyrics(song_path) or {})
+        duration = self._get_duration(song_path)
+        try:
+            entry = pick_entry(_ask_lrclib(query_lrclib, query), query, duration)
+            entry = entry and _with_singers(entry)
+            if entry is None or not _names_singers(entry):
+                return None
+            words = "".join(c for line in lines for c in line if c.isalnum())
+            if not _same_words(words, _all_words(entry)):
+                return None
+            found = self._find(song_path, query, duration, self._run, entry["id"])
+        except LrclibUnavailable as e:
+            logging.warning(f"Lyrics: could not look for a duet's singers: {e}")
+            return None
+        return {"lyrics": found.lyrics, "offset": found.offset} if found else None
 
     def _changed(self, song_path: str) -> None:
         if song_path == self._get_now_playing():

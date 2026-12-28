@@ -155,6 +155,7 @@ class ProcessingManager:
         queue_position: Callable[[str], int | None] = lambda song: None,
         is_looking_up: Callable[[str], bool] = lambda song: False,
         replace_wrong_lyrics: Callable[[str, str], None] = lambda song, heard: None,
+        name_singers: Callable[[str, list[str]], dict | None] = lambda song, lines: None,
         files_dir: Callable[[int], str] = get_song_files_directory,
         config: PipelineConfig | None = None,
         spawn: Callable = spawn,
@@ -182,7 +183,11 @@ class ProcessingManager:
         self._separate = SeparateStage(workers.stem, self._config)
         self._lyric_stages = [
             LyricSourceStage(
-                db, genius, get_duration, language=lambda ctx: sung_language(workers, ctx)
+                db,
+                genius,
+                get_duration,
+                language=lambda ctx: sung_language(workers, ctx),
+                name_singers=name_singers,
             ),
             LyricAlignStage(workers, self._config, run=self._in_thread),
             FitToSingingStage(workers),

@@ -162,7 +162,7 @@ def test_lrclib_lines_are_read_in_video_time(db):
     assert lrclib_lines(db.get_lyrics(SONG)) == [list(line) for line in LRCLIB]
 
 
-def _source(db, captions=None, sung="en", auto=None):
+def _source(db, captions=None, sung="en", auto=None, name_singers=None):
     fetched = []
 
     def fetch(url, language, dest):
@@ -194,6 +194,7 @@ def _source(db, captions=None, sung="en", auto=None):
         language=language,
         fetch_captions=fetch,
         fetch_auto_captions=fetch_auto,
+        name_singers=name_singers or (lambda song, lines: None),
     )
     return stage, fetched
 
@@ -1087,3 +1088,55 @@ def test_a_duets_singers_reach_the_lyrics_and_the_chart(db, tmp_path):
     # The published lyrics keep their own numbering, for timing the song again.
     assert [line[2] for line in lrclib_lines(row)] == [[[0, 1]], [[0, 2]]]
     assert lrclib_singers(row) == ["Sandy", "Danny"]
+
+
+@pytest.mark.parametrize("choice", [None, {"source": "lrclib"}])
+def test_a_duet_made_before_its_singers_were_told_apart_gets_them_when_redone(db, tmp_path, choice):
+    timed = [
+        {"text": t, "start": s, "end": s + 1, "words": [{"word": t, "start": s, "end": s + 1}]}
+        for s, t in LRCLIB
+    ]
+    rows = [list(row) for row in LRCLIB]
+    db.set_lyrics(SONG, lyrics_json(timed, "lrclib", "lrclib+joint", "en", rows), 0.0)
+    named = build_lyrics([(t - 2.0, text) for t, text in LRCLIB])
+    for line in named["lines"]:
+        line["parts"] = [[0, 3]]
+    named["singers"] = ["Danny", "Sandy"]
+    row = {"lyrics": json.dumps(named), "offset": 2.0}
+    asked = []
+    source, _ = _source(db, name_singers=lambda song, lines: asked.append(song) or row)
+    ctx = _ctx(tmp_path, choice)
+
+    source.run(ctx)
+
+    sheet = ctx.artifacts["sheet"]
+    assert asked == [SONG] and sheet.singers == ["Danny", "Sandy"]
+    assert sheet.parts and lrclib_singers(ctx.artifacts["published"]) == ["Danny", "Sandy"]
+    # Cancelled now, the song keeps what it had.
+    assert not lrclib_singers(db.get_lyrics(SONG))
+
+
+def test_lyrics_just_looked_up_are_not_looked_up_again(db, tmp_path):
+    _store_lrclib(db)
+    source, _ = _source(db, name_singers=lambda song, lines: pytest.fail("looked up again"))
+
+    source.run(_ctx(tmp_path, {"source": "lrclib"}))
+
+
+@pytest.mark.parametrize(
+    "text, before, after",
+    [("夜に", "romaji", "romaji"), ("夜に", "off", "on"), ("Hello", "romaji", "on")],
+)
+def test_lyrics_made_again_stay_as_the_room_reads_them(db, tmp_path, text, before, after):
+    db.set_lyrics_display(SONG, before, 0.0)
+    ctx = _ctx(tmp_path)
+    ctx.artifacts["line_objects"] = [
+        {"text": text, "start": 0.0, "end": 1.0, "words": [{"word": text, "start": 0, "end": 1}]}
+    ]
+    ctx.artifacts["lyric_method"] = "transcribe"
+    ctx.artifacts["vocals_wav"] = tmp_path / "vocals.wav"
+    workers = _Workers(stem={"notes": {"notes": [[0.0, 1.0, 64.0]], "free": []}})
+
+    SaveLyricsStage(db, workers).run(ctx)
+
+    assert db.get_lyrics(SONG)["mode"] == after

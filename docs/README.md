@@ -204,7 +204,7 @@ In a duet, each singer has a colour for their words and notes: blue for the lowe
 
 With two mics on, the tags also say which mic takes which part: mic 1 the first, mic 2 the second. Sing into a mic before the first line and its tag lights up. To take each other's part, press **Swap** on the home page while the song plays: the tags and the colours of the mics' pitch lines change over, and stay so until another song plays. Either mic is scored on whichever part it sang best (or the whole song), so singing the other part costs nothing.
 
-Who sings what comes from the lyrics, for songs made karaoke tracks (below): some duets on LRCLIB, mostly Asian ones, name the singers, and Genius often does, if you pick its lyrics on the **Processing** page. A duet whose lyrics name nobody, or a song for three or more singers, shows in one colour. Songs made before this need their lyrics made again.
+Who sings what comes from the lyrics, for songs made karaoke tracks (below): some duets on LRCLIB, mostly Asian ones, name the singers, and Genius often does, if you pick its lyrics on the **Processing** page. A duet whose lyrics name nobody, or a song for three or more singers, shows in one colour. Japanese songs made before this get their singers by themselves when Ganja starts; make others again with the button beside them on the **Processing** page, or **Reprocess** in their menu under **Songs**.
 
 ## Karaoke tracks from ordinary songs
 

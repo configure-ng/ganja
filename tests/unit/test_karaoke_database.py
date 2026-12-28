@@ -1,5 +1,6 @@
 """Unit tests for KaraokeDatabase."""
 
+import json
 import os
 import sqlite3
 
@@ -109,7 +110,7 @@ class TestInit:
 
     def test_user_version(self, db):
         ver = db._conn.execute("PRAGMA user_version").fetchone()[0]
-        assert ver == 11
+        assert ver == 12
 
     def test_fresh_schema_has_the_new_v2_columns(self, db):
         assert _NEW_IN_V2 <= _song_columns(db._conn)
@@ -196,7 +197,7 @@ class TestSchemaV2Migration:
         db = KaraokeDatabase(legacy_db_path)
         ver = db._conn.execute("PRAGMA user_version").fetchone()[0]
         db.close()
-        assert ver == 11
+        assert ver == 12
 
     def test_existing_row_survives_with_nulls_in_the_new_columns(self, legacy_db_path):
         db = KaraokeDatabase(legacy_db_path)
@@ -345,7 +346,7 @@ class TestSchemaV3Migration:
         songs = {r[1] for r in db._conn.execute("PRAGMA table_info(songs)").fetchall()}
         version = db._conn.execute("PRAGMA user_version").fetchone()[0]
         db.close()
-        assert {"lyrics", "chart", "processing_status"} <= songs and version == 11
+        assert {"lyrics", "chart", "processing_status"} <= songs and version == 12
 
     def test_merged_into_references_a_singer(self, v2_db_path):
         db = KaraokeDatabase(v2_db_path)
@@ -807,6 +808,33 @@ class TestSchemaV6Migration:
         assert db.get_processing_status("/songs/a.mp4") is None
         db.set_processing_status("/songs/a.mp4", "ready")
         assert db.get_processing_status("/songs/a.mp4") == "ready"
+        db.close()
+
+
+class TestSchemaV12Migration:
+    """Japanese songs timed before duets had colours are timed again."""
+
+    @pytest.mark.parametrize(
+        "lyrics, origin, status",
+        [
+            ({"japanese": True, "lines": []}, "lrclib", "unfinished"),
+            ({"japanese": False, "lines": []}, "lrclib", "ready"),
+            ({"japanese": True, "lines": []}, "captions", "ready"),
+            ({"japanese": True, "lines": [{"parts": [[0, 1]]}]}, "lrclib", "ready"),
+        ],
+    )
+    def test_only_those_that_may_name_singers_anew(self, tmp_path, lyrics, origin, status):
+        path = str(tmp_path / "ganja.db")
+        db = KaraokeDatabase(path)
+        db.insert_songs([{"file_path": "/songs/a.mp4", "youtube_id": None, "format": "mp4"}])
+        lyrics["source"] = {"origin": origin, "method": f"{origin}+joint", "language": "ja"}
+        db.set_lyrics("/songs/a.mp4", json.dumps(lyrics), 0.0)
+        db.set_processing_status("/songs/a.mp4", "ready")
+        db._conn.execute("PRAGMA user_version = 11")
+        db.close()
+
+        db = KaraokeDatabase(path)
+        assert db.get_processing_status("/songs/a.mp4") == status
         db.close()
 
 

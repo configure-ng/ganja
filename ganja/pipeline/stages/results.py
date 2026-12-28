@@ -207,7 +207,7 @@ class SaveLyricsStage:
 
     def run(self, ctx: StageContext) -> None:
         sheet = ctx.artifacts.get("sheet")
-        row = self._db.get_lyrics(str(ctx.song_path))
+        row = ctx.artifacts.get("published") or self._db.get_lyrics(str(ctx.song_path))
         stored = lyrics_json(
             ctx.artifacts["line_objects"],
             sheet.origin if sheet else "transcribed",
@@ -225,10 +225,12 @@ class SaveLyricsStage:
         if share < _LEAST_SUNG:
             raise LyricsMismatch(f"the timed lines cover only {share:.0%} of the singing")
         song = str(ctx.song_path)
+        mode = (self._db.get_lyrics(song) or {}).get("mode")
         self._db.set_lyrics(song, stored, 0.0)
         # The vocals are gone from the music: shown by default, they are what
-        # there is to sing from.
-        self._db.set_lyrics_display(song, "on", 0.0)
+        # there is to sing from. Made again, they stay in romaji or kana.
+        kept = json.loads(stored)["japanese"] and mode in ("romaji", "kana")
+        self._db.set_lyrics_display(song, mode if kept else "on", 0.0)
         ctx.artifacts["lyrics_saved"] = True
 
 

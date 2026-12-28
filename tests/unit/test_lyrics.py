@@ -432,6 +432,31 @@ def test_readings_saved_by_an_older_version_are_read_again_once(tmp_path):
     assert room.manager.state(SONG)["version"] == version
 
 
+def test_the_singers_of_a_duet_made_before_are_found(tmp_path, monkeypatch):
+    room = _Room(tmp_path)
+    words = ["二人だけの空", "夜の空を見て", "もう一度だけ"] * 2
+    names = ["男", "女", "2人"] * 2
+    named = "".join(f"[00:{10 + i}.00]({n}) {w}\n" for i, (n, w) in enumerate(zip(names, words)))
+    plain = "".join(f"[00:{10 + i}.00]{w}\n" for i, w in enumerate(words))
+    entries = [_entry(f"query for {SONG}", id=8, lrc=named)]
+    monkeypatch.setattr(lyrics, "query_lrclib", lambda q: entries)
+
+    row = room.manager.name_singers(SONG, words)
+    assert room.picked == 8 and row == {"lyrics": room.found.lyrics, "offset": 7.5}
+    assert room.db.get_lyrics(SONG)["lyrics"] is None  # for the pipeline to keep once timed
+
+    assert room.manager.name_singers(SONG, ["another song's words altogether"]) is None
+    entries[:] = [_entry(f"query for {SONG}", lrc=plain)]
+    assert room.manager.name_singers(SONG, words) is None
+
+    def unavailable(query):
+        raise lyrics.LrclibUnavailable("down")
+
+    monkeypatch.setattr(lyrics, "sleep", lambda s: None)
+    monkeypatch.setattr(lyrics, "query_lrclib", unavailable)
+    assert room.manager.name_singers(SONG, words) is None
+
+
 def test_a_duets_parts_stay_swapped_until_another_song_plays(tmp_path):
     room = _Room(tmp_path)
     lines = [{"t": 1, "text": "a", "parts": [[0, 1]]}, {"t": 2, "text": "b", "parts": [[0, 2]]}]

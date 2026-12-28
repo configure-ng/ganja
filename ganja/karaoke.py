@@ -425,6 +425,7 @@ class Karaoke:
             queue_position=self._queue_position,
             is_looking_up=self.lyrics_manager.is_looking_up,
             replace_wrong_lyrics=self.lyrics_manager.replace_wrong,
+            name_singers=self.lyrics_manager.name_singers,
         )
         self.events.on("lyrics_looked_up", self.processing_manager.request)
         # The models load as the song downloads, ready for when it is here.

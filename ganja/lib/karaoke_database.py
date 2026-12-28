@@ -7,7 +7,7 @@ import threading
 from ganja.lib.get_platform import get_data_directory
 
 # Bump when the schema changes and add a branch to _migrate().
-_SCHEMA_VERSION = 11
+_SCHEMA_VERSION = 12
 
 # Columns added since 1.20.0: (the version that added it, table, column, type).
 _MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
@@ -318,6 +318,16 @@ class KaraokeDatabase:
                 self._conn.execute(
                     "UPDATE songs SET processing_status = NULL"
                     " WHERE processing_status = 'ready' AND lyrics IS NULL"
+                )
+            if from_version < 12 and "processing_status" in self._columns("songs"):
+                # Songs timed before a duet's singers were told apart are timed
+                # again, playable meanwhile. Only Japanese ones: hardly any other
+                # LRCLIB lyrics name the singers.
+                self._conn.execute(
+                    "UPDATE songs SET processing_status = 'unfinished'"
+                    " WHERE processing_status = 'ready'"
+                    " AND instr(lyrics, '\"japanese\": true') AND instr(lyrics, '\"lrclib+joint\"')"
+                    " AND NOT instr(lyrics, '\"parts\"')"
                 )
 
     def _columns(self, table: str) -> set[str]:
