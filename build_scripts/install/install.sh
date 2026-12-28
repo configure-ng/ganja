@@ -30,6 +30,24 @@ OS_TYPE="$(uname -s)"
 echo "--- Ganja Installer ---"
 echo "Detected OS: $OS_TYPE"
 
+# A "ganja" command that uv did not install, such as a link to a checkout, would
+# stop uv at the very end.
+REPLACE_COMMAND="n"
+GANJA_COMMAND="$(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin")/ganja"
+if { [ -e "$GANJA_COMMAND" ] || [ -L "$GANJA_COMMAND" ]; } && ! uv tool list 2>/dev/null | grep -q "^ganja "; then
+    echo "This computer already has a ganja command, which this installer did not put there:"
+    ls -l "$GANJA_COMMAND"
+    if [ "$CONFIRM" == "y" ]; then
+        echo "Replacing it leaves the copy of Ganja that a link points to, your songs and your settings alone."
+        read -p "Do you want to replace it? (y/n) " -r < /dev/tty
+        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+            echo "Nothing was changed. Run 'ganja' to use the one you have."
+            exit 1
+        fi
+    fi
+    REPLACE_COMMAND="y"
+fi
+
 # Determine packages to install
 PKGS_TO_INSTALL=()
 DISPLAY_PKGS=()
@@ -212,6 +230,7 @@ if [ "$LOCAL" == "y" ]; then SOURCE="."; else SOURCE="$PACKAGE_SOURCE"; fi
 # Not the newest Python: some libraries have no ready-made build for it until
 # months after it comes out, and fugashi does not build without MeCab.
 EXTRA_ARGS=(--python 3.13)
+if [ "$REPLACE_COMMAND" == "y" ]; then EXTRA_ARGS+=(--force); fi
 if [ "$AI" == "y" ]; then
     echo "Including the AI add-on..."
     if [ "$LOCAL" == "y" ]; then SOURCE=".[ai]"; else SOURCE="${PACKAGE_SOURCE/ganja @/ganja[ai] @}"; fi
