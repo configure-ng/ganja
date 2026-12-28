@@ -39,6 +39,7 @@ from ganja.pipeline.stages.results import (
     LyricsMismatch,
     NoteChartStage,
     SaveLyricsStage,
+    WrongLyrics,
     lyrics_json,
     show_untimed_lyrics,
     start_notes,
@@ -576,8 +577,8 @@ def _silent_wav(path, seconds=1.0):
     return path
 
 
-def _align(tmp_path, workers, sheet, seconds=1.0, **config):
-    ctx = _ctx(tmp_path)
+def _align(tmp_path, workers, sheet, seconds=1.0, choice=None, **config):
+    ctx = _ctx(tmp_path, choice)
     ctx.artifacts.update(sheet=sheet, vocals_wav=_silent_wav(tmp_path / "vocals.wav", seconds))
     LyricAlignStage(workers, PipelineConfig(**config), run=lambda f: f()).run(ctx)
     return ctx
@@ -746,6 +747,44 @@ def test_lyrics_mostly_not_found_in_the_vocals_fail(tmp_path):
 
     with pytest.raises(LyricsMismatch):
         _align(tmp_path, workers, sheet)
+
+
+HARBOUR = "the harbour lamps are burning low tonight and every boat is rocking in its sleep"
+KITCHEN = "coffee on the counter bread upon the shelf and the radio is singing to itself"
+
+
+def _another_songs(choice, tmp_path, origin="lrclib"):
+    """Time another song's lyrics, which the aligner spreads over the singing."""
+    text = f"{HARBOUR} i wrote your name in chalk along the pier"
+    heard = _words(*((w, i * 0.5, i * 0.5 + 0.4) for i, w in enumerate(text.split())))
+    placed = _words(*((w, i * 0.5, i * 0.5 + 0.4) for i, w in enumerate(KITCHEN.split())))
+    workers = _Workers(whisper={"language": "en", "align": placed, "transcribe": heard})
+    return _align(tmp_path, workers, sheet_from_lines([KITCHEN], origin), 12.0, choice)
+
+
+@pytest.mark.parametrize(
+    "choice, origin",
+    [
+        (None, "lrclib"),
+        (None, "captions"),
+        ({"lrclib_id": 7}, "lrclib"),
+        ({"genius": 9, "auto": True}, "genius"),
+        ({"genius": 9}, "lrclib"),  # Genius could not be reached
+    ],
+)
+def test_another_songs_lyrics_fail_though_they_fit_the_singing(tmp_path, choice, origin):
+    with pytest.raises(WrongLyrics):
+        _another_songs(choice, tmp_path, origin)
+
+
+@pytest.mark.parametrize(
+    "choice, origin",
+    [({"source": "lrclib"}, "lrclib"), ({"genius": 9}, "genius")],
+)
+def test_lyrics_someone_picked_are_taken_at_their_word(tmp_path, choice, origin):
+    ctx = _another_songs(choice, tmp_path, origin)
+
+    assert ctx.artifacts["line_objects"][0]["words"]
 
 
 def test_captions_are_shown_line_by_line_when_timing_them_failed(db, tmp_path):

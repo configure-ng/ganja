@@ -51,6 +51,7 @@ from ganja.pipeline.stages.results import (
     FitToSingingStage,
     NoteChartStage,
     SaveLyricsStage,
+    WrongLyrics,
     can_sing_from,
     show_untimed_lyrics,
     start_notes,
@@ -152,6 +153,7 @@ class ProcessingManager:
         available: Callable[[], bool] = addon_available,
         queue_position: Callable[[str], int | None] = lambda song: None,
         is_looking_up: Callable[[str], bool] = lambda song: False,
+        replace_wrong_lyrics: Callable[[str, str], None] = lambda song, heard: None,
         files_dir: Callable[[int], str] = get_song_files_directory,
         config: PipelineConfig | None = None,
         spawn: Callable = spawn,
@@ -171,6 +173,8 @@ class ProcessingManager:
         self._queue_position = queue_position
         # Whether a song's lyrics lookup has yet to end.
         self._is_looking_up = is_looking_up
+        # Drops lyrics that are not the words heard, for others if there are any.
+        self._replace_wrong_lyrics = replace_wrong_lyrics
         self._files_dir = files_dir
         self._spawn = spawn
         self._config = config or PipelineConfig()
@@ -588,6 +592,8 @@ class ProcessingManager:
             while self._is_looking_up(song_path) and not ctx.cancel.cancelled:
                 sleep(_LOOKUP_POLL_S)
         lyrics = self._run_optional(ctx, self._lyric_stages, "Lyrics")
+        if isinstance(ctx.artifacts.get("failure"), WrongLyrics):
+            lyrics = self._try_other_lyrics(ctx, song_path)
         if not ctx.artifacts.get("lyrics_saved"):
             show_untimed_lyrics(self._db, ctx)
         heard = ctx.artifacts.get("lyric_method") == "transcribe"
@@ -602,6 +608,23 @@ class ProcessingManager:
             self._notify()
         return lyrics
 
+    def _try_other_lyrics(self, ctx: StageContext, song_path: str) -> str | None:
+        """Time others in place of lyrics that turned out to be another song's:
+        LRCLIB's with the words heard, else the captions. The wrong ones are
+        gone, so failing those too, only what is heard is left."""
+        with ctx.cancel.activity(Phase.LYRICS):
+            self._replace_wrong_lyrics(song_path, ctx.artifacts["words_heard"])
+        ctx.artifacts["had_wrong_lyrics"] = True
+        ctx.lyrics_choice = None
+        # The language too: the song was taken for Japanese if the wrong lyrics were.
+        for stale in ("failure", "language", "sheet"):
+            ctx.artifacts.pop(stale, None)
+        lyrics = self._run_optional(ctx, self._lyric_stages, "Lyrics")
+        if isinstance(ctx.artifacts.get("failure"), WrongLyrics):
+            self._db.set_lyrics(song_path, None)
+            ctx.artifacts.pop("sheet", None)
+        return lyrics
+
     def _lyrics_problem(self, ctx: StageContext, song_path: str) -> Problem | None:
         """Why the song cannot be sung from its lyrics; None if it can. It then
         plays with its own video, so lyrics that are wrong are not shown over it."""
@@ -613,7 +636,8 @@ class ProcessingManager:
         self._db.set_lyrics_display(song_path, "off", row["offset"])
         if isinstance(ctx.artifacts.get("failure"), (WorkerError, WorkerDied)):
             return Problem.TIMING
-        return Problem.WRONG_LYRICS if row["lyrics"] else Problem.NO_WORDS
+        had_lyrics = row["lyrics"] or ctx.artifacts.get("had_wrong_lyrics")
+        return Problem.WRONG_LYRICS if had_lyrics else Problem.NO_WORDS
 
     def _make_chart(self, ctx: StageContext, song_path: str) -> str | None:
         """What became of the chart: 'found', 'missing' or 'failed'."""

@@ -155,6 +155,7 @@ class TestMatching:
         ({"lyrics": "auto", "lrclib_id": 7}, {"lrclib_id": 7}),
         ({"lrclib_id": 7}, {"source": "lrclib", "lrclib_id": 7}),
         ({"genius_id": 9}, {"genius": 9}),
+        ({"genius_id": 9, "lyrics": "auto"}, {"genius": 9, "auto": True}),
     ],
 )
 def test_only_lyrics_picked_by_hand_shut_out_the_captions(fields, choice):

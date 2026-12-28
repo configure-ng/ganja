@@ -109,7 +109,7 @@
 			const matched = video(row).lyrics;
 			if (matched) return { lyrics: "auto", lrclib_id: matched.lrclib_id, match: matched };
 			const genius = row.found.genius;
-			return genius ? { genius_id: genius.id, match: genius } : {};
+			return genius ? { lyrics: "auto", genius_id: genius.id, match: genius } : {};
 		}
 
 		function describeLyrics(lyrics, chosen) {
@@ -133,7 +133,7 @@
 		// Whether the lyrics matched by themselves may be wrong.
 		function isDoubtful(row, lyrics) {
 			if (row.picked) return false;
-			if (lyrics.genius_id || !lyrics.lrclib_id) return !row.song.genius_id && !lyrics.lyrics;
+			if (lyrics.genius_id || !lyrics.lrclib_id) return !row.song.genius_id && (!lyrics.lyrics || lyrics.lyrics === "auto");
 			if (!lyrics.match) return false;
 			const gap = lengthGap(lyrics.match, video(row));
 			return gap === null || gap > LENGTH_SLACK_S;

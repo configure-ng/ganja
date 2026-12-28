@@ -135,5 +135,6 @@ class StageContext:
     cancel: CancelToken
     # Lyrics someone picked: {"genius": id}, {"source": "captions"|"lrclib"|"transcribe"},
     # "lrclib" with the "lrclib_id" the lyrics lookup is to take, if one was picked.
+    # With "auto", the genius id was matched by name, not picked by hand.
     lyrics_choice: dict | None = None
     artifacts: dict[str, Any] = field(default_factory=dict)

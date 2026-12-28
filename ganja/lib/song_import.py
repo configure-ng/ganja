@@ -61,7 +61,7 @@ class SongSchema(Schema):
     artist = fields.String(load_default="", validate=validate.Length(max=_MAX_TEXT))
     url = fields.String(load_default=None, allow_none=True)
     karaoke = fields.Boolean(load_default=None, allow_none=True)
-    # "auto" goes with an lrclib_id matched here rather than picked by someone.
+    # "auto" goes with an lrclib_id or genius_id matched here rather than picked by someone.
     lyrics = fields.String(
         load_default=None,
         allow_none=True,
@@ -128,7 +128,8 @@ def _load_entry(number: int, entry: object) -> dict:
 def lyrics_choice(song: dict) -> dict | None:
     """A song's lyrics as the processing pipeline takes them (see StageContext)."""
     if song["genius_id"]:
-        return {"genius": song["genius_id"]}
+        choice = {"genius": song["genius_id"]}
+        return choice | {"auto": True} if song["lyrics"] == "auto" else choice
     if song["lrclib_id"]:
         choice = {"lrclib_id": song["lrclib_id"]}
         # Lyrics matched here still give way to the video's own captions when the

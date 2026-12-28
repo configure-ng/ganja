@@ -13,6 +13,7 @@ from ganja.lib.karaoke_file import KARAOKE_FILE, VOCALS_FILE
 from ganja.lib.processing_manager import Part, ProcessingLog, ProcessingManager
 from ganja.lib.processing_problem import Problem
 from ganja.pipeline.context import PipelineCancelled
+from ganja.pipeline.stages.results import WrongLyrics
 from ganja.pipeline.workers.protocol import WorkerDied
 
 SONG = "/songs/Fukai Mori - Do As Infinity---abcdefghijk.mp4"
@@ -54,6 +55,7 @@ class _Room:
         )
         self.events = EventSystem()
         self.processed = []
+        self.replaced = []
         self.events.on("song_processed", self.processed.append)
         self.playing = None
         self.looking_up = False
@@ -69,6 +71,7 @@ class _Room:
             get_now_playing=lambda: self.playing,
             get_duration=lambda path: 200,
             is_looking_up=lambda song: self.looking_up,
+            replace_wrong_lyrics=self.replace_wrong,
             display_name=lambda path: path.rsplit("/", 1)[-1],
             notify=lambda: None,
             is_enabled=lambda song: self.enabled,
@@ -104,6 +107,10 @@ class _Room:
             self.db.set_chart(str(ctx.song_path), None, "missing")
 
         self.manager._chart = _Stage(self.runs, "chart", chart)
+
+    def replace_wrong(self, song, heard):
+        self.replaced.append((song, heard))
+        self.db.set_lyrics(song, None)
 
     def work(self):
         """Run the background work spawned so far."""
@@ -272,6 +279,55 @@ def test_a_song_with_no_words_to_show_fails_and_says_why(tmp_path):
     recent = room.manager.progress()["recent"][0]
     assert (recent["status"], recent["error"]) == ("failed", why)
     assert [category for category, _ in told] == ["danger"] and why in told[0][1]
+
+
+def _wrong_lyrics(ctx):
+    ctx.artifacts.update(words_heard="what is sung", language="ja", sheet="wrong")
+    raise WrongLyrics("not the words heard")
+
+
+def test_another_songs_lyrics_give_way_to_others(room):
+    seen = []
+
+    def lyrics(ctx):
+        seen.append(dict(ctx.artifacts))
+        if len(seen) == 1:
+            _wrong_lyrics(ctx)
+        _timed(room)
+
+    room.manager._lyric_stages[0].effect = lyrics
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.replaced == [(SONG, "what is sung")]
+    assert len(seen) == 2 and "language" not in seen[1]  # heard anew
+    assert room.manager.status(SONG) == "ready" and room.manager.explanation(SONG) is None
+
+
+def test_with_only_wrong_lyrics_what_is_heard_is_written_down(room):
+    room.db.set_lyrics(SONG, json.dumps({"lines": [{"t": 1.0, "text": "wrong", "end": 9.0}]}))
+
+    def lyrics(ctx):
+        if ctx.lyrics_choice is None:
+            _wrong_lyrics(ctx)
+        _timed(room)
+
+    room.manager._lyric_stages[0].effect = lyrics
+    room.manager.request(SONG)
+    room.work()
+
+    assert [r[2] for r in room.runs if r[0] == "lyrics"] == [None, None, {"source": "transcribe"}]
+    assert room.manager.status(SONG) == "ready"
+
+
+def test_a_song_with_only_wrong_lyrics_fails_and_says_so(room):
+    room.manager._lyric_stages[0].effect = _wrong_lyrics
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.status(SONG) == "failed"
+    assert room.manager.explanation(SONG) == Problem.WRONG_LYRICS.explain()
+    assert not room.db.get_lyrics(SONG)["lyrics"]
 
 
 def test_lyrics_up_for_little_of_the_singing_fail_the_song_and_are_hidden(tmp_path):

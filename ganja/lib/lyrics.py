@@ -29,6 +29,7 @@ from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.lrclib import LrclibUnavailable, get_entry, parse_lrc, query_lrclib
 from ganja.lib.metadata_parser import normalize_for_comparison
 from ganja.lib.score_keeper import decode_audio
+from ganja.lib.word_match import are_words_of
 from ganja.lib.youtube_dl import download_audio, get_search_results
 
 JAPANESE_MODES = ["off", "on", "romaji", "kana"]
@@ -388,6 +389,27 @@ def find_lyrics(
     )
 
 
+def find_entry_heard(
+    queries: list[str],
+    duration: float | None,
+    heard: str,
+    run: Callable = lambda f, *args: f(*args),
+) -> dict | None:
+    """The LRCLIB entry with the words heard in a song's vocals, once the best
+    match by name turned out to be another song. Each half of a "title - artist"
+    query is searched too, as one of the two may be what misled the search."""
+    searches = queries + [half for query in queries for half in re.split(r"\s+-\s+", query)]
+    for search in dict.fromkeys(searches):
+        right = [
+            entry
+            for entry in _ask_lrclib(query_lrclib, search)
+            if run(are_words_of, [text for _, text in parse_lrc(entry["syncedLyrics"])], heard)
+        ]
+        if right:
+            return pick_entry(right, search, duration) or right[0]
+    return None
+
+
 def in_thread(f: Callable, *args):
     """Run CPU-bound work off the gevent loop, so the server keeps answering."""
     return get_hub().threadpool.apply(f, args)
@@ -420,6 +442,7 @@ class LyricsManager:
         notify: Callable[[], None],
         is_enabled: Callable[[str], bool] = lambda song: True,
         find: Callable[..., Found | None] = find_lyrics,
+        find_heard: Callable[..., dict | None] = find_entry_heard,
         spawn: Callable = spawn,
         run: Callable = in_thread,
         queue_position: Callable[[str], int | None] = lambda song: None,
@@ -433,6 +456,7 @@ class LyricsManager:
         self._notify = notify
         self._is_enabled = is_enabled
         self._find = find
+        self._find_heard = find_heard
         self._spawn = spawn
         self._run = run
         self._pending: list[str] = []
@@ -516,16 +540,40 @@ class LyricsManager:
             self._look_up(song_path)
             return
         self._picked.pop(song_path, None)
+        self._store(song_path, found)
+        if found is not None and picked is not None:
+            # Picked to be sung from, even if the song turns out to have no
+            # vocals for the pipeline to time them to.
+            self._db.set_lyrics_display(song_path, "on", found.offset)
+
+    def _store(self, song_path: str, found: Found | None) -> None:
         if found is None:
             self._db.set_lyrics(song_path, None)
-        else:
-            self._db.set_lyrics(song_path, found.lyrics, found.offset)
-            if found.original:
-                self._db.set_original(song_path, found.original, found.offset)
-            if picked is not None:
-                # Picked to be sung from, even if the song turns out to have no
-                # vocals for the pipeline to time them to.
-                self._db.set_lyrics_display(song_path, "on", found.offset)
+            return
+        self._db.set_lyrics(song_path, found.lyrics, found.offset)
+        if found.original:
+            self._db.set_original(song_path, found.original, found.offset)
+
+    def replace_wrong(self, song_path: str, heard: str) -> None:
+        """Drop lyrics that are another song's, for ones with the words heard if
+        there are any."""
+        row = self._db.get_lyrics(song_path)
+        if row is None:
+            return
+        self._store(song_path, None)
+        # By the file's name too: the metadata found may be the other song's.
+        queries = [self._get_query(song_path, row), self._get_query(song_path, {})]
+        duration = self._get_duration(song_path)
+        try:
+            entry = self._find_heard(queries, duration, heard, self._run)
+            if entry is None:
+                logging.info("Lyrics: no others found with the words heard")
+                return
+            found = self._find(song_path, queries[0], duration, self._run, entry["id"])
+        except LrclibUnavailable as e:
+            logging.warning(f"Lyrics: could not look for others: {e}")
+            return
+        self._store(song_path, found)
 
     def _changed(self, song_path: str) -> None:
         if song_path == self._get_now_playing():

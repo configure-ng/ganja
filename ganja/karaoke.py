@@ -423,6 +423,7 @@ class Karaoke:
             make_charts=lambda: bool(self.preferences.get_or_default("make_charts")),
             queue_position=self._queue_position,
             is_looking_up=self.lyrics_manager.is_looking_up,
+            replace_wrong_lyrics=self.lyrics_manager.replace_wrong,
         )
         self.events.on("lyrics_looked_up", self.processing_manager.request)
         # The models load as the song downloads, ready for when it is here.

@@ -43,6 +43,10 @@ class LyricsMismatch(Exception):
     """The lyrics do not match the singing well enough to sing from."""
 
 
+class WrongLyrics(LyricsMismatch):
+    """The lyrics are another song's: their words are not the ones heard."""
+
+
 def start_notes(workers: Workers, ctx: StageContext) -> Background:
     """Start pitch-tracking the vocals while their lyrics are found."""
     job = Background(lambda: _track_notes(workers, ctx, None))

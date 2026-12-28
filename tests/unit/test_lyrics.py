@@ -294,6 +294,7 @@ class _Room:
         self.playing = playing
         self.lookups = []
         self.notified = 0
+        self.heard_entry = None
         default = Found(
             lyrics=json.dumps({"japanese": True, "lines": [{"t": 1, "text": "夜"}]}), offset=7.5
         )
@@ -313,6 +314,7 @@ class _Room:
             get_duration=lambda path: 270,
             notify=self._notify,
             find=find,
+            find_heard=lambda queries, duration, heard, run: self.heard_entry,
             spawn=lambda f, *args: self.spawned.append((f, args)),
             run=lambda f, *args: f(*args),
         )
@@ -590,3 +592,39 @@ def test_lyrics_that_cannot_be_lined_up_are_still_found(monkeypatch):
     found = lyrics.find_lyrics(SONG, "q", None, lrclib_id=7)
 
     assert found.offset == 0.0 and not json.loads(found.lyrics)["aligned"]
+
+
+HEARD = "the harbour lamps are burning low tonight and every boat is rocking in its sleep"
+OTHERS = "coffee on the counter bread upon the shelf and the radio is singing to itself"
+
+
+def test_the_entry_with_the_words_heard_is_found_by_half_a_misleading_name(monkeypatch):
+    wrong = _entry("Harbour", "Someone", lrc=f"[00:10.00]{OTHERS}")
+    right = _entry("Harbour", "Band", lrc=f"[00:10.00]{HEARD}")
+    results = {"Harbour - Someone": [wrong], "Harbour": [wrong, right]}
+    monkeypatch.setattr(lyrics, "query_lrclib", lambda query: results.get(query, []))
+
+    heard = HEARD + " i wrote your name in chalk along the pier"
+
+    assert lyrics.find_entry_heard(["Harbour - Someone"], None, heard) is right
+    assert lyrics.find_entry_heard(["Someone"], None, heard) is None
+
+
+def test_another_songs_lyrics_are_replaced_by_those_heard(tmp_path):
+    room = _Room(tmp_path)
+    room.db.set_lyrics(SONG, "another song's", 3.0)
+    room.heard_entry = {"id": 42}
+
+    room.manager.replace_wrong(SONG, HEARD)
+
+    assert room.picked == 42
+    assert room.db.get_lyrics(SONG)["lyrics"] == room.found.lyrics
+
+
+def test_another_songs_lyrics_are_dropped_when_no_others_are_found(tmp_path):
+    room = _Room(tmp_path)
+    room.db.set_lyrics(SONG, "another song's", 3.0)
+
+    room.manager.replace_wrong(SONG, HEARD)
+
+    assert room.lookups == [] and room.db.get_lyrics(SONG)["lyrics"] is None

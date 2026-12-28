@@ -14,7 +14,8 @@ places each line from whichever of the two placed it best. Then, in turn:
   any left unplaced (ganja.lib.srt_prior).
 
 Each refinement keeps the last good result if it fails. Lyrics with times of
-their own fail if most lines are found nowhere. With no sheet, what
+their own fail if most lines are found nowhere, and any not picked by someone
+fail if their words are not the ones heard. With no sheet, what
 is sung is transcribed line by line. Sets ``line_objects`` (each line's text,
 start, end and words) and ``lyric_method``.
 """
@@ -40,11 +41,12 @@ from ganja.lib.windowed_realign import (
     span_align_lines,
     span_needs_realign,
 )
+from ganja.lib.word_match import are_words_of, words_heard
 from ganja.pipeline.config import DEREVERB_MODEL, PipelineConfig
 from ganja.pipeline.context import Phase, PipelineCancelled, StageContext
 from ganja.pipeline.stages.audio import run_ffmpeg
 from ganja.pipeline.stages.lyric_source import LyricSheet
-from ganja.pipeline.stages.results import LyricsMismatch, sung_notes
+from ganja.pipeline.stages.results import LyricsMismatch, WrongLyrics, sung_notes
 from ganja.pipeline.workers.calls import Workers, model_call
 from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
 
@@ -214,6 +216,13 @@ class LyricAlignStage:
         return words
 
     def _transcribe(self, ctx: StageContext, audio: Path, language: str) -> list[dict]:
+        """What is heard, word by word; once a run, whichever lyrics are tried."""
+        heard = ctx.artifacts.setdefault("transcribed", {})
+        if (audio, language) not in heard:
+            heard[audio, language] = self._listen(ctx, audio, language)
+        return heard[audio, language]
+
+    def _listen(self, ctx: StageContext, audio: Path, language: str) -> list[dict]:
         words = self._hear(
             ctx,
             lambda: self._call(
@@ -238,6 +247,7 @@ class LyricAlignStage:
             if retried is not None:
                 vocals, align_words, transcribe_words = retried
 
+        self._check_words(ctx, sheet, words_heard(transcribe_words, language))
         line_objects, stats = self._run(
             lambda: match_words_to_lines_joint_with_stats(
                 align_words,
@@ -283,6 +293,19 @@ class LyricAlignStage:
         if sheet.cues and placed < _LEAST_PLACED * len(sheet.lines):
             raise LyricsMismatch(f"only {placed} of {len(sheet.lines)} lines found in the vocals")
         return line_objects
+
+    def _check_words(self, ctx: StageContext, sheet: LyricSheet, heard: str) -> None:
+        """Fail on another song's lyrics, whatever their timing, unless someone picked them."""
+        ctx.artifacts["words_heard"] = heard
+        choice = ctx.lyrics_choice or {}
+        by_hand = choice.get("source") or ("genius" if "genius" in choice else None)
+        if sheet.origin == by_hand and not choice.get("auto"):
+            return
+        right = self._run(lambda: are_words_of(sheet.lines, heard))
+        if right is None:
+            logging.info("Lyrics: too little was heard to tell whether they are this song's")
+        elif not right:
+            raise WrongLyrics(f"the {sheet.origin} lyrics are not the words heard")
 
     def _both_passes(
         self, ctx: StageContext, sheet: LyricSheet, vocals: Path, language: str
