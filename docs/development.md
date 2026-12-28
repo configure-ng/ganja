@@ -96,6 +96,14 @@ uv run pytest
 
 If your change affects behavior, add or update tests to cover it. Mock external I/O and subprocess calls - don't rely on network access or file system side effects.
 
+If your change affects how lyrics are timed or notes are charted, make a few differing songs karaoke again and measure them against their singing, which takes the AI add-on:
+
+```bash
+uv run --no-sync python scripts/check_song_timing.py
+```
+
+It names the songs whose words or notes miss the singing, and changes nothing.
+
 ### Commit messages
 
 Commit messages must follow the commitlint format, `<type>: <description>`. See [this guide by arunkumarvallal](https://arunkumarvallal.medium.com/become-a-pro-at-commit-messages-using-commitlint-56dab86333b3) for the conventions.
