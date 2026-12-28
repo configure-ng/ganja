@@ -25,14 +25,16 @@ def start_notes(workers: Workers, ctx: StageContext) -> Background:
     return job
 
 
-def sung_notes(workers: Workers, ctx: StageContext) -> list[chart.Note]:
+def sung_notes(
+    workers: Workers, ctx: StageContext, phase: Phase | None = Phase.CHART
+) -> list[chart.Note]:
     """The notes the vocals sing, pitch-tracked once a run for the lyrics and the chart."""
     if "notes" not in ctx.artifacts:
         job = ctx.artifacts.pop("notes_job", None)
         if job is None:
-            rows = _track_notes(workers, ctx, Phase.CHART)
+            rows = _track_notes(workers, ctx, phase)
         else:
-            with ctx.cancel.activity(Phase.CHART):
+            with ctx.cancel.activity(phase):
                 rows = job.result()
         ctx.artifacts["notes"] = chart.from_rows(rows)
     return ctx.artifacts["notes"]

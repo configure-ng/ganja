@@ -4,6 +4,8 @@ With a lyric sheet, Whisper both force-aligns it to the vocals and, on its
 own, transcribes them; the joint matcher (ganja.lib.joint_match) then
 places each line from whichever of the two placed it best. Then, in turn:
 
+- Singing where no word was heard is listened to again, as a busy graphics
+  card can garble it.
 - A vocal washed in reverb starves the transcription, so when it yields too
   few words the vocal is de-reverbed and both passes run again.
 - Stretches between trusted lines that hold a doubtful one are re-aligned on
@@ -23,9 +25,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ganja.lib import japanese
+from ganja.lib.chart import Note
 from ganja.lib.joint_match import match_words_to_lines_joint_with_stats
 from ganja.lib.lyrics import in_thread
 from ganja.lib.srt_prior import apply_srt_prior
+from ganja.lib.sung_timing import sung_stretches, unheard_singing
 from ganja.lib.token_align import _normalize_token
 from ganja.lib.windowed_realign import (
     analyze_pass1,
@@ -39,7 +43,13 @@ from ganja.pipeline.config import DEREVERB_MODEL, PipelineConfig
 from ganja.pipeline.context import Phase, PipelineCancelled, StageContext
 from ganja.pipeline.stages.audio import run_ffmpeg
 from ganja.pipeline.stages.lyric_source import LyricSheet
+from ganja.pipeline.stages.results import sung_notes
 from ganja.pipeline.workers.calls import Workers, model_call
+from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
+
+# A graphics card shared with a game can garble half a minute of what is heard,
+# differently each time: how often to listen again for the words missed.
+_LISTEN_AGAIN = 3
 
 
 def regroup_words(words: list[dict], tokens: list[str]) -> list[dict]:
@@ -116,8 +126,12 @@ class LyricAlignStage:
             language = sung_language(self._workers, ctx)
 
         if sheet is None or not sheet.lines:
-            lines = self._call(
-                ctx, Phase.TRANSCRIBE, "transcribe_lines", audio=str(vocals), language=language
+            lines = self._hear(
+                ctx,
+                lambda: self._call(
+                    ctx, Phase.TRANSCRIBE, "transcribe_lines", audio=str(vocals), language=language
+                ),
+                words_of=lambda lines: [w for line in lines for w in line["words"]],
             )
             if language == "ja":
                 for line in lines:
@@ -130,6 +144,39 @@ class LyricAlignStage:
 
     def _call(self, ctx: StageContext, phase: Phase, op: str, **params):
         return model_call(ctx.cancel, phase, self._workers.whisper, op, **params)
+
+    def _notes(self, ctx: StageContext) -> list[Note]:
+        """The notes sung; none if they could not be tracked."""
+        try:
+            return sung_notes(self._workers, ctx, phase=None)
+        except (WorkerError, WorkerDied) as e:
+            logging.warning(f"Lyrics: not checked against the singing, its pitch failed: {e}")
+            return []
+
+    def _hear(
+        self, ctx: StageContext, listen: Callable[[], list[dict]], words_of: Callable
+    ) -> list[dict]:
+        """What listen() hears, listening again while singing goes unheard."""
+        notes = self._notes(ctx)
+
+        def missed(result: list[dict]) -> list[tuple[float, float]]:
+            return unheard_singing(words_of(result), notes)
+
+        heard = listen()
+        for _ in range(_LISTEN_AGAIN):
+            if not missed(heard):
+                break
+            logging.info("Lyrics: some of the singing was not heard, listening again")
+            again = listen()
+            if again == heard:  # wordless singing, not a garbled passage
+                break
+            heard = min(heard, again, key=lambda r: sum(b - a for a, b in missed(r)))
+        for start, end in missed(heard):
+            logging.warning(
+                f"Lyrics: no words heard from {_clock(start)} to {_clock(end)}, "
+                "the lines there may be mistimed"
+            )
+        return heard
 
     def _align(
         self,
@@ -154,7 +201,13 @@ class LyricAlignStage:
         return words
 
     def _transcribe(self, ctx: StageContext, audio: Path, language: str) -> list[dict]:
-        words = self._call(ctx, Phase.TRANSCRIBE, "transcribe", audio=str(audio), language=language)
+        words = self._hear(
+            ctx,
+            lambda: self._call(
+                ctx, Phase.TRANSCRIBE, "transcribe", audio=str(audio), language=language
+            ),
+            words_of=lambda words: words,
+        )
         if language == "ja" and words:
             words = regroup_words(words, japanese.split_words("".join(w["word"] for w in words)))
         return words
@@ -193,6 +246,7 @@ class LyricAlignStage:
             except Exception:  # a refinement must never fail the song
                 logging.exception("Lyrics: re-aligning stretches failed, keeping the first pass")
         if cfg.joint_timing_prior and sheet.cues:
+            notes = self._notes(ctx)
             try:
                 line_objects, prior = self._run(
                     lambda: apply_srt_prior(
@@ -204,6 +258,7 @@ class LyricAlignStage:
                         margin_s=cfg.joint_margin_s,
                         max_edit_ratio=cfg.joint_max_edit_ratio,
                         source=sheet.origin,
+                        sung=sung_stretches(notes) if notes else None,
                     )
                 )
                 logging.info(f"Lyrics: {sheet.origin} timing {_describe_prior(prior)}")
@@ -341,6 +396,10 @@ class LyricAlignStage:
             margin_s=self._config.joint_margin_s,
             max_edit_ratio=self._config.joint_max_edit_ratio,
         )
+
+
+def _clock(seconds: float) -> str:
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02d}"
 
 
 def _placed(line_objects: list[dict]) -> int:

@@ -18,6 +18,8 @@ times cannot be trusted directly — the audio calibrates the clock:
    A line heard clearly where it is stays: there it is the cue that is
    wrong. Only a repeated line, such as a chorus, goes to a cue where it
    is heard as well, since it may have been placed on the wrong repeat.
+   A cue in a silence means the singing that follows it, if that comes
+   before the cue ends; no line is moved to a cue where nothing is sung.
 4. Unplaced lines (interp/absent) gain even-paced words across their
    offset-corrected cue span, so lines audio fundamentally cannot place
    (lead vocal over chant) finally render.
@@ -85,6 +87,7 @@ def apply_srt_prior(
     margin_s: float,
     max_edit_ratio: float,
     source: str = "srt",
+    sung: list[tuple[float, float]] | None = None,
 ) -> tuple[list[dict], dict]:
     """Repair and coverage-fill ``line_objects`` from SRT cue times.
 
@@ -96,6 +99,9 @@ def apply_srt_prior(
     ``source`` is the provenance tag stamped on repaired/filled lines
     (``"srt"`` for the SRT prior, ``"lrclib"`` for the LRCLIB path) so
     downstream consumers can attribute each cue to its origin.
+
+    ``sung`` is when the voice sounds (``sung_timing.sung_stretches``), or
+    None if that is not known.
 
     Returns ``(line_objects, prior_stats)``. On bail-out the input list
     is returned unchanged and ``prior_stats["bailed"]`` names the
@@ -168,9 +174,16 @@ def apply_srt_prior(
         # A negative caption lead can push early cues below t=0; clamp —
         # negative word times floor-divide into garbage ASS timestamps.
         target = max(0.0, cue[0] + offset)
+        singing = _singing_at(target, cue[1] + offset, sung)
+        if singing is not None:
+            target = singing
         if obj.get("words") and obj.get("start") is not None:
             delta = target - obj["start"]
-            if abs(delta) > SNAP_DISAGREE_S and not heard_in_place(obj, delta):
+            if (
+                singing is not None
+                and abs(delta) > SNAP_DISAGREE_S
+                and not heard_in_place(obj, delta)
+            ):
                 out.append(_shift_line(obj, delta, source))
                 snapped.append(lid)
             else:
@@ -196,6 +209,13 @@ def apply_srt_prior(
         len(filled),
     )
     return out, stats
+
+
+def _singing_at(start: float, end: float, sung: list[tuple[float, float]] | None) -> float | None:
+    """When the voice first sounds between start and end; None if it never does."""
+    if sung is None:
+        return start
+    return next((max(a, start) for a, b in sung if b > start and a < end), None)
 
 
 def _shift_line(obj: dict, delta: float, source: str) -> dict:

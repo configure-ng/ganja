@@ -154,6 +154,28 @@ class TestSnapRepair:
         assert stats["snapped_line_ids"] == [5]
         assert out[5]["start"] == 70.0
 
+    def test_unheard_line_is_not_moved_into_silence(self):
+        """Country Roads again, its first line garbled by a busy graphics card:
+        nothing but the silence says that the cue is wrong."""
+        lines, objs, transcribe, cues = _anchor_song(lead_s=0.0)
+        lines.append("Almost heaven, West Virginia")
+        objs.append(_placed_obj(4, lines[4], 7.4))
+        cues[4] = (2.6, 6.0)
+        sung = [(6.8, 9.0), (10.0, 45.0)]
+        out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, sung=sung, **KNOBS)
+        assert stats["bailed"] is None
+        assert out[4] is objs[4]
+
+    def test_line_whose_cue_starts_in_silence_goes_to_the_singing_after_it(self):
+        lines, objs, transcribe, cues = _anchor_song(lead_s=0.0)
+        lines.append("quebec romeo sierra tango")
+        objs.append(_placed_obj(4, lines[4], 70.0))
+        cues[4] = (50.0, 56.0)
+        sung = [(10.0, 45.0), (52.5, 75.0)]
+        out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, sung=sung, **KNOBS)
+        assert stats["snapped_line_ids"] == [4]
+        assert out[4]["start"] == 52.5
+
     def test_line_without_cue_is_never_touched(self):
         lines, objs, transcribe, cues = _anchor_song(lead_s=1.5)
         lines.append("quebec romeo sierra tango")

@@ -62,7 +62,7 @@ class _Worker:
 
 class _Workers:
     def __init__(self, stem=None, whisper=None):
-        self.stem = _Worker(stem or {})
+        self.stem = _Worker({"notes": []} | (stem or {}))
         self.whisper = _Worker(whisper or {})
 
 
@@ -500,6 +500,33 @@ def test_japanese_lyrics_are_timed_without_asking_the_language(tmp_path):
 
     assert [op for op, _ in workers.whisper.calls] == ["align", "transcribe"]
     assert ctx.artifacts["line_objects"][0]["start"] == 1.0
+
+
+# Sung throughout the first 12 seconds and the last 2, as [start, length, pitch].
+SUNG = [[1.0, 12.0, 60.0], [30.0, 2.0, 60.0]]
+GARBLED = _words(('!"""""', 0.0, 29.9), ("again", 30.0, 31.0))
+HEARD = _words(("hello", 1.0, 6.0), ("world", 6.0, 13.0), ("again", 30.0, 31.0))
+
+
+def _heard_as(tmp_path, *transcriptions):
+    """The words the matcher was given, and how often the vocals were listened to."""
+    answers = iter(transcriptions)
+    workers = _Workers(
+        stem={"notes": SUNG}, whisper={"transcribe": lambda audio, language: next(answers)}
+    )
+    ctx = _ctx(tmp_path)
+    ctx.artifacts["vocals_wav"] = tmp_path / "vocals.wav"
+    words = LyricAlignStage(workers, PipelineConfig())._transcribe(ctx, Path("v.wav"), "en")
+    return words, len(workers.whisper.calls)
+
+
+def test_singing_that_came_back_garbled_is_listened_to_again(tmp_path):
+    assert _heard_as(tmp_path, GARBLED, HEARD) == (HEARD, 2)
+
+
+def test_singing_without_words_is_not_listened_to_forever(tmp_path, caplog):
+    assert _heard_as(tmp_path, GARBLED, GARBLED) == (GARBLED, 2)
+    assert "no words heard from 0:01 to 0:13" in caplog.text
 
 
 def test_vocals_washed_in_reverb_are_dereverbed_and_heard_again(tmp_path):

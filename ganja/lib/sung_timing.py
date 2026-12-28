@@ -11,6 +11,8 @@ from ganja.lib.chart import Note
 # Notes closer than this belong to one sung stretch; a longer gap is a pause.
 # A breath between a held word and the next line is about this long.
 _PAUSE_S = 0.3
+# This much singing with no word heard in it was missed: words are not held as long.
+_UNHEARD_S = 10.0
 
 
 def sung_stretches(notes: list[Note]) -> list[tuple[float, float]]:
@@ -22,6 +24,19 @@ def sung_stretches(notes: list[Note]) -> list[tuple[float, float]]:
         else:
             stretches.append([note.start, note.end])
     return [(start, end) for start, end in stretches]
+
+
+def unheard_singing(words: list[dict], notes: list[Note]) -> list[tuple[float, float]]:
+    """The passages, start to end, that are sung but where no word was heard."""
+    # Whisper writes punctuation alone for a passage it could make nothing of.
+    heard = sorted(w["start"] for w in words if any(c.isalnum() for c in w["word"]))
+    stretches = sung_stretches(notes)
+    passages = []
+    for after, before in zip([float("-inf"), *heard], [*heard, float("inf")]):
+        sung = [(max(a, after), min(b, before)) for a, b in stretches if a < before and b > after]
+        if sum(b - a for a, b in sung) >= _UNHEARD_S:
+            passages.append((sung[0][0], sung[-1][1]))
+    return passages
 
 
 def _containing(stretches: list[tuple[float, float]], t: float) -> tuple[float, float] | None:
