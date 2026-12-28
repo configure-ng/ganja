@@ -50,6 +50,8 @@ from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
 # A graphics card shared with a game can garble half a minute of what is heard,
 # differently each time: how often to listen again for the words missed.
 _LISTEN_AGAIN = 3
+# No more of a pause than this counts as time words could have been heard in.
+_LONG_PAUSE_S = 10.0
 
 
 def regroup_words(words: list[dict], tokens: list[str]) -> list[dict]:
@@ -224,7 +226,7 @@ class LyricAlignStage:
 
         if transcribe_words is None:
             transcribe_words = []
-        elif self._washed_in_reverb(transcribe_words, vocals):
+        elif self._washed_in_reverb(ctx, transcribe_words, vocals):
             retried = self._dereverb_retry(ctx, sheet, vocals, language)
             if retried is not None:
                 vocals, align_words, transcribe_words = retried
@@ -290,16 +292,24 @@ class LyricAlignStage:
             logging.warning(f"Lyrics: transcribing failed, going by the alignment: {e}")
             return align_words, None
 
-    def _washed_in_reverb(self, transcribe_words: list[dict], vocals: Path) -> bool:
+    def _washed_in_reverb(
+        self, ctx: StageContext, transcribe_words: list[dict], vocals: Path
+    ) -> bool:
         if self._config.dereverb_yield_wpm <= 0:
             return False
         try:
-            minutes = _wav_duration(vocals) / 60
+            seconds = _wav_duration(vocals)
         except (wave.Error, OSError, EOFError):
             return False
-        if minutes <= 0:
+        if stretches := sung_stretches(self._notes(ctx)):
+            # Words are not to be heard in a long intro or solo.
+            ends = [0.0] + [end for _, end in stretches]
+            starts = [start for start, _ in stretches] + [seconds]
+            pauses = [start - end for end, start in zip(ends, starts)]
+            seconds -= sum(max(0.0, pause - _LONG_PAUSE_S) for pause in pauses)
+        if seconds <= 0:
             return False
-        wpm = len(transcribe_words) / minutes
+        wpm = len(transcribe_words) / (seconds / 60)
         if wpm >= self._config.dereverb_yield_wpm:
             return False
         logging.warning(f"Lyrics: only {wpm:.0f} words a minute heard; de-reverbing the vocals")

@@ -491,9 +491,9 @@ def _silent_wav(path, seconds=1.0):
     return path
 
 
-def _align(tmp_path, workers, sheet, **config):
+def _align(tmp_path, workers, sheet, seconds=1.0, **config):
     ctx = _ctx(tmp_path)
-    ctx.artifacts.update(sheet=sheet, vocals_wav=_silent_wav(tmp_path / "vocals.wav"))
+    ctx.artifacts.update(sheet=sheet, vocals_wav=_silent_wav(tmp_path / "vocals.wav", seconds))
     LyricAlignStage(workers, PipelineConfig(**config), run=lambda f: f()).run(ctx)
     return ctx
 
@@ -699,6 +699,19 @@ def test_vocals_washed_in_reverb_are_dereverbed_and_heard_again(tmp_path):
     _align(tmp_path, workers, sheet_from_lines(["Hello world"], "lrclib"))
 
     assert [p["audio"] for op, p in workers.whisper.calls if op == "align"][-1] == str(dry)
+
+
+def test_a_long_solo_is_not_taken_for_reverb(tmp_path):
+    """It held few words a minute, and de-reverbed its clear vocals were heard worse."""
+    heard = [{"word": "la", "start": float(t), "end": t + 0.5} for t in range(20)]
+    notes = {"notes": [[t, 0.9, 60] for t in range(20)], "free": []}
+    workers = _Workers(
+        stem={"notes": notes}, whisper={"language": "en", "align": heard, "transcribe": heard}
+    )
+
+    _align(tmp_path, workers, sheet_from_lines(["la " * 20], "lrclib"), seconds=180)
+
+    assert "separate" not in [op for op, _ in workers.stem.calls]
 
 
 def test_dereverbing_that_fails_keeps_the_first_pass(tmp_path):
