@@ -13,6 +13,11 @@ def main() -> None:
 
         sys.exit(set_admin_password_command(sys.argv[2:]))
 
+    if len(sys.argv) > 1 and sys.argv[1] == "download-models":
+        from ganja.pipeline.download_models import download_models_command
+
+        sys.exit(download_models_command(sys.argv[2:]))
+
     from ganja.app import main as run_server
 
     run_server()

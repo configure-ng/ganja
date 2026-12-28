@@ -119,7 +119,7 @@ if [ "$AI" == "ask" ]; then
     elif [ "$CONFIRM" == "y" ]; then
         echo "The AI add-on makes karaoke tracks of ordinary songs (the singer taken out, the"
         echo "lyrics timed word by word) and draws each song's melody as notes to sing along to."
-        echo "It downloads 5-17 GB (PyTorch and its models) and works best with an NVIDIA or AMD graphics card."
+        echo "It downloads 6-12 GB (PyTorch and the models) and works best with an NVIDIA or AMD graphics card."
         read -p "Do you want to install the AI add-on? (y/n) " -r < /dev/tty
         if [[ $REPLY =~ ^[Yy]$ ]]; then AI="y"; else AI="n"; fi
         echo
@@ -383,4 +383,12 @@ if [ "$OFFER_PASSWORD" -eq 1 ] && [ "$CONFIRM" == "y" ] && [ -t 0 ]; then
         [Nn]*) echo "Skipped. Ganja stays open to everyone on the network." ;;
         *) "$GANJA_BIN" set-admin-password || true ;;
     esac
+fi
+
+# Last, as everything else is done by now: skipped or failed, it costs nothing.
+if [ "$AI" == "y" ]; then
+    echo ""
+    echo "Downloading the AI models (5.2 GB, less what is already here), so the first song"
+    echo "does not wait for them. Ganja is installed: press Ctrl+C to leave them for later."
+    "$GANJA_BIN" download-models || true
 fi

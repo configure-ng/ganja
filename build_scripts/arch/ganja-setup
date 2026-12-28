@@ -29,7 +29,7 @@ trap on_error ERR
 if [ -z "$ai" ] && [ -t 0 ]; then
     echo "The AI add-on makes karaoke tracks of ordinary songs (the singer taken out, the"
     echo "lyrics timed word by word) and draws each song's melody as notes to sing along to."
-    echo "It downloads 5-17 GB (PyTorch and its models) and works best with an NVIDIA or AMD graphics card."
+    echo "It downloads 6-12 GB (PyTorch and the models) and works best with an NVIDIA or AMD graphics card."
     read -r -p "Do you want the AI add-on? You can change this later with Ganja Setup. (y/n) " ai
 fi
 if [[ "$ai" =~ ^[Yy] ]]; then ai=y; else ai=n; fi
@@ -73,5 +73,11 @@ if [ "$first_setup" == y ] && [ -t 0 ] && ! "$env_dir/bin/ganja" set-admin-passw
     echo "Without an admin password, anyone on your network can control playback, edit"
     echo "songs and shut the system down."
     "$env_dir/bin/ganja" set-admin-password || echo "No password was set."
+fi
+if [ "$ai" == y ]; then
+    echo
+    echo "Downloading the AI models (5.2 GB, less what is already here), so the first song"
+    echo "does not wait for them. Press Ctrl+C to leave them for later."
+    "$env_dir/bin/ganja" download-models || true
 fi
 echo "Ganja is set up."

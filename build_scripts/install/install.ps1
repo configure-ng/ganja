@@ -113,7 +113,7 @@ if (!$AI -and !$NoAI) {
     } elseif (!$NoConfirm) {
         Write-Host "The AI add-on makes karaoke tracks of ordinary songs (the singer taken out, the"
         Write-Host "lyrics timed word by word) and draws each song's melody as notes to sing along to."
-        Write-Host "It downloads 5-8 GB (PyTorch and its models) and works best with an NVIDIA or"
+        Write-Host "It downloads 6-8 GB (PyTorch and the models) and works best with an NVIDIA or"
         Write-Host "recent Radeon graphics card."
         $answer = Read-Host "Do you want to install the AI add-on? (y/n)"
         $withAI = $answer -match "^[Yy]$"
@@ -324,4 +324,12 @@ if (!$NoConfirm -and $ganjaExe) {
             & $ganjaExe set-admin-password
         }
     }
+}
+
+# Last, as everything else is done by now: skipped or failed, it costs nothing.
+# The Inno bootstrapper downloads them itself, with a button to skip it.
+if ($withAI -and $ganjaExe -and !$ExePathOutFile) {
+    Write-Host "`nDownloading the AI models (5.2 GB, less what is already here), so the first song" -ForegroundColor Yellow
+    Write-Host "does not wait for them. Ganja is installed: press Ctrl+C to leave them for later."
+    & $ganjaExe download-models
 }

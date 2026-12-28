@@ -27,6 +27,7 @@ from ganja.lib.ffmpeg import (
 from ganja.lib.genius import GeniusClient
 from ganja.lib.get_platform import (
     get_data_directory,
+    get_model_directory,
     get_os_version,
     get_platform,
     is_raspberry_pi,
@@ -403,7 +404,7 @@ class Karaoke:
         # The AI add-on's models, in worker processes the karaoke pipeline and
         # the note charts share. Bound late: the processing manager keeps the log.
         self.workers = Workers(
-            os.path.join(get_data_directory(), "models"),
+            get_model_directory(),
             on_log=lambda line: self.processing_manager.log.add(line),
         )
         self._genius: tuple[str, GeniusClient] | None = None

@@ -45,7 +45,7 @@ SetupLogging=yes
 #define Wheel "ganja-" + AppVersion + "-py3-none-any.whl"
 
 [Tasks]
-Name: "aiaddon"; Description: "Make karaoke tracks of ordinary songs (downloads 5-8 GB, best with an NVIDIA or recent Radeon card)"; GroupDescription: "AI add-on:"; Flags: unchecked
+Name: "aiaddon"; Description: "Make karaoke tracks of ordinary songs (downloads 6-8 GB, best with an NVIDIA or recent Radeon card)"; GroupDescription: "AI add-on:"; Flags: unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "headlessicon"; Description: "Create a headless (server only) shortcut"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
@@ -68,10 +68,24 @@ Name: "{autodesktop}\{#AppName} (headless)"; Filename: "{code:GetExePath}"; Para
 Filename: "{win}\explorer.exe"; Parameters: """{code:GetExePath}"""; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent; Check: HaveExe
 
 [Code]
+function EnableWindow(Window: HWND; Enable: BOOL): BOOL; external 'EnableWindow@user32.dll stdcall';
 
 var
   GanjaExe: String;
   PasswordPage: TInputQueryWizardPage;
+  SkipModelsButton: TNewButton;
+
+{ "ganja download-models" stops once this file exists. }
+function StopFile: String;
+begin
+  Result := ExpandConstant('{tmp}\skip_models');
+end;
+
+procedure SkipModels(Sender: TObject);
+begin
+  SkipModelsButton.Enabled := False;
+  SaveStringToFile(StopFile, '', False);
+end;
 
 { Optional page: a blank field keeps Ganja open to everyone (the default). }
 procedure InitializeWizard;
@@ -83,6 +97,15 @@ begin
     'to everyone.');
   PasswordPage.Add('Password:', True);
   PasswordPage.Add('Confirm password:', True);
+
+  SkipModelsButton := TNewButton.Create(WizardForm);
+  SkipModelsButton.Parent := WizardForm.InstallingPage;
+  SkipModelsButton.Caption := 'Skip, and download with the first song';
+  SkipModelsButton.Width := ScaleX(240);
+  SkipModelsButton.Height := WizardForm.CancelButton.Height;
+  SkipModelsButton.Top := WizardForm.ProgressGauge.Top + WizardForm.ProgressGauge.Height + ScaleY(16);
+  SkipModelsButton.Visible := False;
+  SkipModelsButton.OnClick := @SkipModels;
 end;
 
 { Block the Next button when the two password fields disagree. Both blank is
@@ -115,6 +138,14 @@ begin
   Log(S);
   if Trim(S) <> '' then
     WizardForm.StatusLabel.Caption := Copy(Trim(S), 1, 100);
+end;
+
+{ Setup takes no clicks while it waits for a program. This runs during the wait. }
+procedure OnModelsOutput(const S: String; const Error, FirstLine: Boolean);
+begin
+  if FirstLine then
+    EnableWindow(WizardForm.Handle, True);
+  OnInstallOutput(S, Error, FirstLine);
 end;
 
 { Runs during ssInstall so [Icons] can point at an executable that now exists. }
@@ -186,13 +217,38 @@ begin
   end;
 end;
 
+{ Ganja is installed by now, so nothing here stops Setup: what is skipped or fails
+  downloads with the first song. Does nothing without the AI add-on, which an
+  upgrade can have with its box unticked. }
+procedure DownloadModels;
+var
+  ResultCode: Integer;
+begin
+  if GanjaExe = '' then
+    Exit;
+  WizardForm.StatusLabel.Caption := 'Downloading the AI models...';
+  WizardForm.FilenameLabel.Caption := '';
+  WizardForm.ProgressGauge.Style := npbstMarquee;
+  SkipModelsButton.Visible := True;
+  try
+    if not ExecAndLogOutput(GanjaExe, 'download-models --stop-file "' + StopFile + '"', '',
+                            SW_HIDE, ewWaitUntilTerminated, ResultCode, @OnModelsOutput) then
+      Log('Could not start the model download: ' + SysErrorMessage(DLLGetLastError));
+  finally
+    SkipModelsButton.Visible := False;
+    WizardForm.ProgressGauge.Style := npbstNormal;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
   begin
     RunInstallScript;
     SetAdminPassword;
-  end;
+  end
+  else if CurStep = ssPostInstall then
+    DownloadModels;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
