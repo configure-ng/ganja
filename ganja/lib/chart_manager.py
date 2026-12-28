@@ -164,7 +164,7 @@ class ChartManager:
                     self._make(song)
                 except Exception:  # one bad song must not stop the rest
                     logging.exception(f"Chart: making failed for {song}")
-                    self._db.set_chart(song, None, "failed")
+                    self._db.fail_chart(song)
                 finally:
                     self._making = None
                 self._changed(song)
@@ -191,11 +191,11 @@ class ChartManager:
         with tempfile.TemporaryDirectory(prefix="ganja-chart-") as tmp:
             audio = self._download(url, tmp)
             if audio is None:
-                self._db.set_chart(song_path, None, "failed")
+                self._db.fail_chart(song_path)
                 return
             sung = self._make_notes(audio)
         if sung is None:
-            self._db.set_chart(song_path, None, "failed")
+            self._db.fail_chart(song_path)
             return
         if not sung["notes"]:
             self._db.set_chart(song_path, None, "missing")

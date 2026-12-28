@@ -449,6 +449,21 @@ def test_a_chart_that_fails_leaves_the_one_the_song_had(tmp_path):
     assert room.db.get_chart(SONG)["status"] == "found"
 
 
+def test_a_chart_that_cannot_be_remade_after_an_update_is_kept_and_marked(tmp_path):
+    room = _Room(tmp_path, fail="chart")
+    room.db.set_karaoke(SONG)
+    _timed(room)
+    room.db.set_processing_status(SONG, "ready")
+    room.db.set_chart(SONG, '{"notes": []}', None)  # as the database update leaves it
+
+    room.manager.request(SONG)
+    room.work()
+
+    row = room.db.get_chart(SONG)
+    assert (row["chart"], row["status"]) == ('{"notes": []}', "failed")
+    assert room.manager.incomplete() == {SONG: [Part.CHART]}
+
+
 def test_a_run_cut_short_by_closing_ganja_is_done_again(room):
     room.db.set_karaoke(SONG)
 

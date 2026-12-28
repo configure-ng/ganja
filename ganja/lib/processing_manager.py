@@ -562,8 +562,8 @@ class ProcessingManager:
     def _make_chart(self, ctx: StageContext, song_path: str) -> str | None:
         """What became of the chart: 'found', 'missing' or 'failed'."""
         chart = self._run_optional(ctx, [self._chart], "Chart") or ctx.artifacts.get("chart")
-        if chart == "failed" and not (self._db.get_chart(song_path) or {}).get("chart"):
-            self._db.set_chart(song_path, None, "failed")
+        if chart == "failed":
+            self._db.fail_chart(song_path)
         return chart
 
     @staticmethod

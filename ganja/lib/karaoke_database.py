@@ -541,9 +541,22 @@ class KaraokeDatabase:
                 (chart, status, file_path),
             )
 
+    def fail_chart(self, file_path: str) -> None:
+        """Record that making a chart failed; one the song had is kept, and still
+        counts as found unless it was to be replaced."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE songs SET chart_status = 'failed'"
+                " WHERE file_path = ? AND NOT (chart IS NOT NULL AND chart_status IS 'found')",
+                (file_path,),
+            )
+
     def forget_chart(self, file_path: str) -> None:
-        """Clear a chart, so it is made again."""
-        self.set_chart(file_path, None, None)
+        """Have a song's chart made again; one it has serves until then."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE songs SET chart_status = NULL WHERE file_path = ?", (file_path,)
+            )
 
     def get_karaoke_paths_not_ready(self) -> list[str]:
         """Songs picked to be made karaoke and not yet processed or charted."""
