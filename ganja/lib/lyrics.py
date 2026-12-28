@@ -43,8 +43,8 @@ NO_VOCALS_TITLE = re.compile(
 _LATIN_LETTER = re.compile(r"[a-z\u00c0-\u024f]", re.IGNORECASE)
 # A song with more of its lines than this in another script is sung in both.
 _MAX_STRAY_SHARE = 0.1
-# How much nearer the video's length an entry with stray lines must be to win.
-_STRAY_SCRIPT_GAP_S = 2.0
+# How much nearer the video's length an entry in an unwanted script must be to win.
+_UNWANTED_SCRIPT_GAP_S = 2.0
 
 # How far apart the karaoke video and the original may start, either way.
 _MAX_OFFSET_S = 60.0
@@ -109,7 +109,8 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
     It must share its title with the query; one sharing the artist too wins,
     then the one nearest the video's length, then LRCLIB's own order. One with
     a few lines in a script the rest is not in, which most cannot sing from,
-    gives way to one of nearly the same length without.
+    gives way to one of nearly the same length without. So does one in romaji to
+    one in Japanese, which is what is heard in the vocals and has romaji made for it.
     """
     query_norm = normalize_for_comparison(query)
     parts = [p for p in re.split(r"\s+-\s+|\s*/\s*|\s+", query_norm) if len(p) >= 2]
@@ -119,13 +120,18 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
         return bool(norm) and (norm in query_norm or any(p in norm for p in parts))
 
     def misfit(entry: dict) -> float:
-        strays = _has_stray_script(entry.get("syncedLyrics", ""))
-        return _length_gap(entry, duration) + (_STRAY_SCRIPT_GAP_S if strays else 0)
+        lrc = entry.get("syncedLyrics", "")
+        unwanted = _has_stray_script(lrc) or (in_japanese and _is_romaji(lrc))
+        return _length_gap(entry, duration) + (_UNWANTED_SCRIPT_GAP_S if unwanted else 0)
 
-    candidates = [
-        (not matches(r.get("artistName", "")), misfit(r), i, r)
-        for i, r in enumerate(results)
+    named = [
+        r
+        for r in results
         if matches(r.get("trackName", "")) and not NO_VOCALS_TITLE.search(r.get("trackName", ""))
+    ]
+    in_japanese = any(japanese.is_japanese(r.get("syncedLyrics", "")) for r in named)
+    candidates = [
+        (not matches(r.get("artistName", "")), misfit(r), i, r) for i, r in enumerate(named)
     ]
     return min(candidates, key=lambda c: c[:3])[3] if candidates else None
 
@@ -136,6 +142,10 @@ def _has_stray_script(lrc: str) -> bool:
     lines = [text for _, text in parse_lrc(lrc) if any(c.isalpha() for c in text)]
     strays = sum(not _LATIN_LETTER.search(text) for text in lines)
     return 0 < strays <= _MAX_STRAY_SHARE * len(lines)
+
+
+def _is_romaji(lrc: str) -> bool:
+    return japanese.is_romaji(" ".join(text for _, text in parse_lrc(lrc)))
 
 
 def _length_gap(entry: dict, duration: float | None) -> float:

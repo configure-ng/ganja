@@ -82,6 +82,21 @@ class TestPickEntry:
         assert lyrics.pick_entry([arabic, latin], "Queen - Song", 262) is latin
         assert lyrics.pick_entry([arabic, other_cut], "Queen - Song", 262) is arabic
 
+    def test_romaji_gives_way_to_japanese_script(self):
+        """What is heard in the vocals is written in Japanese, and matches no romaji."""
+        romaji = _entry("Kogarashi", lrc="[00:14.00]Riyuu sae mo wasureteta namida de")
+        japanese = _entry("Kogarashi", duration=263.0, lrc="[00:14.00]理由さえも忘れてた涙で")
+        other_cut = _entry("Kogarashi", duration=90.0, lrc=japanese["syncedLyrics"])
+
+        assert lyrics.pick_entry([romaji, japanese], "Kogarashi", 262) is japanese
+        assert lyrics.pick_entry([romaji, other_cut], "Kogarashi", 262) is romaji
+
+    def test_an_english_version_is_not_taken_for_romaji(self):
+        english = _entry("Song", lrc="[00:14.00]Even the reason was lost in the tears")
+        japanese = _entry("Song", duration=263.0)
+
+        assert lyrics.pick_entry([english, japanese], "Song", 262) is english
+
     def test_a_song_sung_in_two_scripts_is_no_misfit(self):
         both = _entry("Song", lrc="[00:01.00]Baby\n[00:02.00]\uc0ac\ub791\ud574")
         english = _entry("Song", duration=263.0, lrc="[00:01.00]Baby\n[00:02.00]I love you")

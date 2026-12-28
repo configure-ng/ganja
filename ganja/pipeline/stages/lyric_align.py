@@ -13,7 +13,8 @@ places each line from whichever of the two placed it best. Then, in turn:
 - Timings from the captions or LRCLIB repair lines still misplaced and fill
   any left unplaced (ganja.lib.srt_prior).
 
-Each refinement keeps the last good result if it fails. With no sheet, what
+Each refinement keeps the last good result if it fails. Lyrics with times of
+their own fail if most lines are found nowhere. With no sheet, what
 is sung is transcribed line by line. Sets ``line_objects`` (each line's text,
 start, end and words) and ``lyric_method``.
 """
@@ -52,6 +53,12 @@ from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
 _LISTEN_AGAIN = 3
 # No more of a pause than this counts as time words could have been heard in.
 _LONG_PAUSE_S = 10.0
+# With fewer of the lines placed than this, the lyrics do not match what is heard.
+_LEAST_PLACED = 0.5
+
+
+class LyricsMismatch(Exception):
+    """Too few of the lyrics were found in the vocals to go by their timing."""
 
 
 def regroup_words(words: list[dict], tokens: list[str]) -> list[dict]:
@@ -271,6 +278,10 @@ class LyricAlignStage:
                 logging.info(f"Lyrics: {sheet.origin} timing {_describe_prior(prior)}")
             except Exception:  # a refinement must never fail the song
                 logging.exception(f"Lyrics: the {sheet.origin} timing failed, keeping the audio's")
+        placed = _placed(line_objects)
+        # The lines they came with times for are better shown at those.
+        if sheet.cues and placed < _LEAST_PLACED * len(sheet.lines):
+            raise LyricsMismatch(f"only {placed} of {len(sheet.lines)} lines found in the vocals")
         return line_objects
 
     def _both_passes(

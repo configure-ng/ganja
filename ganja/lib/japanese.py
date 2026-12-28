@@ -12,6 +12,8 @@ import re
 import unicodedata
 from collections.abc import Callable
 
+from ganja.lib.token_align import fold_to_ascii
+
 _KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 _KANJI = re.compile(r"[㐀-䶿一-鿿豈-﫿々]")
 _KANJI_RUN = re.compile(f"({_KANJI.pattern}+)")
@@ -48,6 +50,12 @@ _SINGLE = dict(
         "a i u e o ya yu yo wa".split(),
     )
 )
+# A word in romaji: open syllables and n's, their consonants doubled at most.
+_ROMAJI_WORD = re.compile(
+    r"(?:(?:[kgsztdnhbpmyrwjfv]{1,2}|[kgnhbpmr]y|s?sh|t?ch|t?ts)?[aiueo]|n)+", re.IGNORECASE
+)
+# Lyrics in romaji may have some English in them.
+_ROMAJI_SHARE = 0.7
 # Particles read differently from how they are written.
 _PARTICLES = {"は": "wa", "へ": "e", "を": "wo"}
 # Conjunctive particles that inflect the word before: nite, ikeba, shitatte.
@@ -84,6 +92,13 @@ _tagger = None
 def is_japanese(text: str) -> bool:
     """Whether text is Japanese: kana, which Chinese lacks, settles it."""
     return bool(_KANA.search(text))
+
+
+def is_romaji(text: str) -> bool:
+    """Whether text looks like Japanese spelled out in Latin letters."""
+    words = re.findall(r"[^\W\d_]+", fold_to_ascii(text.lower()))
+    romaji = sum(bool(_ROMAJI_WORD.fullmatch(word)) for word in words)
+    return romaji > _ROMAJI_SHARE * len(words)
 
 
 def _get_tagger():

@@ -23,7 +23,11 @@ from ganja.pipeline.context import (
 )
 from ganja.pipeline.stages import audio, lyric_align, results
 from ganja.pipeline.stages.audio import SeparateStage
-from ganja.pipeline.stages.lyric_align import LyricAlignStage, regroup_words
+from ganja.pipeline.stages.lyric_align import (
+    LyricAlignStage,
+    LyricsMismatch,
+    regroup_words,
+)
 from ganja.pipeline.stages.lyric_source import (
     CAPTIONS_FILE,
     NO_CAPTIONS_FILE,
@@ -665,6 +669,17 @@ def test_lyrics_no_pass_can_time_fail(tmp_path):
 
     with pytest.raises(WorkerError):
         _align(tmp_path, _Workers(whisper=whisper), sheet_from_lines(["hello"], "lrclib"))
+
+
+def test_lyrics_mostly_not_found_in_the_vocals_fail(tmp_path):
+    """Romaji, say, whose few placed lines would come up at the wrong times."""
+    sheet = sheet_from_lines(["riyuu sae mo", "kooritsuita omoide", "ano kisetsu to"], "lrclib")
+    sheet.cues = {0: (0.0, 0.3), 1: (0.3, 0.6), 2: (0.6, 0.9)}
+    heard = _words(("理由", 0.1, 0.3), ("さえも", 0.4, 0.6))
+    workers = _Workers(whisper={"language": "ja", "align": [], "transcribe": heard})
+
+    with pytest.raises(LyricsMismatch):
+        _align(tmp_path, workers, sheet)
 
 
 def test_captions_are_shown_line_by_line_when_timing_them_failed(db, tmp_path):

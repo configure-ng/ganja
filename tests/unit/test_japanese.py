@@ -103,3 +103,18 @@ def test_segments_join_back_into_the_line():
 )
 def test_words_are_read_as_songs_sing_them(line, kana):
     assert japanese.to_kana(line) == kana
+
+
+@pytest.mark.parametrize(
+    ("line", "romaji"),
+    [
+        ("Todoku koto no nakatta raburetā", True),
+        ("Mou ichido, matcha to kitte", True),
+        ("Is this the real life?", False),
+        ("Como te llamas, mi corazón", False),
+        ("理由さえも", False),
+        ("", False),
+    ],
+)
+def test_romaji_is_told_from_other_languages(line, romaji):
+    assert japanese.is_romaji(line) is romaji
