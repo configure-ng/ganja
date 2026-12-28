@@ -40,7 +40,7 @@ from ganja.lib.network import get_ip
 from ganja.lib.play_history_manager import PlayHistoryManager
 from ganja.lib.playback_controller import PlaybackController
 from ganja.lib.preference_manager import PreferenceManager
-from ganja.lib.processing_manager import ProcessingManager
+from ganja.lib.processing_manager import INSTRUMENTAL, ProcessingManager
 from ganja.lib.queue_manager import PLACEHOLDER_SINGERS, QueueManager
 from ganja.lib.score_keeper import PlaybackState, ScoreKeeper
 from ganja.lib.singer_manager import SingerManager, normalize_name
@@ -1103,6 +1103,36 @@ class Karaoke:
         self._choose_lyrics(song_path, lyrics_choice or {})
         self.prepare_song(song_path)
         self.update_now_playing_socket()
+        return True
+
+    def incomplete_songs(self) -> dict[str, list[str]]:
+        """The karaoke songs with something missing, and what: parts the pipeline
+        could not make, or "file" for one not saved into the song's own file."""
+        missing = {
+            song: [part.value for part in parts]
+            for song, parts in self.processing_manager.incomplete().items()
+        }
+        for song in self.karaoke_files.failed & self.db.get_karaoke_paths():
+            missing.setdefault(song, []).append("file")
+        if self.preferences.get_or_default("make_charts"):
+            for song, status, _timed, chart in self.db.get_karaoke_states():
+                # A song with no vocals of its own has its chart made elsewhere.
+                if status == INSTRUMENTAL and chart == "failed":
+                    missing.setdefault(song, []).append("chart")
+        return missing
+
+    def redo_missing(self, song_path: str) -> bool:
+        """Make what a karaoke song is missing again, and nothing else."""
+        missing = self.incomplete_songs().get(song_path, [])
+        if not missing:
+            return False
+        row = self.db.get_lyrics(song_path)
+        if "lyrics" in missing and row is not None and not row["lyrics"]:
+            self.db.forget_lyrics(song_path)
+            self.lyrics_manager.request(song_path)
+        if not self.processing_manager.redo_missing(song_path) and "chart" in missing:
+            self.chart_manager.retry(song_path)
+        self.karaoke_files.request(song_path)
         return True
 
     def _choose_lyrics(self, song_path: str, lyrics_choice: dict) -> None:

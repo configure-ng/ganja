@@ -17,6 +17,7 @@ from ganja.lib.get_platform import is_windows
 from ganja.lib.preference_manager import PreferenceManager
 from ganja.lib.queue_manager import QueueManager
 from ganja.lib.song_manager import SongManager
+from ganja.lib.watchdog import Watchdog
 from ganja.lib.youtube_dl import (
     PATH_PREFIX,
     POSTPROCESS_PREFIX,
@@ -44,6 +45,10 @@ _FALLBACK_VIDEO_END = 90.0
 # a "+" selector nothing is printed for as long as the next connection takes to open, and
 # the last pair goes on claiming a transfer that has already stopped.
 STALE_PROGRESS_SECONDS = 1.5
+
+# yt-dlp gives up on a silent connection in seconds, and joining the video and audio, the
+# one thing it does without a word, takes no longer: silent for this long, it has hung.
+_HUNG_SECONDS = 600
 
 # The only statuses that carry a rate, and so the only ones that can go stale.
 _RATE_BEARING_STATUSES = ("downloading", "downloading audio")
@@ -360,13 +365,12 @@ class DownloadManager:
                 "eta": "--:--",
                 "speed": "---",
             }
-            if download_request["karaoke"]:
-                self._events.emit("karaoke_download_started")
-
             try:
+                if download_request["karaoke"]:
+                    self._announce("karaoke_download_started")
                 self._execute_download(download_request)
-            except Exception as e:
-                logging.error(f"Error processing download: {e}")
+            except Exception:
+                logging.exception("Error processing download")
             finally:
                 self._is_downloading = False
                 self.active_download = None
@@ -375,6 +379,14 @@ class DownloadManager:
                 # Check if we are done with all downloads
                 if self.download_queue.empty():
                     self._events.emit("download_stopped")
+
+    def _announce(self, event: str, *args) -> None:
+        """Tell the rest of the app how a download is going: an error in what it
+        does with that must not stop this download, or those after it."""
+        try:
+            self._events.emit(event, *args)
+        except Exception:
+            logging.exception(f"Error handling {event}")
 
     def _run_ytdl(self, cmd: list[str]) -> tuple[int, str, str | None]:
         """Run yt-dlp to completion, streaming its progress into active_download.
@@ -399,18 +411,20 @@ class DownloadManager:
         final_path = None
         video_end = _FALLBACK_VIDEO_END if _selects_separate_streams(cmd) else 100.0
 
-        while True:
-            line = process.stdout.readline()
-            if not line and process.poll() is not None:
-                break
-            if line:
-                output_buffer.append(line)
-                if line.startswith(SIZE_PREFIX):
-                    video_end = _video_band_end(line, video_end)
-                elif line.startswith(PATH_PREFIX):
-                    final_path = line[len(PATH_PREFIX) :].strip() or None
-                else:
-                    self._apply_progress_line(line, video_end)
+        with Watchdog(process, "yt-dlp", _HUNG_SECONDS) as watchdog:
+            while True:
+                line = process.stdout.readline()
+                if not line and process.poll() is not None:
+                    break
+                if line:
+                    watchdog.sign_of_life()
+                    output_buffer.append(line)
+                    if line.startswith(SIZE_PREFIX):
+                        video_end = _video_band_end(line, video_end)
+                    elif line.startswith(PATH_PREFIX):
+                        final_path = line[len(PATH_PREFIX) :].strip() or None
+                    else:
+                        self._apply_progress_line(line, video_end)
 
         rc = process.poll()
         output = "".join(output_buffer)
@@ -497,7 +511,11 @@ class DownloadManager:
             return False
         self._ytdl_checked_at = now
         logging.info("Download keeps failing, checking for a newer yt-dlp")
-        if not self._update_ytdl():
+        try:
+            if not self._update_ytdl():
+                return False
+        except Exception:  # the download still has to end in an error card
+            logging.exception("Could not update yt-dlp")
             return False
         request["attempts"] = 0
         return self._requeue(request)
@@ -541,6 +559,11 @@ class DownloadManager:
             logging.error(f"yt-dlp invocation failed for {video_url}: {e}")
             rc, output, final_path = 1, f"{type(e).__name__}: {e}", None
 
+        video_id = get_youtube_id_from_url(video_url)
+        song_path = self._find_downloaded(final_path, video_id) if rc == 0 else None
+        if rc == 0 and song_path is None:
+            rc, output = 1, f"{output}\nERROR: no song was found after downloading it"
+
         if rc != 0:
             logging.error(f"yt-dlp stderr: {output}")
             if self._requeue(request) or self._requeue_with_new_ytdl(request):
@@ -576,39 +599,24 @@ class DownloadManager:
                 # MSG: Message shown after the download is completed but not queued
                 self._events.emit("notification", _("Downloaded: %s") % displayed_title, "success")
 
-            # Prefer the path yt-dlp printed; scan by id only if it is missing or unusable.
-            video_id = get_youtube_id_from_url(video_url)
-            if final_path and self._song_manager.songs.is_valid_song(final_path):
-                song_path = final_path
-            else:
-                if final_path:
-                    logging.warning(f"yt-dlp path unusable, falling back to id scan: {final_path}")
-                song_path = None
-                if video_id:
-                    song_path = self._song_manager.songs.find_by_id(self._download_path, video_id)
-                else:
-                    logging.warning("No video ID available to find downloaded song")
-
-            if song_path:
-                self._events.emit(
-                    "song_downloaded",
-                    song_path,
-                    video_id,
-                    request["karaoke"],
-                    request["lyrics_choice"],
-                )
-            else:
-                logging.warning(
-                    f"Could not find downloaded song in {self._download_path} matching ID: {video_id}"
-                )
-
+            self._announce(
+                "song_downloaded",
+                song_path,
+                video_id,
+                request["karaoke"],
+                request["lyrics_choice"],
+            )
             if enqueue:
-                if song_path:
-                    self._queue_manager.enqueue(song_path, user, log_action=False)
-                else:
-                    # MSG: Message shown after the download is completed but the adding to queue fails
-                    self._events.emit(
-                        "notification", _("Error queueing song: ") + displayed_title, "danger"
-                    )
+                self._queue_manager.enqueue(song_path, user, log_action=False)
 
         return rc
+
+    def _find_downloaded(self, final_path: str | None, video_id: str | None) -> str | None:
+        """The song a download left: the path yt-dlp printed, or if that is missing or
+        unusable, the one with the video's id."""
+        if final_path and self._song_manager.songs.is_valid_song(final_path):
+            return final_path
+        logging.warning(f"yt-dlp path unusable, falling back to id scan: {final_path}")
+        if video_id is None:
+            return None
+        return self._song_manager.songs.find_by_id(self._download_path, video_id)

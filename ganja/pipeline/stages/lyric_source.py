@@ -35,7 +35,7 @@ from ganja.lib.youtube_dl import (
     download_auto_captions,
     download_captions,
 )
-from ganja.pipeline.context import Phase, StageContext
+from ganja.pipeline.context import Phase, PipelineCancelled, StageContext
 
 CAPTIONS_FILE = "captions.srt"
 # Left when a video has no captions in the song's language, so they are not
@@ -139,9 +139,15 @@ class LyricSourceStage:
             return None
         if source == "lrclib":
             return stored
-        captions = self._captions_sheet(self._captions(ctx, stored))
-        if captions is None and source == "captions":
-            captions = self._captions_sheet(self._auto_captions(ctx))
+        try:
+            captions = self._captions_sheet(self._captions(ctx, stored))
+            if captions is None and source == "captions":
+                captions = self._captions_sheet(self._auto_captions(ctx))
+        except PipelineCancelled:
+            raise
+        except Exception:  # there are other lyrics to go by, or the vocals
+            logging.exception("Lyrics: the captions could not be used")
+            captions = None
         if captions is not None and (source == "captions" or self._agrees(captions, stored)):
             return captions
         return stored

@@ -549,9 +549,20 @@ class KaraokeDatabase:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT file_path FROM songs WHERE karaoke = 1"
-                " AND (chart_status IS NULL OR processing_status IS NULL) ORDER BY file_path"
+                " AND (chart_status IS NULL OR processing_status IS NULL"
+                " OR processing_status = 'unfinished') ORDER BY file_path"
             ).fetchall()
         return [row[0] for row in rows]
+
+    def get_karaoke_states(self) -> list[tuple[str, str | None, bool, str | None]]:
+        """Each karaoke song's path, processing status, whether its lyrics are
+        timed word by word, and chart status."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT file_path, processing_status, instr(ifnull(lyrics, ''), '\"words\"') > 0,"
+                " chart_status FROM songs WHERE karaoke = 1 ORDER BY file_path"
+            ).fetchall()
+        return [(path, status, bool(timed), chart) for path, status, timed, chart in rows]
 
     def is_karaoke(self, file_path: str) -> bool:
         """Whether a song was picked to be made karaoke, rather than played as is."""

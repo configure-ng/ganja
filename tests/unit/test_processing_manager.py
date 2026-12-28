@@ -9,7 +9,7 @@ import pytest
 from ganja.lib.events import EventSystem
 from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.karaoke_file import KARAOKE_FILE, VOCALS_FILE
-from ganja.lib.processing_manager import ProcessingLog, ProcessingManager
+from ganja.lib.processing_manager import Part, ProcessingLog, ProcessingManager
 from ganja.pipeline.context import PipelineCancelled
 
 SONG = "/songs/Fukai Mori - Do As Infinity---abcdefghijk.mp4"
@@ -382,6 +382,91 @@ def test_a_failed_song_is_tried_once_more_a_run(tmp_path):
     room.work()
 
     assert [r[0] for r in room.runs].count("separate") == 2
+
+
+def _timed(room, song=SONG):
+    room.db.set_lyrics(song, '{"lines": [{"t": 1, "text": "la", "words": [[1, 2, "la"]]}]}')
+
+
+def test_only_a_missing_chart_is_made_again(tmp_path):
+    room = _Room(tmp_path, fail="chart")
+    room.db.set_karaoke(SONG)
+    _timed(room)
+    room.manager.request(SONG)
+    room.work()
+    assert room.manager.incomplete() == {SONG: [Part.CHART]}
+
+    room.runs.clear()
+    assert room.manager.redo_missing(SONG)
+    assert room.manager.is_ready_to_sing(SONG) and not room.manager.incomplete()
+    room.work()
+
+    assert [r[0] for r in room.runs] == ["separate", "chart"]
+
+
+def test_only_missing_lyrics_are_timed_again(tmp_path):
+    room = _Room(tmp_path, fail="lyrics")
+    room.db.set_karaoke(SONG)
+    told = []
+    room.events.on("notification", lambda message, category: told.append(category))
+    room.manager.request(SONG)
+    room.work()
+    assert room.manager.incomplete() == {SONG: [Part.LYRICS]} and told == ["warning"]
+
+    room.runs.clear()
+    room.manager.redo_missing(SONG)
+    room.work()
+
+    assert [r[0] for r in room.runs] == ["separate", "lyrics"]
+
+
+def test_a_song_not_separated_is_missing_all_of_it(tmp_path):
+    room = _Room(tmp_path, fail="separate")
+    room.db.set_karaoke(SONG)
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.incomplete() == {SONG: [Part.TRACK]}
+    assert room.manager.redo_missing(SONG) and room.manager.status(SONG) == "queued"
+
+
+def test_a_song_with_nothing_missing_is_not_made_again(room):
+    room.db.set_karaoke(SONG)
+    _timed(room)
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.incomplete() == {} and not room.manager.redo_missing(SONG)
+
+
+def test_a_chart_that_fails_leaves_the_one_the_song_had(tmp_path):
+    room = _Room(tmp_path, fail="chart")
+    room.db.set_chart(SONG, '{"notes": []}', "found")
+
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.db.get_chart(SONG)["status"] == "found"
+
+
+def test_a_run_cut_short_by_closing_ganja_is_done_again(room):
+    room.db.set_karaoke(SONG)
+
+    def close(ctx):
+        gevent.sleep(0)  # the vocals are kept beside the lyrics' timing
+        assert room.manager.karaoke_track(SONG)
+        assert room.db.get_processing_status(SONG) == "unfinished"
+
+    room.manager._lyric_stages[0].effect = close
+    room.manager.request(SONG)
+    room.work()
+    room.db.set_processing_status(SONG, "unfinished")
+
+    assert SONG in room.db.get_karaoke_paths_not_ready()
+    room.runs.clear()
+    room.manager.request(SONG)
+    room.work()
+    assert [r[0] for r in room.runs] == ["separate", "lyrics", "chart"]
 
 
 def test_a_processed_song_cancelled_while_waiting_again_keeps_its_karaoke_track(room):

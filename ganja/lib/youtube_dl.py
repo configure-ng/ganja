@@ -372,6 +372,9 @@ def get_video(video_url: str, timeout: float = 60) -> SearchResult | None:
     return _search_result(json.loads(result.stdout), video_url)
 
 
+_SEARCH_TIMEOUT_S = 60
+
+
 def get_search_results(query: str) -> list[SearchResult]:
     """Search YouTube for videos matching the query.
 
@@ -388,7 +391,7 @@ def get_search_results(query: str) -> list[SearchResult]:
     cmd = ytdlp_command() + ["-j", "--no-playlist", "--flat-playlist", yt_search]
     logging.debug(f"yt-dlp search command: {' '.join(cmd)}")
     try:
-        output = subprocess.check_output(cmd).decode("utf-8", "ignore")
+        output = subprocess.check_output(cmd, timeout=_SEARCH_TIMEOUT_S).decode("utf-8", "ignore")
         logging.debug(f"Search results: {output}")
         results = []
         for line in output.split("\n"):
@@ -399,7 +402,7 @@ def get_search_results(query: str) -> list[SearchResult]:
                 continue
             results.append(_search_result(j, j["url"]))
         return results
-    except subprocess.CalledProcessError as e:
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
         logging.debug(f"Error while executing search: {e}")
         raise
 

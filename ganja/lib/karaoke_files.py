@@ -48,6 +48,8 @@ class KaraokeFiles:
         self._run = run
         self._pending: list[str] = []
         self._saving: str | None = None
+        # Songs whose file could not be written, tried again when next requested.
+        self.failed: set[str] = set()
         self._working = False
         self._played: str | None = None
         events.on("song_processed", self.request)
@@ -84,10 +86,12 @@ class KaraokeFiles:
         try:
             while self._pending:
                 song = self._saving = self._pending.pop(0)
+                self.failed.discard(song)
                 try:
                     self._save(song)
                 except Exception as e:  # it plays from its separate files as before
                     logging.error(f"Karaoke file: could not write {song}: {e}")
+                    self.failed.add(song)
         finally:
             self._saving = None
             self._working = False

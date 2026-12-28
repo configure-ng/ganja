@@ -25,9 +25,18 @@ from typing import Any
 from gevent import spawn, spawn_later
 from gevent.lock import Semaphore
 
+from ganja.lib.watchdog import Watchdog
+
 # A worker idle this long exits, handing its memory back (gigabytes, much
 # of it on the graphics card): the room sings in between songs downloaded.
 IDLE_EXIT_S = 60
+
+# A worker that neither answers nor logs (progress bars included) for this long
+# has hung: as it starts, which can take a download; on the graphics card, where
+# whole songs take seconds; and on a processor, which may be a small computer's.
+_START_SILENCE_S = 900
+_CARD_SILENCE_S = 300
+_PROCESSOR_SILENCE_S = 3600
 
 # Set for a worker standing in on the processor for one the graphics card keeps
 # crashing, so that it can leave out what would take the processor too long.
@@ -37,7 +46,7 @@ _NO_CARD = {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": "-1", STAND_IN: "
 
 
 class WorkerDied(Exception):
-    """The worker process exited (a crash, or out of memory)."""
+    """The worker process exited (a crash, a hang, or out of memory)."""
 
 
 class WorkerCancelled(Exception):
@@ -90,6 +99,8 @@ class Worker:
         self._running: int | None = None
         self._idle_timer = None
         self._leave_card = False
+        self._on_card = False
+        self._watchdog: Watchdog | None = None
 
     def is_alive(self) -> bool:
         return self._process is not None and self._process.poll() is None
@@ -122,23 +133,33 @@ class Worker:
             **_background_process(),
         )
         spawn(self._read_logs, self._process)
-        reply = self._read()
+        reply = self._read(_START_SILENCE_S)
         if not reply.get("ready"):
             raise WorkerDied(f"{self._module} did not start: {reply}")
+        self._on_card = bool(reply.get("on_card"))
 
     def _read_logs(self, process: subprocess.Popen) -> None:
         for line in process.stderr:
+            if self._watchdog is not None:
+                self._watchdog.sign_of_life()
             line = line.rstrip()
             if line:
                 self._on_log(line)
 
-    def _read(self) -> dict:
-        line = self._process.stdout.readline() if self._process else ""
+    def _read(self, silence_s: float) -> dict:
+        if self._process is None:
+            raise WorkerDied(f"{self._module} is gone")
+        with Watchdog(self._process, self._module, silence_s) as self._watchdog:
+            line = self._process.stdout.readline()
         if not line:
-            code = self._process.wait() if self._process else None
-            self._process = None
-            raise WorkerDied(f"{self._module} exited (code {code})")
+            raise self._ended("exited")
         return json.loads(line)
+
+    def _ended(self, why: str) -> WorkerDied:
+        """The error for a worker that is exiting, once it has."""
+        code = self._process.wait() if self._process else None
+        self._process = None
+        return WorkerDied(f"{self._module} {why} (code {code})")
 
     def _write(self, message: dict) -> None:
         try:
@@ -162,7 +183,9 @@ class Worker:
                     self._write({"op": op, **params})
                     if on_started is not None:
                         on_started(self._job_id)
-                    reply = self._read()
+                    reply = self._read(_CARD_SILENCE_S if self._on_card else _PROCESSOR_SILENCE_S)
+                    if reply.get("fatal"):
+                        raise self._ended(f"had to stop: {reply['error']}")
                 finally:
                     self._running = None
                     self._stop_when_idle()
@@ -303,7 +326,8 @@ def serve(
 
     threading.Thread(target=read_stdin, daemon=True).start()
     state = load(sys.argv[1:])
-    reply({"ready": True})
+    on_card = str(getattr(state, "device", "cpu")).startswith("cuda")
+    reply({"ready": True, "on_card": on_card})
     while (job := jobs.get()) is not None:
         try:
             reply({"ok": handle(state, job, cancel)})
@@ -312,7 +336,7 @@ def serve(
             reply({"cancelled": True})
         except fatal as e:
             logging.error(f"{job['op']} failed, restarting: {e}")
-            reply({"error": str(e)})
+            reply({"error": str(e), "fatal": True})
             return
         except Exception as e:  # the job fails, the worker carries on
             logging.exception(f"{job['op']} failed")

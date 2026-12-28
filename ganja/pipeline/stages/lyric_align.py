@@ -220,10 +220,11 @@ class LyricAlignStage:
         self, ctx: StageContext, sheet: LyricSheet, vocals: Path, language: str
     ) -> list[dict]:
         cfg = self._config
-        align_words = self._align(ctx, vocals, sheet.lines, sheet.align_lines, language)
-        transcribe_words = self._transcribe(ctx, vocals, language)
+        align_words, transcribe_words = self._both_passes(ctx, sheet, vocals, language)
 
-        if self._washed_in_reverb(transcribe_words, vocals):
+        if transcribe_words is None:
+            transcribe_words = []
+        elif self._washed_in_reverb(transcribe_words, vocals):
             retried = self._dereverb_retry(ctx, sheet, vocals, language)
             if retried is not None:
                 vocals, align_words, transcribe_words = retried
@@ -269,6 +270,25 @@ class LyricAlignStage:
             except Exception:  # a refinement must never fail the song
                 logging.exception(f"Lyrics: the {sheet.origin} timing failed, keeping the audio's")
         return line_objects
+
+    def _both_passes(
+        self, ctx: StageContext, sheet: LyricSheet, vocals: Path, language: str
+    ) -> tuple[list[dict], list[dict] | None]:
+        """The words as aligned and as transcribed. The lines can be placed by
+        either alone, so one may fail: no words aligned, or None transcribed."""
+        failure = None
+        try:
+            align_words = self._align(ctx, vocals, sheet.lines, sheet.align_lines, language)
+        except (WorkerError, WorkerDied) as e:
+            logging.warning(f"Lyrics: aligning failed, going by what is heard: {e}")
+            align_words, failure = [], e
+        try:
+            return align_words, self._transcribe(ctx, vocals, language)
+        except (WorkerError, WorkerDied) as e:
+            if failure is not None:
+                raise
+            logging.warning(f"Lyrics: transcribing failed, going by the alignment: {e}")
+            return align_words, None
 
     def _washed_in_reverb(self, transcribe_words: list[dict], vocals: Path) -> bool:
         if self._config.dereverb_yield_wpm <= 0:

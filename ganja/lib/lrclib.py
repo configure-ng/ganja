@@ -150,22 +150,26 @@ def cue_spans_for_lines(
     return {lid: spans[ci] for lid, ci in map_lines_to_cues(lyric_lines, texts).items()}
 
 
+class LrclibUnavailable(Exception):
+    """LRCLIB could not be asked, which says nothing of whether it has a song."""
+
+
 def _get_json(url: str, params: dict | None = None) -> list | dict | None:
+    """LRCLIB's answer, None if it has no such entry; raises LrclibUnavailable."""
     try:
         response = requests.get(
             url, params=params, headers={"User-Agent": _USER_AGENT}, timeout=_TIMEOUT_S
         )
+        if response.status_code == requests.codes.not_found:
+            return None
         response.raise_for_status()
         return response.json()
     except (requests.RequestException, ValueError) as e:
-        logging.warning(f"LRCLIB: {url} {params or ''} failed: {e}")
-        return None
+        raise LrclibUnavailable(f"{url} {params or ''} failed: {e}") from e
 
 
-def _get(params: dict) -> list[dict] | None:
+def _search(params: dict) -> list[dict]:
     results = _get_json(SEARCH_URL, params)
-    if results is None:
-        return None
     return results if isinstance(results, list) else []
 
 
@@ -176,9 +180,19 @@ def get_entry(lrclib_id: int) -> dict | None:
 
 
 def search_lrclib(query: str) -> list[dict]:
-    """LRCLIB's matches for a free-text query, with timed lyrics only."""
-    results = _get({"q": query}) or []
-    return [r for r in results if r.get("syncedLyrics") and not r.get("instrumental")]
+    """LRCLIB's matches for a free-text query, for a page to list: none if it
+    cannot be asked."""
+    try:
+        return query_lrclib(query)
+    except LrclibUnavailable as e:
+        logging.warning(f"LRCLIB: {e}")
+        return []
+
+
+def query_lrclib(query: str) -> list[dict]:
+    """LRCLIB's matches for a free-text query, with timed lyrics only; raises
+    LrclibUnavailable."""
+    return [r for r in _search({"q": query}) if r.get("syncedLyrics") and not r.get("instrumental")]
 
 
 def clean_key(track: str, artist: str) -> tuple[str, str]:
@@ -200,8 +214,10 @@ def _strip_trailing_parens(text: str) -> str:
 def search_track(track: str, artist: str) -> list[dict]:
     """LRCLIB's records for a title and artist (a Genius pick's), timed or not."""
     track, artist = clean_key(track, artist)
-    results = _get({"track_name": track, "artist_name": artist})
-    if results is None:
+    try:
+        results = _search({"track_name": track, "artist_name": artist})
+    except LrclibUnavailable as e:  # the lyrics do without its timing
+        logging.warning(f"LRCLIB: {e}")
         return []
     time.sleep(_POLITE_SLEEP_S)
     return results

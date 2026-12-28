@@ -54,6 +54,10 @@ def status():
         else None
     )
     progress["downloading"] = k.download_manager.karaoke_downloads()
+    progress["incomplete"] = [
+        {"song": song, "title": k.song_manager.display_name_from_path(song), "missing": missing}
+        for song, missing in k.incomplete_songs().items()
+    ]
     progress["genius"] = bool(k.preferences.get_or_default("genius_token"))
     return jsonify(progress)
 
@@ -82,6 +86,12 @@ def reprocess():
         choice["source"] = body["source"]
     done = get_karaoke_instance().processing_manager.reprocess(body.get("song", ""), choice)
     return jsonify({"success": done})
+
+
+@processing_bp.route("/api/processing/redo_missing", methods=["POST"])
+def redo_missing():
+    """Make what a song is missing again, what it has left as it is."""
+    return jsonify({"success": get_karaoke_instance().redo_missing(_body().get("song", ""))})
 
 
 @processing_bp.route("/api/processing/genius")

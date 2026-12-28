@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from ganja.lib.processing_manager import Part
 from ganja.routes.notes import notes_bp
 from tests.conftest import make_route_app
 
@@ -60,11 +61,11 @@ def test_retries_the_playing_songs_chart(k, guest):
     k.chart_manager.retry.assert_called_once_with(PLAYING)
 
 
-def test_a_karaoke_tracks_chart_is_retried_by_processing_it_again(k, guest):
+def test_a_karaoke_tracks_chart_is_made_again_from_its_vocals(k, guest):
     k.processing_manager.owns.return_value = True
 
     assert guest.post("/api/notes/retry").get_json() == {"success": True}
-    k.processing_manager.reprocess.assert_called_once_with(PLAYING)
+    k.processing_manager.redo.assert_called_once_with(PLAYING, Part.CHART)
     k.chart_manager.retry.assert_not_called()
 
 

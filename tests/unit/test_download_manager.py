@@ -4,6 +4,7 @@ from time import monotonic
 from unittest.mock import MagicMock, patch
 
 import pytest
+from gevent import GreenletExit
 
 from ganja.lib.download_manager import (
     MAX_DOWNLOAD_ATTEMPTS,
@@ -360,9 +361,9 @@ class TestDownloadManagerExecuteDownload:
     def test_execute_download_enqueue_without_path(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, song_manager, events
     ):
-        """Test enqueue fails gracefully when path can't be parsed."""
-        notifications = []
-        events.on("notification", lambda msg, cat="info": notifications.append((msg, cat)))
+        """A download that left no song counts as failed, and is tried again."""
+        downloaded = []
+        events.on("song_downloaded", lambda *args: downloaded.append(args))
 
         mock_build_cmd.return_value = ["yt-dlp", "url"]
 
@@ -375,12 +376,58 @@ class TestDownloadManagerExecuteDownload:
         # Mock find_by_id to return None (file not found)
         song_manager.songs.find_by_id.return_value = None
 
-        download_manager._execute_download(
+        rc = download_manager._execute_download(
             make_request(url="https://youtube.com/watch?v=abc", enqueue=True)
         )
 
-        # Should log error about queueing
-        assert any("Error queueing" in msg and cat == "danger" for msg, cat in notifications)
+        assert rc != 0 and not downloaded
+        assert [d["attempts"] for d in download_manager.pending_downloads] == [1]
+
+
+class TestDownloadManagerSurvivesErrors:
+    """What goes wrong around a download must not lose it, or those after it."""
+
+    @staticmethod
+    def _broken(*_args):
+        raise RuntimeError("broken")
+
+    @patch("flask_babel._", side_effect=lambda x: x)
+    def test_a_song_whose_karaoke_cannot_start_is_still_queued(
+        self, _gettext, download_manager, song_manager, queue_manager, events
+    ):
+        events.on("song_downloaded", self._broken)
+        song_manager.songs.is_valid_song.return_value = True
+        download_manager._run_ytdl = lambda cmd: (0, "", "/songs/Song---dQw4w9WgXcQ.mp4")
+
+        download_manager._execute_download(make_request(enqueue=True))
+
+        queue_manager.enqueue.assert_called_once()
+
+    def test_an_error_as_a_download_starts_does_not_stop_it(self, download_manager, events):
+        events.on("karaoke_download_started", self._broken)
+        ran = []
+
+        def execute(request):
+            ran.append(request)
+            raise GreenletExit
+
+        download_manager._execute_download = execute
+        download_manager.download_queue.put(make_request(karaoke=True) | {"display_title": "Song"})
+
+        with pytest.raises(GreenletExit):
+            download_manager._process_queue()
+        assert len(ran) == 1
+
+    @patch("flask_babel._", side_effect=lambda x: x)
+    def test_a_download_ends_in_an_error_card_when_yt_dlp_cannot_be_updated(
+        self, _gettext, download_manager
+    ):
+        download_manager._update_ytdl = self._broken
+        download_manager._run_ytdl = lambda cmd: (1, "ERROR: 403", None)
+
+        download_manager._execute_download(make_request() | {"attempts": MAX_DOWNLOAD_ATTEMPTS - 1})
+
+        assert [e["error"] for e in download_manager.download_errors] == ["403"]
 
 
 class TestDownloadManagerRetry:

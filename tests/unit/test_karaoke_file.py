@@ -215,6 +215,11 @@ def test_a_failed_write_leaves_the_song_and_its_stems(tmp_path, song, monkeypatc
 
     assert Path(song).read_bytes() == before
     assert (tmp_path / "files" / "vocals.m4a").exists() and not list(tmp_path.glob("*.part"))
+    assert library.files.failed == {song}
+
+    monkeypatch.undo()
+    library.files.request(song)
+    assert not library.files.failed and karaoke_file.read(song)
 
 
 def test_a_song_deleted_while_it_was_written_does_not_come_back(tmp_path, song, monkeypatch):

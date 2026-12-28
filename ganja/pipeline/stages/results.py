@@ -5,6 +5,7 @@ original recording found elsewhere, so they need no offset to line up. The
 lyrics are fitted to the same notes the chart is drawn from, so the two agree.
 """
 
+import copy
 import json
 import logging
 
@@ -84,8 +85,38 @@ class FitToSingingStage:
         except (WorkerError, WorkerDied) as e:
             logging.warning(f"Lyrics: kept Whisper's timings, the vocals' pitch failed: {e}")
             return
-        fit_to_singing(ctx.artifacts["line_objects"], notes)
+        fitted = copy.deepcopy(ctx.artifacts["line_objects"])
+        try:
+            fit_to_singing(fitted, notes)
+        except Exception:  # a refinement must never fail the song
+            logging.exception("Lyrics: kept Whisper's timings, fitting them to the singing failed")
+            return
+        ctx.artifacts["line_objects"] = fitted
         logging.info("Lyrics: fitted to the singing")
+
+
+def show_untimed_lyrics(db: KaraokeDatabase, ctx: StageContext) -> None:
+    """Once timing a song's lyrics to its vocals has failed, show the best
+    there is: those it has, or the captions with a time for each line."""
+    song = str(ctx.song_path)
+    row = db.get_lyrics(song)
+    if row is None:
+        return
+    if not row["lyrics"]:
+        sheet = ctx.artifacts.get("sheet")
+        if sheet is None or not sheet.cues:
+            return
+        lyrics = build_lyrics(
+            sorted((round(start, 2), sheet.lines[i]) for i, (start, _) in sheet.cues.items())
+        )
+        lyrics["source"] = {"origin": sheet.origin, "method": "cues", "language": None}
+        lyrics["lrclib"] = []
+        db.set_lyrics(song, json.dumps(lyrics, ensure_ascii=False), 0.0)
+        row = db.get_lyrics(song)
+    elif "method" in json.loads(row["lyrics"]).get("source", {}):
+        return  # Timed by an earlier run, and shown as the room left them.
+    db.set_lyrics_display(song, "on", row["offset"])
+    logging.info("Lyrics: showing them line by line instead")
 
 
 class SaveLyricsStage:

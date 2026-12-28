@@ -5,6 +5,7 @@
 	var statusUrl = "{{ url_for('processing.status') }}";
 	var cancelUrl = "{{ url_for('processing.cancel') }}";
 	var reprocessUrl = "{{ url_for('processing.reprocess') }}";
+	var redoMissingUrl = "{{ url_for('processing.redo_missing') }}";
 	var geniusUrl = "{{ url_for('processing.genius_search') }}";
 	var libraryUrl = "{{ url_for('processing.library_search') }}";
 	var makeKaraokeUrl = "{{ url_for('processing.make_karaoke') }}";
@@ -72,6 +73,18 @@
 		notMadeKaraoke: {{ _('Could not make it karaoke') | tojson }}
 	};
 
+	// What a song can be missing, as the status names it.
+	var missingText = {
+		// {# MSG: Tag on a song whose vocals could not be taken out, so it is no karaoke track yet. #}
+		track: {{ _('No karaoke track') | tojson }},
+		// {# MSG: Tag on a song whose lyrics could not be lined up with the singing. #}
+		lyrics: {{ _('Lyrics not timed') | tojson }},
+		// {# MSG: Tag on a song whose note chart could not be made. #}
+		chart: {{ _('No notes') | tojson }},
+		// {# MSG: Tag on a song whose lyrics and notes could not be saved into its video file. #}
+		file: {{ _('Not saved to its file') | tojson }}
+	};
+
 	// The song being redone in the lyrics dialog.
 	var redoSong = null;
 
@@ -88,6 +101,18 @@
 			.attr("title", {{ _('Redo') | tojson }})
 			.append("<span class='icon'><i class='ph ph-arrow-counter-clockwise'></i></span>")
 			.on("click", function () { openRedo(song); });
+	}
+
+	function redoMissingButton(song) {
+		// {# MSG: Button which makes only the missing parts of a song again. #}
+		return $("<button class='button is-small'>").text({{ _('Try again') | tojson }})
+			.on("click", function () {
+				$.ajax({ url: redoMissingUrl, method: "POST", contentType: "application/json", data: JSON.stringify({ song: song }) })
+					.done(function (r) {
+						showNotification(r.success ? processingText.requeued : processingText.notRequeued, r.success ? "is-success" : "is-danger");
+						loadStatus();
+					});
+			});
 	}
 
 	function cancelButton(song) {
@@ -159,6 +184,13 @@
 			$queued.append(songRow(d.title, [$("<span class='tag is-info'>").text(label)], []));
 		});
 		s.queued.forEach(function (q) { $queued.append(songRow(q.title, [], [cancelButton(q.song)])); });
+
+		var $incomplete = $("#incomplete").empty();
+		$("#incomplete-box").toggleClass("is-hidden", !s.incomplete.length);
+		s.incomplete.forEach(function (i) {
+			var tags = i.missing.map(function (part) { return $("<span class='tag is-warning'>").text(missingText[part]); });
+			$incomplete.append(songRow(i.title, tags, [redoMissingButton(i.song)]));
+		});
 
 		var $recent = $("#recent").empty();
 		if (!s.recent.length) $recent.append($("<p class='hint'>").text(processingText.noRecent));
@@ -298,6 +330,12 @@
 	{# MSG: Heading on the processing page for the song playing now. #}
 	<h2>{% trans %}Playing now{% endtrans %}</h2>
 	<div id="playing"></div>
+</div>
+
+<div id="incomplete-box" class="card is-hidden">
+	{# MSG: Heading on the processing page for karaoke songs with a part that could not be made. #}
+	<h2>{% trans %}Something is missing{% endtrans %}</h2>
+	<div id="incomplete"></div>
 </div>
 
 <div class="card">

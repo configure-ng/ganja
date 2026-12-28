@@ -66,6 +66,8 @@ _PITCH_RATE = 25
 _LAST_LINE_S = 5.0
 # How far the written file's length may be from the song's.
 _LENGTH_TOLERANCE_S = 1.0
+# Far longer than writing a song takes, even on a small computer.
+_PACK_TIMEOUT_S = 1800
 
 
 @dataclass(frozen=True)
@@ -229,7 +231,7 @@ def pack(
     cmd += ["-disposition:a", "0", "-disposition:a:0", "default"]
     for i, (name, _) in enumerate(_STEMS, start=1):
         cmd += [f"-metadata:s:a:{i}", f"handler_name={name}"]
-    done = subprocess.run([*cmd, "-f", "mp4", out], capture_output=True)
+    done = subprocess.run([*cmd, "-f", "mp4", out], capture_output=True, timeout=_PACK_TIMEOUT_S)
     if done.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {done.stderr.decode('utf-8', 'replace')[-500:]}")
     run(_write_tags, out, contents)

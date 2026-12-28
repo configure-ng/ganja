@@ -15,6 +15,7 @@ from ganja.pipeline.workers.protocol import (
     Worker,
     WorkerCancelled,
     WorkerDied,
+    WorkerError,
     WorkerJob,
 )
 
@@ -72,8 +73,11 @@ class Workers:
 def model_call(cancel: CancelToken, phase: Phase | None, worker: Worker, op: str, **params):
     """A worker job as a step of a pipeline run, which cancelling the run stops.
 
-    A job whose worker crashes is tried again by a new worker, in the end one
-    that keeps off the graphics card."""
+    A job whose worker crashes, hangs or runs out of memory is tried again by a
+    new worker, in the end one that keeps off the graphics card. One that fails
+    is tried once more, by a new worker too: an error can come of the graphics
+    card, and leave the worker that met it unable to use it."""
+    failed = False
     for attempt in range(1, _TRIES_ON_CARD + 2):
         job = WorkerJob(worker)
         try:
@@ -88,3 +92,9 @@ def model_call(cancel: CancelToken, phase: Phase | None, worker: Worker, op: str
             if attempt == _TRIES_ON_CARD:
                 logging.warning("Going on with the processor, which takes minutes longer")
                 worker.leave_card()
+        except WorkerError as e:
+            if failed or attempt > _TRIES_ON_CARD:
+                raise
+            failed = True
+            logging.warning(f"The model failed, trying again: {e}")
+            worker.stop()

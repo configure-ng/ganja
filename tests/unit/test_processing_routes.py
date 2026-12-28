@@ -25,6 +25,7 @@ def k():
     k.processing_manager.status.return_value = "ready"
     k.download_manager.karaoke_downloads.return_value = [{"title": "Next", "progress": None}]
     k.preferences.get_or_default.return_value = ""
+    k.incomplete_songs.return_value = {SONG: ["lyrics"]}
     with patch("ganja.routes.processing.get_karaoke_instance", return_value=k):
         yield k
 
@@ -58,6 +59,16 @@ def test_the_status_lists_songs_still_downloading_to_be_made_karaoke(k, host):
     status = host.get("/api/processing/status").get_json()
 
     assert status["downloading"] == [{"title": "Next", "progress": None}]
+
+
+def test_the_status_lists_what_songs_are_missing_to_be_made_again(k, host):
+    status = host.get("/api/processing/status").get_json()
+    assert status["incomplete"] == [{"song": SONG, "title": "Fukai Mori", "missing": ["lyrics"]}]
+
+    k.redo_missing.return_value = True
+    reply = host.post("/api/processing/redo_missing", json={"song": SONG})
+    assert reply.get_json() == {"success": True}
+    k.redo_missing.assert_called_once_with(SONG)
 
 
 def test_a_song_is_redone_with_the_lyrics_source_picked(k, host):

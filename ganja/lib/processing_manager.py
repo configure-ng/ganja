@@ -13,6 +13,7 @@ The models run in worker processes shared with the note charts, which exit
 when left idle so their memory is handed back.
 """
 
+import enum
 import logging
 import os
 import re
@@ -24,6 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from flask_babel import _
 from gevent import getcurrent, sleep, spawn, spawn_later
 
 from ganja.lib.events import EventSystem
@@ -48,6 +50,7 @@ from ganja.pipeline.stages.results import (
     FitToSingingStage,
     NoteChartStage,
     SaveLyricsStage,
+    show_untimed_lyrics,
     start_notes,
 )
 from ganja.pipeline.workers.calls import Workers
@@ -66,6 +69,17 @@ READY = "ready"
 INSTRUMENTAL = "instrumental"
 FAILED = "failed"
 CANCELLED = "cancelled"
+# Playable, its vocals separated, but its run is not over: one that Ganja was
+# closed in the middle of is done again.
+UNFINISHED = "unfinished"
+
+
+class Part(enum.Enum):
+    """A part of a karaoke song that can be missing, and be made on its own."""
+
+    TRACK = "track"
+    LYRICS = "lyrics"
+    CHART = "chart"
 
 
 class ProcessingLog:
@@ -115,7 +129,7 @@ class _Active:
     cancel: CancelToken
     estimate: ProcessingEstimate
     lyrics_choice: dict | None = None
-    chart_only: bool = False
+    only: Part | None = None
     started: float = field(default_factory=time.time)
 
 
@@ -171,8 +185,8 @@ class ProcessingManager:
         self._is_available: bool | None = None
         self._pending: list[str] = []
         self._choices: dict[str, dict] = {}
-        # Songs processed already that only need their chart made.
-        self._chart_only: set[str] = set()
+        # Songs processed already that only need this part made.
+        self._only: dict[str, Part] = {}
         # Failed songs and charts tried again this run, so each is tried once more.
         self._retried: set[str] = set()
         self._chart_retried: set[str] = set()
@@ -192,14 +206,14 @@ class ProcessingManager:
         choice = active.lyrics_choice if active else self._choices.pop(old_path, None)
         if choice is not None:
             self._choices[new_path] = choice
-        if (active and active.chart_only) or old_path in self._chart_only:
-            self._chart_only.discard(old_path)
-            self._chart_only.add(new_path)
+        only = active.only if active else self._only.pop(old_path, None)
+        if only is not None:
+            self._only[new_path] = only
         if old_path in self._pending:
             self._pending[self._pending.index(old_path)] = new_path
             self._changed()
         elif active:
-            if not active.chart_only:
+            if active.only is None:
                 self._db.set_processing_status(new_path, None)
             self._enqueue(new_path)
             active.cancel.cancel()
@@ -219,7 +233,7 @@ class ProcessingManager:
             return False
         if song_path in self._pending or self._is_active(song_path):
             return True
-        return self._db.get_processing_status(song_path) in (None, READY)
+        return self._db.get_processing_status(song_path) in (None, UNFINISHED, READY)
 
     def request(self, song_path: str) -> bool:
         """Process a song in the background unless it has been, or make the
@@ -232,10 +246,12 @@ class ProcessingManager:
             return True
         if not self.owns(song_path):
             return False
-        if status is None:
+        if song_path in self._pending or self._is_active(song_path):
+            return True
+        if status in (None, UNFINISHED):
             self._enqueue(song_path)
         elif status == READY and self._needs_chart(song_path):
-            self._chart_only.add(song_path)
+            self._only[song_path] = Part.CHART
             self._enqueue(song_path)
         return True
 
@@ -257,18 +273,55 @@ class ProcessingManager:
         if self._db.get_song_identity(song_path)[0] is None:
             return False
         self._db.set_processing_status(song_path, None)
-        self._chart_only.discard(song_path)
+        self._only.pop(song_path, None)
         if lyrics_choice:
             self._choices[song_path] = lyrics_choice
         self._enqueue(song_path)
         return True
+
+    def redo(self, song_path: str, part: Part) -> bool:
+        """Make one part of a song again, the others left as they are and the
+        song playable meanwhile."""
+        if song_path in self._pending:
+            return True
+        if part is Part.TRACK or self._db.get_processing_status(song_path) != READY:
+            return self.reprocess(song_path)
+        if not self.owns(song_path) or self._is_active(song_path):
+            return False
+        self._only[song_path] = part
+        self._enqueue(song_path)
+        return True
+
+    def redo_missing(self, song_path: str) -> bool:
+        """Make what a song is missing again, and nothing else."""
+        missing = self.incomplete().get(song_path, [])
+        if not missing:
+            return False
+        return self.redo(song_path, missing[0] if len(missing) == 1 else Part.TRACK)
+
+    def incomplete(self) -> dict[str, list[Part]]:
+        """The songs whose processing is over with parts missing, and which."""
+        songs = {}
+        for song, status, timed, chart in self._db.get_karaoke_states():
+            if song in self._pending or self._is_active(song):
+                continue
+            missing = []
+            if status == FAILED:
+                missing.append(Part.TRACK)
+            if status == READY and not timed:
+                missing.append(Part.LYRICS)
+            if status == READY and chart == "failed" and self._make_charts():
+                missing.append(Part.CHART)
+            if missing:
+                songs[song] = missing
+        return songs
 
     def choose_lyrics(self, song_path: str, lyrics_choice: dict) -> None:
         """Pick where a song's lyrics come from, before it is requested."""
         # One already waiting waits again, for its lyrics to be looked up.
         if song_path in self._pending:
             self._pending.remove(song_path)
-        self._chart_only.discard(song_path)
+        self._only.pop(song_path, None)
         self._choices[song_path] = lyrics_choice
         # One downloaded again may have been processed with other lyrics.
         self._db.set_processing_status(song_path, None)
@@ -278,7 +331,7 @@ class ProcessingManager:
         if song_path in self._pending:
             self._pending.remove(song_path)
             self._choices.pop(song_path, None)
-            self._chart_only.discard(song_path)
+            self._only.pop(song_path, None)
             self._db.set_processing_status(song_path, self._stopped_status(song_path))
             self._changed()
             return True
@@ -295,7 +348,7 @@ class ProcessingManager:
 
     def karaoke_track(self, song_path: str) -> Stems | None:
         """The music and vocals a song plays with, if they were separated."""
-        if self._db.get_processing_status(song_path) != READY:
+        if self._db.get_processing_status(song_path) not in (READY, UNFINISHED):
             return None
         return self._stems(song_path)
 
@@ -312,11 +365,9 @@ class ProcessingManager:
         return self._db.get_processing_status(song_path)
 
     def is_ready_to_sing(self, song_path: str) -> bool:
-        """Whether a song's processing is over, or only its chart is still to
-        be made: it plays, and its chart comes up once done."""
-        if song_path in self._chart_only or (
-            self._is_active(song_path) and self._active.chart_only
-        ):
+        """Whether a song's processing is over, or only a part of it is being
+        made: it plays, and the part comes up once done."""
+        if song_path in self._only or (self._is_active(song_path) and self._active.only):
             return True
         return self.status(song_path) not in (None, "queued", "processing")
 
@@ -378,7 +429,10 @@ class ProcessingManager:
         try:
             while self._pending:
                 song = next_in_line(self._pending, self._get_now_playing(), self._queue_position)
-                self._process(song, self._choices.pop(song, None))
+                try:
+                    self._process(song, self._choices.pop(song, None))
+                except Exception:  # one bad song must not stop the rest
+                    logging.exception(f"Processing: could not process {song}")
         finally:
             self._working = False
             self._greenlet = None
@@ -386,19 +440,18 @@ class ProcessingManager:
     def _process(self, song_path: str, lyrics_choice: dict | None) -> None:
         name = self._display_name(song_path)
         record = {"song": song_path, "title": name, "lyrics": None, "chart": None, "error": None}
-        chart_only = song_path in self._chart_only
-        self._chart_only.discard(song_path)
+        only = self._only.pop(song_path, None)
         song_seconds = self._get_duration(song_path)
-        steps = self._steps(song_path, chart_only)
+        steps = self._steps(song_path, only)
         estimate = ProcessingEstimate(self._rates.expected(steps, song_seconds))
         self._active = _Active(
-            song_path, CancelToken(on_phase=self._on_phase), estimate, lyrics_choice, chart_only
+            song_path, CancelToken(on_phase=self._on_phase), estimate, lyrics_choice, only
         )
         self.log.percent = None
         self._changed()
         logging.info(f"Processing: {name}")
         try:
-            record.update(self._run(song_path, lyrics_choice, chart_only))
+            record.update(self._run(song_path, lyrics_choice, only))
             if FAILED not in (record["lyrics"], record["chart"]):
                 estimate.finish()
                 self._rates.learn(estimate.took, song_seconds)
@@ -407,7 +460,8 @@ class ProcessingManager:
             record["status"] = self._stopped_status(song_path)
         except Exception as e:  # one bad song must not stop the rest
             logging.exception(f"Processing: failed for {name}")
-            record.update(status=FAILED, error=str(e))
+            # Its vocals separated, it plays as a karaoke track whatever failed after.
+            record.update(status=READY if self._stems(song_path) else FAILED, error=str(e))
         finally:
             self._active = None
         self._db.set_processing_status(song_path, record["status"])
@@ -417,16 +471,25 @@ class ProcessingManager:
         self._changed()
         if song_path == self._get_now_playing():
             self._notify()
+        if song_path in self.incomplete():
+            self._events.emit(
+                "notification",
+                # MSG: Shown when a song was made karaoke, but its lyrics or notes, say, failed.
+                _("Part of this song could not be made, see Processing: %s") % name,
+                "warning",
+            )
         # Its note chart, if it turned out not to be ours to make.
         self._events.emit("song_processed", song_path)
 
-    def _steps(self, song_path: str, chart_only: bool) -> list[Step]:
+    def _steps(self, song_path: str, only: Part | None) -> list[Step]:
         """What a song's run is to go through: vocals kept before are not
         separated again."""
         steps = [Step.EXTRACT]
         if not self._stems(song_path):
             steps.append(Step.SEPARATE)
-        return steps + ([Step.CHART_ONLY] if chart_only else [Step.LYRICS, Step.CHART])
+        if only is Part.CHART:
+            return [*steps, Step.CHART_ONLY]
+        return [*steps, Step.LYRICS] + ([] if only else [Step.CHART])
 
     def _on_phase(self, phase: Phase) -> None:
         self._active.estimate.enter(phase)
@@ -437,18 +500,14 @@ class ProcessingManager:
             self._active.estimate.bar_moved(self.log.percent)
         self._changed()
 
-    def _run(self, song_path: str, lyrics_choice: dict | None, chart_only: bool = False) -> dict:
-        if (
-            not chart_only
-            and not lyrics_choice
-            and NO_VOCALS_TITLE.search(os.path.basename(song_path))
-        ):
+    def _run(self, song_path: str, lyrics_choice: dict | None, only: Part | None) -> dict:
+        if not only and not lyrics_choice and NO_VOCALS_TITLE.search(os.path.basename(song_path)):
             logging.info("Processing: the title says it is already a karaoke track")
             return {"status": INSTRUMENTAL}
         files = self._files_for(song_path)
         if files is None:
             raise RuntimeError("the song is not in the library")
-        if not chart_only:
+        if only is not Part.CHART:
             self._workers.warm()
         with tempfile.TemporaryDirectory(prefix="ganja-pipeline-") as tmp:
             ctx = StageContext(
@@ -462,11 +521,14 @@ class ProcessingManager:
             self._separate.run(ctx)
             if not ctx.artifacts["has_vocals"]:
                 return {"status": INSTRUMENTAL}
-            keeping = Background(lambda: self._keep_track(ctx, song_path))
+            keeping = Background(lambda: self._keep_track(ctx, song_path, only))
             notes = start_notes(self._workers, ctx)
             try:
-                lyrics = None if chart_only else self._time_lyrics(ctx, song_path)
-                chart = self._make_chart(ctx, song_path) if self._make_charts() else None
+                lyrics = chart = None
+                if only is not Part.CHART:
+                    lyrics = self._time_lyrics(ctx, song_path)
+                if only is not Part.LYRICS and self._make_charts():
+                    chart = self._make_chart(ctx, song_path)
                 keeping.result()
             finally:
                 # Both read files in the folder about to go.
@@ -474,11 +536,12 @@ class ProcessingManager:
                 notes.wait()
         return {"status": READY, "lyrics": lyrics, "chart": chart}
 
-    def _keep_track(self, ctx: StageContext, song_path: str) -> None:
+    def _keep_track(self, ctx: StageContext, song_path: str, only: Part | None) -> None:
         """Keep the separated audio: the song is playable as a karaoke track
         from here, whatever comes of its lyrics and chart."""
         self._separate.keep(ctx)
-        self._db.set_processing_status(song_path, READY)
+        if only is None:
+            self._db.set_processing_status(song_path, UNFINISHED)
         if song_path == self._get_now_playing():
             self._notify()
 
@@ -488,6 +551,8 @@ class ProcessingManager:
             while self._is_looking_up(song_path) and not ctx.cancel.cancelled:
                 sleep(_LOOKUP_POLL_S)
         lyrics = self._run_optional(ctx, self._lyric_stages, "Lyrics")
+        if not ctx.artifacts.get("lyrics_saved"):
+            show_untimed_lyrics(self._db, ctx)
         if lyrics is None and ctx.artifacts.get("lyrics_saved"):
             lyrics = ctx.artifacts["lyric_method"]
         if song_path == self._get_now_playing():
@@ -497,7 +562,7 @@ class ProcessingManager:
     def _make_chart(self, ctx: StageContext, song_path: str) -> str | None:
         """What became of the chart: 'found', 'missing' or 'failed'."""
         chart = self._run_optional(ctx, [self._chart], "Chart") or ctx.artifacts.get("chart")
-        if chart == "failed":
+        if chart == "failed" and not (self._db.get_chart(song_path) or {}).get("chart"):
             self._db.set_chart(song_path, None, "failed")
         return chart
 

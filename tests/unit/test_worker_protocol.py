@@ -113,6 +113,52 @@ def test_a_worker_that_exits_mid_job_died():
     assert not worker.is_alive()
 
 
+def test_a_worker_whose_model_was_spoiled_is_replaced_before_the_next_job():
+    worker, _, _, _ = _worker({"error": "out of memory", "fatal": True})
+
+    with pytest.raises(WorkerDied, match="out of memory"):
+        worker.call("separate")
+    assert not worker.is_alive()
+
+
+_HANGING_CHILD = """
+import subprocess, time
+print('{"ready": true, "on_card": true}', flush=True)
+# A program of its own keeps the worker's output open.
+subprocess.Popen(["sleep", "60"])
+time.sleep(60)
+"""
+# As the server runs, with gevent in place: only then can anything watch a wait.
+_SERVER_OF_A_HANGING_WORKER = """
+from gevent import monkey
+
+monkey.patch_all()
+import subprocess, sys
+from ganja.pipeline.workers import protocol
+
+protocol._CARD_SILENCE_S = 0.3
+worker = protocol.Worker(
+    "worker", [], print, lambda cmd, **kw: subprocess.Popen([sys.executable, "-c", sys.argv[1]], **kw)
+)
+try:
+    worker.call("separate")
+except protocol.WorkerDied:
+    print("died", worker.is_alive())
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="starts sleep")
+def test_a_worker_that_hangs_is_stopped():
+    done = subprocess.run(
+        [sys.executable, "-c", _SERVER_OF_A_HANGING_WORKER, _HANGING_CHILD],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert done.stdout.strip() == "died False"
+
+
 def test_a_worker_off_the_graphics_card_goes_back_to_it_once_stopped():
     hidden = []
 
@@ -209,17 +255,23 @@ def child():
     return run
 
 
+_READY = {"ready": True, "on_card": False}
+
+
 def test_the_child_answers_jobs_and_carries_on_after_one_fails(child):
     assert child({"op": "fail"}, {"op": "echo"}) == [
-        {"ready": True},
+        _READY,
         {"error": "bad audio"},
         {"ok": ["model", "echo"]},
     ]
 
 
 def test_the_child_stops_a_job_cancelled_as_soon_as_it_was_sent(child):
-    assert child({"op": "wait"}, {"op": "cancel"}) == [{"ready": True}, {"cancelled": True}]
+    assert child({"op": "wait"}, {"op": "cancel"}) == [_READY, {"cancelled": True}]
 
 
 def test_the_child_exits_after_an_error_that_spoils_the_model(child):
-    assert child({"op": "fatal"}, {"op": "echo"}) == [{"ready": True}, {"error": "out of memory"}]
+    assert child({"op": "fatal"}, {"op": "echo"}) == [
+        _READY,
+        {"error": "out of memory", "fatal": True},
+    ]

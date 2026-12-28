@@ -21,6 +21,7 @@ from ganja.pipeline.context import (
     StageContext,
 )
 from ganja.pipeline.stages import audio, lyric_align
+from ganja.pipeline.stages.audio import SeparateStage
 from ganja.pipeline.stages.lyric_align import LyricAlignStage, regroup_words
 from ganja.pipeline.stages.lyric_source import (
     CAPTIONS_FILE,
@@ -34,6 +35,7 @@ from ganja.pipeline.stages.results import (
     NoteChartStage,
     SaveLyricsStage,
     lyrics_json,
+    show_untimed_lyrics,
     start_notes,
     sung_notes,
 )
@@ -51,6 +53,11 @@ class _Worker:
     def __init__(self, answers):
         self.answers = answers
         self.calls = []
+        self.on_card = True
+        self.stopped = 0
+
+    def stop(self):
+        self.stopped += 1
         self.on_card = True
 
     def leave_card(self):
@@ -579,6 +586,87 @@ def test_a_job_that_keeps_crashing_fails():
         model_call(CancelToken(), Phase.TRANSCRIBE, _Worker({"transcribe": crash}), "transcribe")
 
 
+def test_a_job_that_failed_is_tried_once_more_by_a_new_worker():
+    results = iter([WorkerError("the card gave up"), []])
+
+    def fail_once():
+        result = next(results)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    worker = _Worker({"notes": fail_once})
+
+    assert model_call(CancelToken(), Phase.CHART, worker, "notes") == []
+    assert worker.stopped == 1
+
+
+def test_a_job_that_keeps_failing_fails():
+    def fail():
+        raise WorkerError("bad audio")
+
+    worker = _Worker({"notes": fail})
+
+    with pytest.raises(WorkerError):
+        model_call(CancelToken(), Phase.CHART, worker, "notes")
+    assert len(worker.calls) == 2
+
+
+def _broken(**params):
+    raise WorkerError("broken")
+
+
+@pytest.mark.parametrize("broken", ["align", "transcribe"])
+def test_lyrics_are_timed_by_one_pass_when_the_other_fails(tmp_path, broken):
+    heard = _words(("hello", 0.1, 0.3), ("world", 0.4, 0.6))
+    whisper = {"language": "en", "align": heard, "transcribe": heard} | {broken: _broken}
+    sheet = sheet_from_lines(["hello world"], "lrclib")
+
+    ctx = _align(tmp_path, _Workers(whisper=whisper), sheet, dereverb_yield_wpm=40)
+
+    assert [w["start"] for w in ctx.artifacts["line_objects"][0]["words"]] == [0.1, 0.4]
+
+
+def test_lyrics_no_pass_can_time_fail(tmp_path):
+    whisper = {"language": "en", "align": _broken, "transcribe": _broken}
+
+    with pytest.raises(WorkerError):
+        _align(tmp_path, _Workers(whisper=whisper), sheet_from_lines(["hello"], "lrclib"))
+
+
+def test_captions_are_shown_line_by_line_when_timing_them_failed(db, tmp_path):
+    ctx = _ctx(tmp_path)
+    ctx.artifacts["sheet"] = sheet = sheet_from_lines(["hello", "world"], "captions")
+    sheet.cues = {1: (4.0, 5.0), 0: (2.0, 3.0)}
+
+    show_untimed_lyrics(db, ctx)
+
+    row = db.get_lyrics(SONG)
+    lines = json.loads(row["lyrics"])["lines"]
+    assert [(line["t"], line["text"]) for line in lines] == [(2.0, "hello"), (4.0, "world")]
+    assert row["mode"] == "on"
+
+
+def test_lrclib_lyrics_are_shown_where_they_are_when_timing_them_failed(db, tmp_path):
+    _store_lrclib(db)
+    before = db.get_lyrics(SONG)
+
+    show_untimed_lyrics(db, _ctx(tmp_path))
+
+    assert db.get_lyrics(SONG) == before | {"mode": "on"}
+
+
+def test_captions_that_cannot_be_read_give_way_to_lrclib(db, tmp_path):
+    _store_lrclib(db)
+    ctx = _ctx(tmp_path)
+    (ctx.files_dir / "captions.srt").write_bytes(b"\xff\xfe\x00garbage")
+    stage, _ = _source(db)
+
+    stage.run(ctx)
+
+    assert ctx.artifacts["sheet"].origin == "lrclib"
+
+
 def test_vocals_washed_in_reverb_are_dereverbed_and_heard_again(tmp_path):
     dry = _silent_wav(tmp_path / "dry.wav")
     workers = _Workers(
@@ -674,6 +762,47 @@ def test_separated_stems_are_kept_and_used_next_time(tmp_path, ffmpeg):
     assert len(workers.stem.calls) == 1
 
 
+def test_vocals_that_came_out_silent_are_separated_again(tmp_path, ffmpeg):
+    results = iter([_stems(float("nan"))["separate"], _stems(-4.0)["separate"]])
+    worker = _Worker({"separate": lambda **params: next(results)})
+    ctx = _ctx(tmp_path)
+
+    SeparateStage(worker, ctx.config).run(ctx)
+
+    assert ctx.artifacts["has_vocals"] and len(worker.calls) == 2
+
+
+def test_separating_that_keeps_failing_is_left_to_the_processor(tmp_path, ffmpeg):
+    def fail_on_card(**params):
+        if worker.on_card:
+            raise WorkerError("the card gave up")
+        return _stems(-4.0)["separate"]
+
+    worker = _Worker({"separate": fail_on_card})
+    ctx = _ctx(tmp_path)
+
+    SeparateStage(worker, ctx.config).run(ctx)
+
+    assert ctx.artifacts["has_vocals"]
+
+
+def test_kept_vocals_that_cannot_be_read_are_separated_again(tmp_path, monkeypatch):
+    ctx = _ctx(tmp_path)
+    for name in ("vocals.m4a", "karaoke.m4a"):
+        (ctx.files_dir / name).write_bytes(b"broken")
+
+    def run(args, cancel, phase):
+        if str(ctx.files_dir) in args[1]:
+            raise RuntimeError("invalid data")
+
+    monkeypatch.setattr(audio, "run_ffmpeg", run)
+    worker = _Worker(_stems(-4.0))
+
+    SeparateStage(worker, ctx.config).run(ctx)
+
+    assert ctx.artifacts["has_vocals"] and "rest_wav" in ctx.artifacts
+
+
 def test_notes_tracked_in_the_background_are_used_for_lyrics_and_chart(tmp_path):
     workers = _Workers(stem={"notes": [[1.0, 0.5, 60.0]]})
     ctx = _ctx(tmp_path)
@@ -727,7 +856,7 @@ def test_cancelling_kills_ffmpeg(monkeypatch):
     cancel = CancelToken()
     process = MagicMock(returncode=-9)
 
-    def communicate():
+    def communicate(timeout):
         cancel.cancel()
         return None, b""
 

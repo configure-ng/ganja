@@ -25,7 +25,7 @@ from ganja.lib.score_keeper import Melody
 from ganja.lib.youtube_dl import download_audio
 from ganja.pipeline.context import CancelToken
 from ganja.pipeline.stages.audio import to_wav
-from ganja.pipeline.workers.calls import charts_available
+from ganja.pipeline.workers.calls import charts_available, model_call
 from ganja.pipeline.workers.protocol import Worker, WorkerDied, WorkerError
 
 # YouTube now and then refuses a download (HTTP 403) that works moments later.
@@ -42,9 +42,11 @@ def note_maker(stem_worker: Worker) -> Callable[[str], list[chart.Note] | None]:
             with tempfile.TemporaryDirectory(prefix="ganja-chart-") as tmp:
                 wav = Path(tmp) / "original.wav"
                 # The separator reads WAV reliably; YouTube audio comes as Opus or AAC.
-                to_wav(Path(audio_path), wav, CancelToken())
-                stems = stem_worker.call("separate", wav=str(wav), out_dir=tmp)
-                return chart.from_rows(stem_worker.call("notes", vocals=stems["vocals"]))
+                cancel = CancelToken()
+                to_wav(Path(audio_path), wav, cancel)
+                stems = model_call(cancel, None, stem_worker, "separate", wav=str(wav), out_dir=tmp)
+                rows = model_call(cancel, None, stem_worker, "notes", vocals=stems["vocals"])
+                return chart.from_rows(rows)
         except (WorkerDied, WorkerError, RuntimeError) as e:
             logging.warning(f"Chart: making failed: {e}")
             return None

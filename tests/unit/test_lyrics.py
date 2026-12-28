@@ -175,7 +175,7 @@ class TestFindLyrics:
     @pytest.fixture
     def online(self, monkeypatch):
         lrc = "[00:10.00]二人だけの空\n[00:20.00]"
-        monkeypatch.setattr(lyrics, "search_lrclib", lambda q: [_entry("夜に駆ける", lrc=lrc)])
+        monkeypatch.setattr(lyrics, "query_lrclib", lambda q: [_entry("夜に駆ける", lrc=lrc)])
         offsets = {"value": 7.5}
         monkeypatch.setattr(
             lyrics,
@@ -204,7 +204,7 @@ class TestFindLyrics:
         assert found.offset == 0.0 and json.loads(found.lyrics)["aligned"] is False
 
     def test_nothing_found_is_none(self, monkeypatch):
-        monkeypatch.setattr(lyrics, "search_lrclib", lambda q: [])
+        monkeypatch.setattr(lyrics, "query_lrclib", lambda q: [])
 
         assert lyrics.find_lyrics(SONG, "unknown", None) is None
 
@@ -477,3 +477,43 @@ def test_an_entry_with_no_length_finds_no_original_rather_than_failing(monkeypat
     monkeypatch.setattr(lyrics, "get_search_results", lambda q: [result])
 
     assert lyrics.find_original(_entry("Song", duration=None)) == []
+
+
+def test_lrclib_is_asked_again_before_a_song_is_left_for_another_time(monkeypatch):
+    asked = []
+
+    def busy(query):
+        asked.append(query)
+        raise lyrics.LrclibUnavailable("503")
+
+    monkeypatch.setattr(lyrics, "query_lrclib", busy)
+    monkeypatch.setattr(lyrics, "_LRCLIB_WAIT_S", 0)
+
+    with pytest.raises(lyrics.LrclibUnavailable):
+        lyrics.find_lyrics(SONG, "q", None)
+    assert len(asked) == 3
+
+
+def test_a_lookup_lrclib_did_not_answer_is_not_taken_for_no_lyrics(tmp_path):
+    room = _Room(tmp_path)
+
+    def busy(*args):
+        raise lyrics.LrclibUnavailable("503")
+
+    room.manager._find = busy
+    room.manager.request(SONG)
+    room.run_lookups()
+
+    assert room.db.get_lyrics(SONG)["status"] is None
+
+
+def test_lyrics_that_cannot_be_lined_up_are_still_found(monkeypatch):
+    def broken(*args):
+        raise ValueError("no chroma")
+
+    monkeypatch.setattr(lyrics, "get_entry", lambda i: _entry("Picked", lrc="[00:01.00]picked"))
+    monkeypatch.setattr(lyrics, "measure_offset", broken)
+
+    found = lyrics.find_lyrics(SONG, "q", None, lrclib_id=7)
+
+    assert found.offset == 0.0 and not json.loads(found.lyrics)["aligned"]

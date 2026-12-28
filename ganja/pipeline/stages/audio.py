@@ -23,12 +23,16 @@ from ganja.pipeline.context import (
     StageContext,
 )
 from ganja.pipeline.workers.calls import model_call
-from ganja.pipeline.workers.protocol import Worker
+from ganja.pipeline.workers.protocol import Worker, WorkerError
 
 # A separated "vocals" stem this much quieter than the music is the
 # separator's leftovers: the song is already a karaoke track. Measured: a
 # music video's vocals sit 4 dB under its music, a karaoke track's 77 dB.
 NO_VOCALS_DB = 20.0
+# Quieter than leftovers ever are: silence, which a separation gone wrong gives.
+_SILENCE_DB = 100.0
+# Far longer than any step here takes on a song, even on a small computer.
+_FFMPEG_TIMEOUT_S = 1800
 
 
 def run_ffmpeg(args: list[str], cancel: CancelToken, phase: Phase | None) -> None:
@@ -36,7 +40,12 @@ def run_ffmpeg(args: list[str], cancel: CancelToken, phase: Phase | None) -> Non
     cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *args]
     process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     with cancel.activity(phase, KillProcess(process)):
-        _, stderr = process.communicate()
+        try:
+            _, stderr = process.communicate(timeout=_FFMPEG_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+            raise RuntimeError("ffmpeg has hung") from None
     if process.returncode != 0:
         raise RuntimeError(f"ffmpeg failed: {stderr.decode('utf-8', 'replace')[-500:]}")
 
@@ -76,25 +85,15 @@ class SeparateStage:
         self._config = config
 
     def run(self, ctx: StageContext) -> None:
-        kept = find_stems(str(ctx.song_path), ctx.files_dir)
-        if kept is not None:
-            logging.info("Using the vocals separated before")
-            ctx.artifacts["vocals_wav"] = ctx.tmp_dir / "vocals.wav"
-            path, stream = kept.vocals
-            to_wav(Path(path), ctx.artifacts["vocals_wav"], ctx.cancel, stream=stream)
-            ctx.artifacts["has_vocals"] = True
+        if self._reuse(ctx):
             return
 
         song_wav = ctx.tmp_dir / "song.wav"
         to_wav(ctx.song_path, song_wav, ctx.cancel)
-        result = model_call(
-            ctx.cancel,
-            Phase.SEPARATE,
-            self._worker,
-            "separate",
-            wav=str(song_wav),
-            out_dir=str(ctx.tmp_dir),
-        )
+        result = self._separate(ctx, song_wav)
+        if not result["vocals_db"] > -_SILENCE_DB:  # not a number, too
+            logging.warning("The vocals came out silent, separating them again")
+            result = self._separate(ctx, song_wav)
         ctx.artifacts["has_vocals"] = result["vocals_db"] > -NO_VOCALS_DB
         if not ctx.artifacts["has_vocals"]:
             logging.info(f"No lead vocals ({result['vocals_db']} dB): already a karaoke track")
@@ -102,6 +101,45 @@ class SeparateStage:
         logging.info(f"Vocals separated ({result['vocals_db']} dB against the music)")
         ctx.artifacts["vocals_wav"] = Path(result["vocals"])
         ctx.artifacts["rest_wav"] = Path(result["rest"])
+
+    def _reuse(self, ctx: StageContext) -> bool:
+        """Take the vocals separated before, if there are any that can be read."""
+        kept = find_stems(str(ctx.song_path), ctx.files_dir)
+        if kept is None:
+            return False
+        vocals_wav = ctx.tmp_dir / "vocals.wav"
+        path, stream = kept.vocals
+        try:
+            to_wav(Path(path), vocals_wav, ctx.cancel, stream=stream)
+        except RuntimeError as e:
+            logging.warning(f"The vocals separated before cannot be read, separating again: {e}")
+            return False
+        logging.info("Using the vocals separated before")
+        ctx.artifacts["vocals_wav"] = vocals_wav
+        ctx.artifacts["has_vocals"] = True
+        return True
+
+    def _separate(self, ctx: StageContext, song_wav: Path) -> dict:
+        """The song's stems, from the processor if the graphics card cannot:
+        nothing else can be made without them."""
+
+        def separate() -> dict:
+            return model_call(
+                ctx.cancel,
+                Phase.SEPARATE,
+                self._worker,
+                "separate",
+                wav=str(song_wav),
+                out_dir=str(ctx.tmp_dir),
+            )
+
+        try:
+            return separate()
+        except WorkerError as e:
+            logging.warning(f"Separating on the processor, which takes minutes longer: {e}")
+            self._worker.stop()
+            self._worker.leave_card()
+            return separate()
 
     def keep(self, ctx: StageContext) -> None:
         """Encode the stems just separated, both at once, then move them into

@@ -9,6 +9,7 @@ from flask_smorest import Blueprint
 
 from ganja.lib.auth import public
 from ganja.lib.current_app import broadcast_event, get_karaoke_instance
+from ganja.lib.processing_manager import Part
 
 notes_bp = Blueprint("notes", __name__)
 
@@ -43,12 +44,12 @@ def set_guide(state: str):
 @public
 def retry():
     """Try again to make the playing song's chart, after it could not be made:
-    a karaoke track's by processing it again."""
+    a karaoke track's from its own vocals."""
     song = _playing()
     if song:
         k = get_karaoke_instance()
         if k.processing_manager.owns(song):
-            k.processing_manager.reprocess(song)
+            k.processing_manager.redo(song, Part.CHART)
         else:
             k.chart_manager.retry(song)
     return jsonify({"success": bool(song)})

@@ -20,12 +20,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from gevent import get_hub, spawn
+from gevent import get_hub, sleep, spawn
 
 from ganja.lib import japanese, pitch
 from ganja.lib.events import EventSystem
 from ganja.lib.karaoke_database import KaraokeDatabase
-from ganja.lib.lrclib import get_entry, parse_lrc, search_lrclib
+from ganja.lib.lrclib import LrclibUnavailable, get_entry, parse_lrc, query_lrclib
 from ganja.lib.metadata_parser import normalize_for_comparison
 from ganja.lib.score_keeper import decode_audio
 from ganja.lib.youtube_dl import download_audio, get_search_results
@@ -52,6 +52,9 @@ _MIN_PEAK_RATIO = 1.4
 _MAX_ORIGINALS_TRIED = 3
 # Lags this close to the best (in chroma rows) are the same peak, not a rival.
 _PEAK_WIDTH_ROWS = 20
+# LRCLIB is now and then too busy to answer: how often to ask, and how far apart.
+_LRCLIB_ATTEMPTS = 3
+_LRCLIB_WAIT_S = 5
 
 
 @dataclass
@@ -245,6 +248,19 @@ def locate_original(
     return None
 
 
+def _ask_lrclib(ask: Callable, what: str | int):
+    """LRCLIB's answer, asking again if it does not give one; raises
+    LrclibUnavailable in the end, so the song is looked up another time."""
+    for attempt in range(1, _LRCLIB_ATTEMPTS + 1):
+        try:
+            return ask(what)
+        except LrclibUnavailable as e:
+            if attempt == _LRCLIB_ATTEMPTS:
+                raise
+            logging.info(f"Lyrics: asking LRCLIB again: {e}")
+            sleep(_LRCLIB_WAIT_S)
+
+
 def find_lyrics(
     song_path: str,
     query: str,
@@ -253,12 +269,13 @@ def find_lyrics(
     lrclib_id: int | None = None,
 ) -> Found | None:
     """Look a song up and line its lyrics up with the video; None if not found.
+    Raises LrclibUnavailable if that could not be told.
 
     The LRCLIB entry someone picked is taken over the search's best match.
     """
-    entry = get_entry(lrclib_id) if lrclib_id is not None else None
+    entry = _ask_lrclib(get_entry, lrclib_id) if lrclib_id is not None else None
     if entry is None:
-        entry = pick_entry(search_lrclib(query), query, duration)
+        entry = pick_entry(_ask_lrclib(query_lrclib, query), query, duration)
     if entry is None:
         logging.info(f"Lyrics: none found for {query!r}")
         return None
@@ -267,7 +284,11 @@ def find_lyrics(
         return None
     lyrics = run(build_lyrics, lines)
     lyrics["source"] = {"lrclib_id": entry.get("id"), "duration": entry.get("duration")}
-    aligned = measure_offset(song_path, entry, run)
+    try:
+        aligned = measure_offset(song_path, entry, run)
+    except Exception:  # the lyrics are found, and can be timed without it
+        logging.exception("Lyrics: could not line them up with the original")
+        aligned = None
     lyrics["aligned"] = aligned is not None
     logging.info(
         f"Lyrics: found {entry.get('trackName')!r} by {entry.get('artistName')!r}"
@@ -379,6 +400,8 @@ class LyricsManager:
                 self._changed(song)
                 try:
                     self._look_up(song)
+                except LrclibUnavailable as e:  # looked up again when next played
+                    logging.warning(f"Lyrics: could not look {song} up: {e}")
                 except Exception:  # one bad song must not stop the rest
                     logging.exception(f"Lyrics: lookup failed for {song}")
                 finally:
