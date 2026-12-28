@@ -69,3 +69,14 @@ def test_without_notes_the_timings_are_kept():
     fit_to_singing([line], [])
 
     assert _timings(line) == [("好き", 0.9, 1.54)]
+
+
+def test_a_word_left_behind_in_an_instrumental_break_rejoins_its_line():
+    """Dust in the Wind: "Now" was put 13 s before the rest of its line."""
+    notes = [Note(87.0, 2.2, 60), Note(130.13, 0.24, 60), Note(130.85, 3.8, 62)]
+    line = _line(("Now", 117.3, 121.0), ("don't", 130.9, 132.0), ("hang", 132.0, 132.6))
+
+    fit_to_singing([line], notes)
+
+    assert line["start"] == 130.13
+    assert line["words"][0]["end"] <= 130.9

@@ -13,6 +13,8 @@ from ganja.lib.chart import Note
 _PAUSE_S = 0.3
 # This much singing with no word heard in it was missed: words are not held as long.
 _UNHEARD_S = 10.0
+# A word in a silence, this long before the next of its line, was not sung there.
+_STRAY_S = 2.0
 
 
 def sung_stretches(notes: list[Note]) -> list[tuple[float, float]]:
@@ -58,6 +60,18 @@ def _fit_word(
     return start, end
 
 
+def _rejoin_stray_words(words: list[dict], stretches: list[tuple[float, float]]) -> None:
+    """Move words of a line left behind in a pause, an instrumental break say,
+    to where the singing resumes with the rest of the line, in place."""
+    for word, after in reversed(list(zip(words, words[1:]))):
+        sung = any(a < word["end"] and b > word["start"] for a, b in stretches)
+        if not sung and after["start"] - word["end"] >= _STRAY_S:
+            resumes = next(
+                ((a, b) for a, b in stretches if a >= word["end"]), (after["start"],) * 2
+            )
+            word["start"], word["end"] = (min(t, after["start"]) for t in resumes)
+
+
 def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
     """Move each line's words onto the sung stretches, in place.
 
@@ -68,6 +82,8 @@ def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
     stretches = sung_stretches(notes)
     if not stretches:
         return
+    for line in line_objects:
+        _rejoin_stray_words(line.get("words") or [], stretches)
     words = [w for line in line_objects for w in line.get("words") or []]
     for word in words:
         word["start"], word["end"] = _fit_word(word["start"], word["end"], stretches)

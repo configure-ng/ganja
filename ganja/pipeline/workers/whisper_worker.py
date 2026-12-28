@@ -29,7 +29,12 @@ from ganja.pipeline.config import (
     TranscribeKwargs,
     WhisperConfig,
 )
-from ganja.pipeline.workers.protocol import STAND_IN, cancel_between_chunks, serve
+from ganja.pipeline.workers.protocol import (
+    STAND_IN,
+    Cancelled,
+    cancel_between_chunks,
+    serve,
+)
 
 
 def _kwargs(section) -> dict:
@@ -87,11 +92,20 @@ class _State:
             _end_job()
 
     def refine(self, audio: str, result, cancel: threading.Event):
+        """Truer word starts, moved in place: words not reached if it fails
+        keep theirs. It does on words piled up at one instant, for which it
+        cuts a sliver of the vocals too short to listen to."""
         if STAND_IN in os.environ:  # 20 minutes for a song, for slightly truer word starts
             return result
-        return self.run(
-            cancel, lambda: self.model.refine(audio, result, **_kwargs(self.config.refine))
-        )
+        try:
+            self.run(
+                cancel, lambda: self.model.refine(audio, result, **_kwargs(self.config.refine))
+            )
+        except (*_fatal_errors(), Cancelled):
+            raise
+        except Exception as e:  # a refinement must never fail the song
+            logging.warning(f"Word starts not all refined, keeping them as they were: {e}")
+        return result
 
     def transcribe(self, audio: str, language: str | None, cancel: threading.Event):
         result = self.run(
@@ -206,10 +220,15 @@ def _load(args: list[str]) -> _State:
     return state
 
 
-def main() -> None:
+def _fatal_errors() -> tuple[type[BaseException], ...]:
+    """What leaves the model unusable, so that the worker must start again."""
     import torch
 
-    serve(_load, _handle, fatal=(torch.cuda.OutOfMemoryError, MemoryError))
+    return torch.cuda.OutOfMemoryError, MemoryError
+
+
+def main() -> None:
+    serve(_load, _handle, fatal=_fatal_errors())
 
 
 if __name__ == "__main__":

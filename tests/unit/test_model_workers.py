@@ -247,6 +247,30 @@ def test_lyrics_are_aligned_then_refined(whisper):
     assert "failure_threshold" not in whisper.model.align.call_args.kwargs
 
 
+def _failing_refine(whisper, monkeypatch, error):
+    monkeypatch.setattr(whisper_worker, "_fatal_errors", lambda: (MemoryError,))
+    whisper.model.align.return_value = HEARD
+    whisper.model.refine.side_effect = error
+
+
+def test_words_keep_their_timings_when_refining_them_fails(whisper, monkeypatch):
+    """Dust in the Wind: words piled up at one instant left two samples to refine."""
+    error = RuntimeError("Padding size should be less than the corresponding input dimension")
+    _failing_refine(whisper, monkeypatch, error)
+
+    words = _job(whisper, "align", text="hello world")
+
+    assert [(w["word"], w["start"]) for w in words] == [("hello", 1.0), ("world", 1.5)]
+
+
+@pytest.mark.parametrize("error", [MemoryError(), Cancelled()])
+def test_refining_out_of_memory_or_cancelled_stops_the_job(whisper, monkeypatch, error):
+    _failing_refine(whisper, monkeypatch, error)
+
+    with pytest.raises(type(error)):
+        _job(whisper, "align", text="hello world")
+
+
 def test_transcribing_for_the_matcher_is_not_refined(whisper):
     whisper.model.transcribe.return_value = HEARD
 
