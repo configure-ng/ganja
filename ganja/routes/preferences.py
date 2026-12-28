@@ -58,6 +58,8 @@ def change_preferences(form):
     success, message = k.preferences.set(preference, val)
     if success and preference not in PreferenceManager.SECRETS:
         broadcast_event("preferences_update", {"key": preference, "value": val})
+        if preference == "guide_vocals":
+            k.update_now_playing_socket()
         if preference in _SCORE_PHRASE_KEYS:
             broadcast_event("score_phrases_update", _get_active_score_phrases(k))
     return jsonify([success, message])

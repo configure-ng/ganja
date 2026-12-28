@@ -112,7 +112,7 @@ class TestBuildFfmpegCmdKaraokeVersion:
 
     @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_the_karaoke_track_replaces_the_audio(self, mock_hw):
-        tracks = AudioTracks(self.LOOSE)
+        tracks = AudioTracks(self.LOOSE, vocals_volume=0)
         args = self._args(KaraokeVersion("black", tracks))
         assert "/data/7/karaoke.m4a" in args and "/data/7/vocals.m4a" not in args
         assert args[args.index("-acodec") + 1] == "aac"
@@ -123,6 +123,15 @@ class TestBuildFfmpegCmdKaraokeVersion:
         args = self._args(KaraokeVersion("black", tracks))
         graph = args[args.index("-filter_complex") + 1]
         assert "/data/7/vocals.m4a" in args and "volume=0.2" in graph and "amix" in graph
+
+    @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    def test_vocals_sent_apart_are_shifted_like_the_music(self, mock_hw):
+        karaoke = KaraokeVersion("black", AudioTracks(self.LOOSE))
+        args = build_ffmpeg_cmd(self._fr(), semitones=2, avsync=0.5, karaoke=karaoke).get_args()
+        graph = args[args.index("-filter_complex") + 1]
+        assert "pan=5.1|FL<c0|FR<c1|BL<c2|BR<c3" in graph
+        assert graph.count("rubberband") == 2 and graph.count("adelay") == 2
+        assert args[args.index("-ac") + 1] == "6"
 
     @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_a_karaoke_files_stems_are_mixed_from_the_one_file(self, mock_hw):

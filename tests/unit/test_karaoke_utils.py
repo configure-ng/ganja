@@ -579,7 +579,18 @@ class TestGuideVocals:
         k.db.is_karaoke = lambda path: True
         k.processing_manager.karaoke_track.return_value = ("k", "v") if has_vocals else None
 
-    def test_a_song_with_vocals_starts_over_in_its_key(self, mock_karaoke_with_songs):
+    def test_a_song_the_screens_mix_plays_on_with_the_change(self, mock_karaoke_with_songs):
+        k = mock_karaoke_with_songs
+        self._playing(k, has_vocals=True)
+        k.playback_controller.vocals_apart = True
+
+        k.set_guide_vocals(0.25)
+
+        assert k.queue_manager.queue == [] and k.playback_controller.skipped_reasons == []
+        state = k.get_now_playing()
+        assert state["guide_vocals"] == 0.25 and state["guide_vocals_live"] is True
+
+    def test_a_song_mixed_by_the_server_starts_over_in_its_key(self, mock_karaoke_with_songs):
         k = mock_karaoke_with_songs
         self._playing(k, has_vocals=True)
 

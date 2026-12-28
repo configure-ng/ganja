@@ -152,6 +152,7 @@ class MockPlaybackController:
     now_playing_url: str | None = None
     now_playing_subtitle_url: str | None = None
     now_playing_position: float | None = None
+    vocals_apart: bool = False
     is_paused: bool = True
     is_playing: bool = False
 

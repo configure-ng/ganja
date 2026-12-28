@@ -48,6 +48,13 @@ def route_mocks():
 class TestChangePreferencesBroadcast:
     """Tests that change_preferences broadcasts Socket.IO events."""
 
+    def test_guide_vocals_reach_the_playing_song(self, client, route_mocks):
+        route_mocks["karaoke"].preferences.set.return_value = (True, "Success")
+
+        client.post("/api/change_preferences", data={"pref": "guide_vocals", "val": "0.5"})
+
+        route_mocks["karaoke"].update_now_playing_socket.assert_called_once_with()
+
     def test_broadcasts_preferences_update_on_success(self, client, route_mocks):
         route_mocks["karaoke"].preferences.set.return_value = (True, "Success")
 

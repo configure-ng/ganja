@@ -237,6 +237,8 @@ class Karaoke:
         self.bg_music_path = self.default_bg_music_path if bg_music_path is None else bg_music_path
         self.bg_video_path = self.default_bg_video_path if bg_video_path is None else bg_video_path
         self.streaming_format = streaming_format
+        # Whether every TV connected can mix a song's singer in itself, as it plays.
+        self.screens_mix_vocals = True
         self.socketio = socketio
         self.url_override = url
         self.url_base_path = url_base_path
@@ -854,11 +856,13 @@ class Karaoke:
     def set_guide_vocals(self, level: float) -> None:
         """Set how loud the singer is mixed back into karaoke tracks (0-1).
 
-        Mixed in as a song is streamed, so one playing now starts over with it.
+        The screens mix a playing song's singer in at once, unless the server had
+        to (see AudioTracks): that song starts over with the change.
         """
         self.preferences.set("guide_vocals", level)
         playing = self.playback_controller.now_playing_filename
-        if playing and self._has_guide_vocals(playing):
+        live = self.playback_controller.vocals_apart
+        if playing and not live and self._has_guide_vocals(playing):
             self._recue_current(self.playback_controller.now_playing_transpose, "restart")
         self.update_now_playing_socket()
 
@@ -1029,6 +1033,8 @@ class Karaoke:
                 and self._has_guide_vocals(self.playback_controller.now_playing_filename)
                 else None
             ),
+            # Whether the screens mix the singer in, so a change is heard at once.
+            "guide_vocals_live": self.playback_controller.vocals_apart,
             "note_guide": bool(self.preferences.get_or_default("note_guide")),
             "charts_available": self.chart_manager.available,
         }
@@ -1068,7 +1074,9 @@ class Karaoke:
         track = self.processing_manager.karaoke_track(song_path)
         tracks = None
         if track is not None:
-            guide = float(self.preferences.get_or_default("guide_vocals"))
+            guide = None
+            if not self.screens_mix_vocals:
+                guide = float(self.preferences.get_or_default("guide_vocals"))
             tracks = AudioTracks(stems=track, vocals_volume=guide)
         return KaraokeVersion(background=KARAOKE_BACKGROUND, tracks=tracks)
 

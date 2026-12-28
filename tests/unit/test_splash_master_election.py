@@ -34,6 +34,7 @@ def reset_election_state():
     socket_events.master_splash_id = None
     socket_events.splash_liveness.clear()
     socket_events.splash_last_playback.clear()
+    socket_events.splash_cannot_mix.clear()
 
 
 def make_socket_app(admin: bool = True):
@@ -59,6 +60,19 @@ def register(socketio, app):
     added = set(socket_events.splash_connections) - before
     assert len(added) == 1
     return client, added.pop()
+
+
+def test_the_server_mixes_the_singer_in_while_a_screen_cannot():
+    app, socketio, karaoke = make_socket_app()
+    register(socketio, app)
+    assert karaoke.screens_mix_vocals is True
+
+    safari = socketio.test_client(app)
+    safari.emit("register_splash", False)
+    assert karaoke.screens_mix_vocals is False
+
+    safari.disconnect()
+    assert karaoke.screens_mix_vocals is True
 
 
 class TestLivenessHelpers:

@@ -702,7 +702,7 @@ describe("ui scaling", () => {
 describe("socket housekeeping", () => {
   it("registers the splash on connect", () => {
     socketStub.fire("connect");
-    expect(socketStub.emitted).toContainEqual(["register_splash"]);
+    expect(socketStub.emitted).toContainEqual(["register_splash", true]);
   });
 
   it("flashes a notification", () => {

@@ -116,6 +116,11 @@ class PlaybackController:
         """Get the current FFmpeg process."""
         return self.stream_manager.ffmpeg_process
 
+    @property
+    def vocals_apart(self) -> bool:
+        """Whether the song's stream keeps its singer apart, for the screens to mix in."""
+        return self.stream_manager.vocals_apart
+
     def play_file(self, file_path: str, user: str, semitones: int = 0) -> PlaybackResult:
         """Start playback of a media file.
 

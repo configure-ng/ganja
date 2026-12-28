@@ -68,7 +68,7 @@ def tempo(percent):
 
 @controller_bp.route("/api/guide_vocals/<int:percent>", methods=["POST"])
 def guide_vocals(percent):
-    """Set how loud the original singer is on karaoke tracks; a playing one starts over."""
+    """Set how loud the original singer is on karaoke tracks, the playing one included."""
     if percent > 100:
         return jsonify({"success": False}), 400
     get_karaoke_instance().set_guide_vocals(percent / 100)

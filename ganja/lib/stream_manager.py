@@ -103,6 +103,8 @@ class StreamManager:
         # FileResolver of the transcode currently in flight, so the start
         # watchdog can probe whether FFmpeg is still producing segments.
         self._current_fr: FileResolver | None = None
+        # Whether the last stream keeps the singer apart for the screens to mix in.
+        self.vocals_apart = False
 
     def _with_base_path(self, path: str) -> str:
         """Prefix relative app paths when Ganja is mounted under a subpath."""
@@ -131,6 +133,8 @@ class StreamManager:
 
         is_hls = streaming_format == "hls"
         karaoke = self._karaoke_version(file_path)
+        tracks = karaoke.tracks if karaoke else None
+        self.vocals_apart = tracks is not None and tracks.vocals_volume is None
 
         requires_transcoding = (
             semitones != 0

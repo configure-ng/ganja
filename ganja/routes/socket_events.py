@@ -16,6 +16,8 @@ splash_connections: set[str] = set()
 master_splash_id: str | None = None
 splash_liveness: dict[str, float] = {}
 splash_last_playback: dict[str, str | None] = {}
+# Those whose browser cannot mix a song's singer in itself (Safari).
+splash_cannot_mix: set[str] = set()
 
 # How long a splash may go quiet before it is no longer counted alive for master
 # election. The live kiosk tab beacons once a second while it plays, so a few
@@ -158,16 +160,22 @@ def setup_socket_events(socketio):
         k.playback_controller.start_song(playback_id)
 
     @open_to_room("register_splash")
-    def register_splash() -> None:
+    def register_splash(can_mix: bool = True) -> None:
         """Handle splash screen registration and note the client as alive.
 
         Registration alone is not what makes a client the master: it only marks
         the client alive. The seat is held by a client that proves it is playing
         the current playback, via its position beacon (playback_position), so a
         dead or restored tab that merely registers cannot claim it.
+
+        Args:
+            can_mix: Whether its browser can mix the singer in as a song plays.
         """
         sid = request.sid
         splash_connections.add(sid)
+        if not can_mix:
+            splash_cannot_mix.add(sid)
+        get_karaoke_instance().screens_mix_vocals = not splash_cannot_mix
         splash_liveness[sid] = time.monotonic()
         # Mic pitch for the note guide goes to this room only.
         join_room("splash")
@@ -245,6 +253,8 @@ def setup_socket_events(socketio):
         sid = request.sid
         if sid in splash_connections:
             splash_connections.remove(sid)
+            splash_cannot_mix.discard(sid)
+            get_karaoke_instance().screens_mix_vocals = not splash_cannot_mix
             splash_liveness.pop(sid, None)
             splash_last_playback.pop(sid, None)
             logging.info(f"Splash screen disconnected: {sid}")

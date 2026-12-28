@@ -145,12 +145,16 @@
 		}
 	}
 
+	// Whether a change of how loud the original singer is is heard at once.
+	var guideVocalsLive = false;
+
 	// Fast or slow, and how loud the original singer is: both for the playing song.
 	function renderPerformanceControls(np) {
 		var percent = Math.round((np.now_playing_tempo || 1) * 100);
 		$("#tempo").val(percent);
 		$("#tempo-label").text(percent + "%");
 		var guided = np.guide_vocals !== null && np.guide_vocals !== undefined;
+		guideVocalsLive = Boolean(np.guide_vocals_live);
 		$("#guide-vocals-control").toggle(guided);
 		$(".js-guide-vocals").each(function () {
 			var selected = guided && $(this).data("percent") === Math.round(np.guide_vocals * 100);
@@ -392,10 +396,14 @@
 			$.post(window.ganjaConfig.basePath + "/api/tempo/" + this.value);
 		});
 
-		// Mixed in as the song is streamed, so it starts over with the change.
 		$(".js-guide-vocals").click(function () {
 			var url = window.ganjaConfig.basePath + "/api/guide_vocals/" + $(this).data("percent");
 			if ($(this).hasClass("is-selected")) return;
+			if (guideVocalsLive) {
+				$.post(url);
+				return;
+			}
+			// A Safari TV cannot mix the singer in itself, so the song starts over.
 			window.confirmAction({
 				// {# MSG: Title of the dialog confirming a change of how loud the original singer is. #}
 				title: {{ _('Guide vocals') | tojson }},

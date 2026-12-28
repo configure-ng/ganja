@@ -171,7 +171,7 @@ The audio settings under the playback controls on the home page change how the s
 
 - **Change key** shifts it by up to an octave, starting it over. For a song with a note chart you also see the lowest and highest notes of its melody in that key, and once a singer has been scored, the key that suits the notes they have sung before. The key is remembered per singer and song.
 - **Tempo** plays it at 70% to 130% speed without changing its key or starting over. Lyrics, notes and scores keep up. The next song is back at its own tempo.
-- **Guide vocals**, for songs made karaoke tracks, brings the original singer back quietly or loudly to sing along to, starting the song over. The choice stays for the songs after it.
+- **Guide vocals**, for songs made karaoke tracks, brings the original singer back quietly or loudly to sing along to, at once as the song plays (with Safari on the TV, the song starts over). The choice stays for the songs after it.
 
 While a song plays, anyone in the room can send applause and other **cheers** to the TV from the home page.
 

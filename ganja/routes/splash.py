@@ -11,6 +11,7 @@ from ganja.karaoke import Karaoke
 from ganja.lib.auth import public
 from ganja.lib.background_video import video_choices
 from ganja.lib.current_app import get_karaoke_instance, get_site_name
+from ganja.lib.ffmpeg import APART_VOCALS_LEVEL
 from ganja.lib.play_history_manager import overall
 from ganja.lib.raspi_wifi_config import get_raspi_wifi_text
 from ganja.lib.score_text import describe_mics, describe_record
@@ -128,5 +129,6 @@ def splash():
         disable_bg_video=k.disable_bg_video,
         disable_score=k.disable_score,
         bg_music_volume=k.bg_music_volume,
+        vocals_level=APART_VOCALS_LEVEL,
         bg_video_urls=[url_for("stream.stream_bg_video", file=name) for name in bg_videos],
     )

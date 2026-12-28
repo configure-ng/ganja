@@ -3,6 +3,8 @@ to sing ahead of time: lyrics, then karaoke track, then note chart."""
 
 from unittest.mock import MagicMock
 
+import pytest
+
 from ganja.karaoke import Karaoke
 
 
@@ -113,8 +115,10 @@ def test_a_song_as_is_or_without_the_add_on_never_waits():
     assert _ready(True, processed=False, available=False)
 
 
-def test_a_karaoke_song_plays_on_a_plain_background_with_its_karaoke_track():
+@pytest.mark.parametrize("screens_mix, volume", [(True, None), (False, 0.25)])
+def test_a_karaoke_song_plays_on_a_plain_background_with_its_karaoke_track(screens_mix, volume):
     k = MagicMock()
+    k.screens_mix_vocals = screens_mix
     k.db.is_karaoke.return_value = True
     stems = k.processing_manager.karaoke_track.return_value
     k.preferences.get_or_default.return_value = 0.25
@@ -122,7 +126,7 @@ def test_a_karaoke_song_plays_on_a_plain_background_with_its_karaoke_track():
     version = Karaoke._karaoke_version(k, "/songs/a.mp4")
 
     assert version.background
-    assert version.tracks.stems is stems and version.tracks.vocals_volume == 0.25
+    assert version.tracks.stems is stems and version.tracks.vocals_volume == volume
 
 
 def test_a_karaoke_song_with_no_vocals_keeps_its_audio_and_one_as_is_its_video():

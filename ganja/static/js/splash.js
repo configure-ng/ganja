@@ -114,6 +114,7 @@ const handleConfirmation = () => {
   // gesture that lets it play.
   const video = getVideoPlayer();
   if (currentVideoUrl && video.paused) video.play();
+  if (typeof SongMix !== "undefined") SongMix.resume();
   loadNowPlaying();
 };
 
@@ -462,6 +463,7 @@ const handleNowPlayingUpdate = (np) => {
   }
 
   updateSubtitles(np.now_playing_subtitle_url, video);
+  if (typeof SongMix !== "undefined") SongMix.update(video, np);
   if (typeof LyricsDisplay !== "undefined") LyricsDisplay.update(np);
   if (typeof NoteGuide !== "undefined") NoteGuide.update(np);
 
@@ -730,10 +732,13 @@ const applyPreferencesReset = (defaults) => {
   Object.entries(defaults).forEach(([key, value]) => applyPreferenceUpdate({ key, value }));
 };
 
+// Safari gives Web Audio only silence from a stream, so the server mixes for it.
+const registerSplash = () => socket.emit("register_splash", !isSafari);
+
 const setupSocketEvents = () => {
   socket.on('connect', () => {
     console.log('Socket connected');
-    socket.emit("register_splash");
+    registerSplash();
   });
   socket.on('splash_role', (role) => {
     isMaster = (role === "master");
@@ -884,7 +889,7 @@ handleSocketRecovery();
 // Fallback: if socket connected before listeners were attached, register now
 if (socket.connected) {
   console.log('Socket already connected, registering splash...');
-  socket.emit("register_splash");
+  registerSplash();
 }
 
 // Test exports. In the browser this is a no-op: `module` is not defined

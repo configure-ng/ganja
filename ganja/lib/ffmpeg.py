@@ -39,13 +39,21 @@ def get_media_duration(file_path: str) -> float | None:
     return duration
 
 
+# How loud vocals sent apart are, which the screen makes up for: quiet enough not
+# to count in the loudness the music is normalized to.
+APART_VOCALS_LEVEL = 0.25
+
+
 @dataclass
 class AudioTracks:
     """A song's audio made into a karaoke track: the music without the lead
-    vocals, and the vocals, mixed back in this loud (0-1) as a guide."""
+    vocals, and the vocals, mixed back in this loud (0-1) as a guide.
+
+    With no volume the vocals are sent apart from the music, on the back pair of
+    5.1 sound, for the screen to mix in as it plays (song-mix.js)."""
 
     stems: Stems
-    vocals_volume: float = 0.0
+    vocals_volume: float | None = None
 
 
 @dataclass
@@ -61,12 +69,39 @@ class KaraokeVersion:
 def _mix_stems(tracks: AudioTracks) -> Any:
     """The music's stems, and the vocals if they guide, as one ffmpeg stream."""
     parts = [ffmpeg.input(path)[stream] for path, stream in tracks.stems.music]
-    if tracks.vocals_volume > 0:
-        path, stream = tracks.stems.vocals
-        parts.append(ffmpeg.input(path)[stream].filter("volume", tracks.vocals_volume))
+    if tracks.vocals_volume:
+        parts.append(_vocals(tracks, tracks.vocals_volume))
     if len(parts) == 1:
         return parts[0]
     return ffmpeg.filter(parts, "amix", inputs=len(parts), normalize=0)
+
+
+def _vocals(tracks: AudioTracks, volume: float) -> Any:
+    path, stream = tracks.stems.vocals
+    return ffmpeg.input(path)[stream].filter("volume", volume)
+
+
+def _shift(audio: Any, semitones: int, avsync: float) -> Any:
+    """Audio moved in time (seconds, later when positive) and in key."""
+    if avsync > 0:
+        audio = audio.filter("adelay", f"{avsync * 1000}|{avsync * 1000}")
+    elif avsync < 0:
+        audio = audio.filter("atrim", start=-avsync)
+    # Pitch shifting: 2^(semitones/12)
+    if semitones != 0:
+        audio = audio.filter("rubberband", pitch=2 ** (semitones / 12))
+    return audio
+
+
+def _place_apart(music: Any, vocals: Any) -> Any:
+    """The music on the front pair of 5.1 sound and the vocals on the back pair:
+    the one layout of more than two channels every browser decodes."""
+    music = music.filter("aformat", channel_layouts="stereo")
+    # The song is as long as its music, whichever of the two ends first.
+    vocals = vocals.filter("aformat", channel_layouts="stereo").filter("apad")
+    pairs = ffmpeg.filter([music, vocals], "amerge", inputs=2)
+    # "<" for "=", which ffmpeg-python escapes beyond what pan can read.
+    return pairs.filter("pan", "5.1|FL<c0|FR<c1|BL<c2|BR<c3")
 
 
 def build_ffmpeg_cmd(
@@ -137,19 +172,11 @@ def build_ffmpeg_cmd(
         input = ffmpeg.input(fr.file_path, **{"fflags": "+genpts"})
     else:
         input = ffmpeg.input(fr.file_path)
-    audio = input.audio
-    if tracks is not None:
-        audio = _mix_stems(tracks)
-
-    # Audio sync adjustment: delay or trim
-    if avsync > 0:
-        audio = audio.filter("adelay", f"{avsync * 1000}|{avsync * 1000}")
-    elif avsync < 0:
-        audio = audio.filter("atrim", start=-avsync)
-
-    # Pitch shifting: 2^(semitones/12)
-    if is_transposed:
-        audio = audio.filter("rubberband", pitch=2 ** (semitones / 12))
+    audio = _shift(input.audio if tracks is None else _mix_stems(tracks), semitones, avsync)
+    vocals_apart = tracks is not None and tracks.vocals_volume is None
+    if vocals_apart:
+        vocals = _shift(_vocals(tracks, APART_VOCALS_LEVEL), semitones, avsync)
+        audio = _place_apart(audio, vocals)
 
     # Loudness normalization
     if normalize_audio:
@@ -198,6 +225,7 @@ def build_ffmpeg_cmd(
             f="mp4",
             video_bitrate=vbitrate,
             movflags=movflags,
+            **({"audio_bitrate": "320k", "ar": 48000} if vocals_apart else {}),
             **(drawn_opts if is_drawn else {}),
         )
     else:
@@ -211,8 +239,8 @@ def build_ffmpeg_cmd(
             fr.output_file,
             vcodec=vcodec,
             acodec="aac",
-            audio_bitrate="192k",
-            ac=2,  # Force stereo
+            audio_bitrate="320k" if vocals_apart else "192k",
+            ac=6 if vocals_apart else 2,  # Force stereo, or the 5.1 made above
             ar=48000,  # Standard sample rate
             preset="ultrafast",
             f="hls",
