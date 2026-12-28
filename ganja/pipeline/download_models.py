@@ -70,6 +70,9 @@ class _Progress:
                 interrupt_main()
                 # Which waits for the next bytes, and a dead connection has none.
                 if not self._done.wait(_STOP_S):
+                    # Emptied, as Windows deletes no file that is open.
+                    for partial in self._folder.glob(f"*.{os.getpid()}.partial"):
+                        os.truncate(partial, 0)
                     os._exit(1)
                 return
 

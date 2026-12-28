@@ -1,5 +1,6 @@
 """Tests for `ganja download-models`, with the downloads themselves faked."""
 
+import os
 import threading
 import time
 
@@ -58,11 +59,18 @@ def test_the_skip_button_stops_a_download_that_hangs(monkeypatch, folder, tmp_pa
     monkeypatch.setattr(download_models, "interrupt_main", lambda: None)  # unheeded
     monkeypatch.setattr(download_models.os, "_exit", lambda code: ended.set())
     (tmp_path / "skip").touch()
-    _fake(monkeypatch, lambda: ended.wait(10))
+    partial = folder / f"a.ckpt.{os.getpid()}.partial"
+
+    def hang():
+        partial.write_bytes(bytes(50))
+        ended.wait(10)
+
+    _fake(monkeypatch, hang)
 
     download_models_command(["--stop-file", str(tmp_path / "skip")])
 
     assert ended.is_set()
+    assert partial.stat().st_size == 0
 
 
 def test_the_installers_skip_button_stops_it(monkeypatch, folder, tmp_path, capsys):
