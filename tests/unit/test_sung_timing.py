@@ -3,7 +3,12 @@
 import pytest
 
 from ganja.lib.chart import Note
-from ganja.lib.sung_timing import backing_vocals, fit_to_singing, sung_stretches
+from ganja.lib.sung_timing import (
+    backing_vocals,
+    fit_to_singing,
+    move_silent_lines,
+    sung_stretches,
+)
 
 # The opening of Suki Sa: "好きさ" is sung at 1.16-2.76 s and "しびれるほど" at
 # 4.96-7.52 s, as the chart's notes have it.
@@ -64,6 +69,38 @@ def test_two_lines_put_on_the_same_singing_take_turns():
 
     assert _timings(ooh) == [("Ooh", 4.96, 6.6)]
     assert _timings(yeah) == [("Ooh,", 6.6, 6.66), ("yeah", 6.66, 7.52)]
+
+
+def _silent(*silences):
+    return lambda start, end: not any(a <= start and end <= b for a, b in silences)
+
+
+def test_a_line_timed_in_the_silence_after_it_goes_back_onto_its_singing():
+    """Bohemian Rhapsody's "just gotta get out" was timed 16 s after it was sung."""
+    before = _line(("好きさ", 1.16, 2.76))
+    late = _line(("しびれる", 20.0, 21.6), ("ほど", 21.6, 22.0))
+
+    move_silent_lines([before, late], NOTES, _silent((7.6, 60.0)))
+
+    assert _timings(late) == [("しびれる", 4.96, 6.56), ("ほど", 6.56, 6.96)]
+    assert (late["start"], round(late["end"], 2)) == (4.96, 6.96)
+
+
+def test_a_silent_line_does_not_take_another_lines_singing():
+    lines = [_line(("好きさ", 1.16, 2.76)), _line(("しびれるほど", 4.96, 7.52))]
+    late = _line(("oh", 20.0, 21.0))
+
+    move_silent_lines([*lines, late], NOTES, _silent((7.6, 60.0)))
+
+    assert _timings(late) == [("oh", 20.0, 21.0)]
+
+
+def test_a_spoken_line_has_no_notes_and_stays():
+    spoken = _line(("hey you", 20.0, 21.0))
+
+    move_silent_lines([spoken], NOTES, _silent())
+
+    assert _timings(spoken) == [("hey you", 20.0, 21.0)]
 
 
 def test_a_word_sung_in_turn_does_not_pass_the_one_after_it():

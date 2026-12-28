@@ -6,6 +6,8 @@ lyrics colour in while nothing is sung and run behind the note chart. The
 chart's notes say when the voice sounds; each word is moved onto them.
 """
 
+from collections.abc import Callable
+
 from ganja.lib.chart import Note
 
 # Notes closer than this belong to one sung stretch; a longer gap is a pause.
@@ -112,6 +114,36 @@ def _rejoin_stray_words(words: list[dict], stretches: list[tuple[float, float]])
                 ((a, b) for a, b in stretches if a >= word["end"]), (after["start"],) * 2
             )
             word["start"], word["end"] = (min(t, after["start"]) for t in resumes)
+
+
+def move_silent_lines(
+    line_objects: list[dict], notes: list[Note], sounds: Callable[[float, float], bool]
+) -> None:
+    """Move lines timed where nothing sounds onto the singing beside them that
+    no other line has, in place.
+
+    Whisper now and then hears a line but times it in the silence next to it.
+    A line that sounds stays, notes or not: it can be spoken.
+    """
+    lines = [line for line in line_objects if line.get("words")]
+    for i, line in enumerate(lines):
+        words = line["words"]
+        start, end = words[0]["start"], words[-1]["end"]
+        if sounds(start, end):
+            continue
+        after = lines[i - 1]["words"][-1]["end"] if i else 0.0
+        before = lines[i + 1]["words"][0]["start"] if i + 1 < len(lines) else float("inf")
+        free = sung_stretches([n for n in notes if n.start >= after and n.end <= before])
+        roomy = [(a, b) for a, b in free if b - a >= (end - start) / 2]
+        if not roomy:
+            continue
+        sung, stopped = min(roomy, key=lambda s: max(s[0] - end, start - s[1]))
+        squeeze = min(1.0, (stopped - sung) / max(end - start, 1e-9))
+        for word in words:
+            word["start"], word["end"] = (
+                sung + (word[at] - start) * squeeze for at in ("start", "end")
+            )
+        line["start"], line["end"] = words[0]["start"], words[-1]["end"]
 
 
 def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:

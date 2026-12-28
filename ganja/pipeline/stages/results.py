@@ -8,15 +8,24 @@ lyrics are fitted to the same notes the chart is drawn from, so the two agree.
 import copy
 import json
 import logging
+from collections.abc import Callable
 
-from ganja.lib import chart
+import numpy as np
+
+from ganja.lib import chart, pitch
 from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.lyrics import build_lyrics
-from ganja.lib.sung_timing import backing_vocals, fit_to_singing
+from ganja.lib.score_keeper import decode_audio
+from ganja.lib.sung_timing import backing_vocals, fit_to_singing, move_silent_lines
 from ganja.pipeline.context import Background, Phase, StageContext
 from ganja.pipeline.stages.lyric_source import lrclib_lines
 from ganja.pipeline.workers.calls import Workers, model_call
 from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
+
+
+# Quieter than this share of a song's loud singing is silence: a soft last line is
+# some 30 times weaker than the loudest, what separation leaves in a pause 1000.
+_SILENCE = 0.01
 
 
 def start_notes(workers: Workers, ctx: StageContext) -> Background:
@@ -71,6 +80,17 @@ def lyrics_json(
     return json.dumps(lyrics, ensure_ascii=False)
 
 
+def _sound_in(vocals: str) -> Callable[[float, float], bool]:
+    """Tells whether anything sounds in the vocals between two times."""
+    audio = decode_audio(vocals)
+    if audio is None:
+        return lambda start, end: True
+    hop = pitch.BACKING_SAMPLERATE // 100
+    level = np.abs(audio[: len(audio) // hop * hop]).reshape(-1, hop).max(axis=1)
+    quietest = np.percentile(level, 95) * _SILENCE
+    return lambda start, end: bool((level[int(start * 100) : int(end * 100) + 1] > quietest).any())
+
+
 class FitToSingingStage:
     """Whisper starts a word after a pause where the last one ended; move the
     words onto when the vocals are sung (sung_timing.py)."""
@@ -88,6 +108,7 @@ class FitToSingingStage:
             return
         fitted = copy.deepcopy(ctx.artifacts["line_objects"])
         try:
+            move_silent_lines(fitted, notes, _sound_in(str(ctx.artifacts["vocals_wav"])))
             fit_to_singing(fitted, notes)
         except Exception:  # a refinement must never fail the song
             logging.exception("Lyrics: kept Whisper's timings, fitting them to the singing failed")

@@ -5,9 +5,10 @@ import wave
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
 
-from ganja.lib import chart
+from ganja.lib import chart, pitch
 from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.karaoke_file import loose_stems
 from ganja.lib.lyrics import build_lyrics
@@ -20,7 +21,7 @@ from ganja.pipeline.context import (
     PipelineCancelled,
     StageContext,
 )
-from ganja.pipeline.stages import audio, lyric_align
+from ganja.pipeline.stages import audio, lyric_align, results
 from ganja.pipeline.stages.audio import SeparateStage
 from ganja.pipeline.stages.lyric_align import LyricAlignStage, regroup_words
 from ganja.pipeline.stages.lyric_source import (
@@ -430,6 +431,20 @@ def test_the_lyrics_are_fitted_to_the_notes_the_chart_is_made_from(db, tmp_path)
     # The vocals are pitch-tracked once, for both.
     assert [op for op, _ in workers.stem.calls] == ["notes"]
     assert db.get_chart(SONG)["status"] == "found"
+
+
+def test_a_line_timed_in_a_silence_goes_to_the_singing_beside_it(tmp_path, monkeypatch):
+    sung = np.zeros(pitch.BACKING_SAMPLERATE * 20, np.float32)
+    sung[: pitch.BACKING_SAMPLERATE * 2] = 0.5
+    monkeypatch.setattr(results, "decode_audio", lambda path: sung)
+    words = _words(("hello", 10.0, 10.5), ("world", 10.5, 11.0))
+    line = {"line_id": 0, "text": "hello world", "start": 10.0, "end": 11.0, "words": words}
+    ctx = _ctx(tmp_path)
+    ctx.artifacts.update(vocals_wav=ctx.tmp_dir / "vocals.wav", line_objects=[line])
+
+    FitToSingingStage(_Workers(stem={"notes": _notes})).run(ctx)
+
+    assert ctx.artifacts["line_objects"][0]["start"] < 2.0
 
 
 def test_the_lyrics_keep_their_timings_when_the_pitch_fails(tmp_path):
