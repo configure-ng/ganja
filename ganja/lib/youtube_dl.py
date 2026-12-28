@@ -176,9 +176,7 @@ def upgrade_youtubedl() -> str:
 
         try:
             logging.info(f"yt-dlp is outdated! Attempting upgrade via {pip_cmd}...")
-            subprocess.check_output(
-                pip_cmd, stderr=subprocess.STDOUT, timeout=_UPGRADE_TIMEOUT_S
-            )
+            subprocess.check_output(pip_cmd, stderr=subprocess.STDOUT, timeout=_UPGRADE_TIMEOUT_S)
             upgrade_success = True
         except (subprocess.SubprocessError, OSError) as e:
             logging.error(f"Failed to upgrade yt-dlp using pip: {e}")

@@ -106,9 +106,7 @@ def check(song: sqlite3.Row, data_dir: Path) -> bool:
     words = [(start, end) for line in lines for start, end, _ in line.get("words", [])]
     notes = [(note.start, note.end) for note in chart.from_json(song["chart"])]
     free = [(start, end) for start, end in json.loads(song["chart"]).get("free", [])]
-    measures = measure(
-        sung_frames(*stems.vocals), words, notes, [*free, *backing_vocals(lines)]
-    )
+    measures = measure(sung_frames(*stems.vocals), words, notes, [*free, *backing_vocals(lines)])
     good = True
     for name, value in measures.items():
         low = value < _MARKS[name]
