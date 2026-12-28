@@ -176,7 +176,7 @@ def test_vocals_become_the_notes_sung(monkeypatch, audio):
         assert wanted[50] and not wanted[225]
         at = np.arange(1 + len(vocals) // hop) * hop / 16000
         sung = (at < 2.0) | (at >= 2.5)
-        return np.where(at < 2.25, 69.0, 72.0), np.where(sung, 0.9, 0.0)
+        return _heard(np.where(at < 2.25, 69.0, 72.0)) * sung[:, None]
 
     monkeypatch.setattr(stem_worker, "track_pitch", track)
 
@@ -188,6 +188,25 @@ def test_vocals_become_the_notes_sung(monkeypatch, audio):
 
     assert [pitch for _, _, pitch in rows] == [69.0, 72.0]
     assert rows[1][0] == pytest.approx(2.5, abs=0.05)
+
+
+def test_harmonies_the_tracker_jumps_about_in_have_notes(monkeypatch, audio):
+    """Bohemian Rhapsody's choirs: three voices at once, the tracker hearing now
+    one, now another, sure of none, were charted as if nobody sang."""
+    audio["v.wav"] = _sine(440)[:32000]
+    chord = [62.0, 65.0, 69.0]
+
+    def track(vocals, wanted, device, cancel):
+        turns = np.random.default_rng(1).integers(0, 3, len(wanted))
+        return _heard(np.array(chord)[turns], sure=0.4)
+
+    monkeypatch.setattr(stem_worker, "track_pitch", track)
+
+    notes = stem_worker.sung_notes(audio["v.wav"], None, threading.Event())
+
+    assert sum(n.length for n in notes) > 1.8
+    # One voice is followed, not each in turn.
+    assert len(notes) <= 3 and {round(n.pitch) for n in notes} <= {62, 65, 69}
 
 
 def test_silent_vocals_have_no_notes():

@@ -61,6 +61,16 @@ _MIN_CONFIDENCE = 0.47
 _QUIET_DB = -27.7
 _TAIL_DB = 14.8
 _TAIL_FRAMES = 214
+# Voices singing in harmony make the tracker jump from one to another, sure of
+# none. Its likelihoods averaged over this many frames show them all.
+_CHORD_FRAMES = 17
+# A stretch this long is harmony when the tracker is unsure of this share of it...
+_CHORD_STRETCH_FRAMES = 51
+_CHORD_UNSURE_SHARE = 0.3
+# ...yet the average is at least this likely somewhere: a breath or a consonant is not.
+_CHORD_LIKELIHOOD = 0.12
+# A voice is heard at a note from bins this near it, in semitones.
+_VOICE_REACH = 0.6
 # A clear attack, as measure_attack hears it: songs' syllables measured about this.
 _CLEAR_ATTACK = 0.37
 # Stronger ones count for more, up to this many times.
@@ -78,6 +88,8 @@ class SungCurve:
     level: np.ndarray  # loudness in dB, 0 being the song's loud singing
     attack: np.ndarray  # how sharply the sound changes: syllables starting
     tuning: float = 0.0  # how far the recording sits from A = 440 Hz, in semitones
+    # In harmonies, how clearly each of _PITCHES is heard, 0-1; elsewhere zeros.
+    voices: np.ndarray | None = None
 
 
 def measure_level(vocals: np.ndarray, frames: int) -> np.ndarray:
@@ -119,6 +131,30 @@ def measure_attack(vocals: np.ndarray, frames: int) -> np.ndarray:
     return attack
 
 
+def hear_voices(
+    likelihoods: np.ndarray, bin_notes: np.ndarray, confidence: np.ndarray, tuning: float
+) -> np.ndarray:
+    """SungCurve.voices, from the tracker's likelihood of each of bin_notes a frame."""
+    tracked = likelihoods.any(axis=1)
+    unsure = _average(tracked & (confidence < _MIN_CONFIDENCE), _CHORD_STRETCH_FRAMES)
+    share = unsure / np.maximum(_average(tracked, _CHORD_STRETCH_FRAMES), 1e-9)
+    near = [np.abs(bin_notes - pitch) <= _VOICE_REACH for pitch in _PITCHES + tuning]
+    voices = np.stack(
+        [_average(likelihoods[:, bins], _CHORD_FRAMES).max(axis=1) for bins in near], axis=1
+    )
+    clearest = voices.max(axis=1)
+    harmony = tracked & (share >= _CHORD_UNSURE_SHARE) & (clearest >= _CHORD_LIKELIHOOD)
+    return np.where(harmony, 1 / np.maximum(clearest, 1e-9), 0.0)[:, None] * voices
+
+
+def _average(rows: np.ndarray, width: int) -> np.ndarray:
+    """Each row averaged with those around it, `width` in all."""
+    before = width // 2
+    padding = ((before + 1, before),) + ((0, 0),) * (rows.ndim - 1)
+    sums = np.cumsum(np.pad(rows.astype(float), padding), axis=0)
+    return (sums[width:] - sums[:-width]) / width
+
+
 def _framed(vocals: np.ndarray, frames: int, window: int) -> np.ndarray:
     """Windows centred on each frame's time, padded with silence at the ends."""
     padded = np.pad(vocals, (window // 2, window + max(0, frames * _HOP - len(vocals))))
@@ -156,12 +192,15 @@ def _sung_frames(curve: SungCurve) -> np.ndarray:
     level = curve.level
     padded = np.pad(level, (_TAIL_FRAMES, 0), constant_values=-np.inf)
     recent = np.lib.stride_tricks.sliding_window_view(padded, _TAIL_FRAMES + 1).max(axis=1)
-    return (
-        np.isfinite(curve.midi)
-        & (curve.confidence >= _MIN_CONFIDENCE)
-        & loud_enough(level)
-        & (level > recent - _TAIL_DB)
-    )
+    pitched = np.isfinite(curve.midi) & (curve.confidence >= _MIN_CONFIDENCE)
+    return (pitched | _in_harmony(curve)) & loud_enough(level) & (level > recent - _TAIL_DB)
+
+
+def _in_harmony(curve: SungCurve) -> np.ndarray:
+    """Which frames several voices sing, as hear_voices found."""
+    if curve.voices is None:
+        return np.zeros(len(curve.midi), dtype=bool)
+    return curve.voices.any(axis=1)
 
 
 def _attack_strength(attack: np.ndarray) -> np.ndarray:
@@ -198,7 +237,12 @@ def _best_notes(
     frames, count = len(sung), len(pitches)
     held = _ATTACK_FRAMES
     midi = np.where(np.isfinite(curve.midi), curve.midi, 0.0)
-    off = np.minimum(np.abs(midi[:, None] - pitches[None]), _MAX_OFF) + _out_of_key(curve, sung)
+    off = np.minimum(np.abs(midi[:, None] - pitches[None]), _MAX_OFF)
+    harmony = _in_harmony(curve)
+    if harmony.any():
+        # Any voice of a harmony will do; new notes costing, the search keeps to one.
+        off[harmony] = _MAX_OFF * (1 - curve.voices[harmony])
+    off += _out_of_key(curve, sung)
     voiced = sung[:, None]
     held_cost = np.where(voiced, off, _UNSUNG)
     attack_cost = np.where(voiced, off * _ATTACK_WEIGHT, _UNSUNG / 2)

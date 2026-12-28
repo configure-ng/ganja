@@ -24,6 +24,7 @@ from ganja.lib.note_cutting import (
     SAMPLERATE,
     SungCurve,
     cut_notes,
+    hear_voices,
     loud_enough,
     measure_attack,
     measure_level,
@@ -173,18 +174,18 @@ def frame_count(vocals: np.ndarray) -> int:
 
 def track_pitch(
     vocals: np.ndarray, wanted: np.ndarray, device, cancel: threading.Event
-) -> tuple[np.ndarray, np.ndarray]:
-    """(MIDI note, confidence 0-1) every HOP_S of the vocals.
+) -> np.ndarray:
+    """How likely each of _BIN_NOTES is sung, 0-1, every HOP_S of the vocals.
 
-    Only the frames wanted are tracked, the rest left at no confidence: a third
-    or more of a song's vocals is silence.
+    Only the frames wanted are tracked, the rest left at zeros: a third or more
+    of a song's vocals is silence.
     """
     import torch
     import torchcrepe
 
-    midi, confidence = np.zeros(len(wanted)), np.zeros(len(wanted))
+    tracked = np.zeros((len(wanted), len(_BIN_NOTES)), dtype=np.float32)
     if not wanted.any():
-        return midi, confidence
+        return tracked
     model = _pitch_model(device)
     hop = int(SAMPLERATE * HOP_S)
     audio = torch.from_numpy(np.array(vocals)).unsqueeze(0)
@@ -206,8 +207,8 @@ def track_pitch(
             frames = len(batch)
             batch = torch.nn.functional.pad(batch, (0, 0, 0, _PITCH_BATCH - frames))
             likelihoods.append(model(batch.to(device))[:frames].cpu().numpy())
-    midi[wanted], confidence[wanted] = pitch_from_likelihoods(np.concatenate(likelihoods))
-    return midi, confidence
+    tracked[wanted] = np.concatenate(likelihoods)
+    return tracked
 
 
 def _pitch_model(device):
@@ -297,13 +298,16 @@ def sung_notes(vocals: np.ndarray, device, cancel: threading.Event) -> list[Note
         return []
     frames = frame_count(vocals)
     level = measure_level(vocals, frames)
-    midi, confidence = track_pitch(vocals, loud_enough(level), device, cancel)
+    likelihoods = track_pitch(vocals, loud_enough(level), device, cancel)
+    midi, confidence = pitch_from_likelihoods(likelihoods)
+    tuning = estimate_tuning(midi, confidence, vocals)
     curve = SungCurve(
         midi=midi,
         confidence=confidence,
         level=level,
         attack=measure_attack(vocals, frames),
-        tuning=estimate_tuning(midi, confidence, vocals),
+        tuning=tuning,
+        voices=hear_voices(likelihoods, _BIN_NOTES, confidence, tuning),
     )
     return cut_notes(curve)
 

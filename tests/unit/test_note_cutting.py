@@ -94,6 +94,25 @@ def test_unsure_or_silent_vocals_have_no_notes():
     assert cut_notes(curve) == []
 
 
+@pytest.mark.parametrize("likelihood", [0.0, 0.05])
+def test_breath_and_noise_are_no_harmony(likelihood):
+    bins = np.arange(30.0, 90.0, 0.2)
+    likelihoods = np.full((100, len(bins)), likelihood)
+
+    voices = note_cutting.hear_voices(likelihoods, bins, np.full(100, likelihood), 0.0)
+
+    assert not voices.any()
+
+
+def test_one_sure_voice_is_no_harmony():
+    bins = np.arange(30.0, 90.0, 0.2)
+    likelihoods = np.tile(0.9 * np.exp(-0.5 * ((bins - 60) / 0.3) ** 2), (100, 1))
+
+    voices = note_cutting.hear_voices(likelihoods, bins, np.full(100, 0.9), 0.0)
+
+    assert not voices.any()
+
+
 def test_notes_never_overlap():
     rng = np.random.default_rng(3)
     song = [(rng.uniform(0.12, 0.6), int(rng.choice(SCALE))) for _ in range(60)]
