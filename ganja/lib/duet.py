@@ -33,7 +33,7 @@ _BOTH = {"2人", "２人", "二人", "ふたり", "男女", "両方", "合唱", 
 # ...and those that do only in lyrics that name singers for certain.
 _MAYBE_BOTH = {"全員", "全", "合", "all", "together"}
 _BY_VOICE = {"男", "女", "男性", "女性", "男声", "女声", "♂", "♀", "m", "f", "male", "female"}
-_JOINED = re.compile(r"\s*(?:[&＆+＋/／,、・]|\band\b|\bwith\b)\s*")
+_JOINED = re.compile(r"\s*(?:[&＆+＋/／,、・()*]|\band\b|\bwith\b)\s*", re.I)
 # A name is one when it starts this many lines, and lyrics name their singers
 # when this share of the lines starts with one.
 _MIN_NAMED = 2
@@ -59,9 +59,10 @@ def read_names(lines: list[str], credits: str) -> tuple[list[str], list[Parts], 
     singers = _number(names)
     if singers is None:
         return None
-    credited = credits.casefold()
     alone = [name for name, singer in singers.items() if singer != BOTH]
-    if not names & _BOTH and not all(name in _BY_VOICE or name in credited for name in alone):
+    if not names & _BOTH and not all(
+        name in _BY_VOICE or _is_credited(name, credits.casefold()) for name in alone
+    ):
         return None
 
     texts, parts, singing = [], [], None
@@ -88,6 +89,11 @@ def _name_at_start(line: str) -> str | None:
     return mark[1] if mark and mark.end() < len(line) else None
 
 
+def _is_credited(name: str, credits: str) -> bool:
+    """Whether credits have the name, not just its letters: "Oh" is not in "John"."""
+    return re.search(rf"(?<![a-z]){re.escape(name)}(?![a-z])", credits) is not None
+
+
 def _number(names: Iterable[str]) -> dict[str, int] | None:
     """Which singer each name means, in order; None unless there are two."""
     alone = [n for n in sorted(names) if n not in _BOTH | _MAYBE_BOTH and len(_split(n)) == 1]
@@ -109,12 +115,15 @@ def read_sections(sections: list[str | None]) -> tuple[list[Parts], list[str]] |
     """Each line's parts from the Genius heading it is under ("Verse 1: Sandy"),
     and the two names; None if the headings do not name the two singers of a duet."""
     written = [section.partition(":")[2].strip() if section else "" for section in sections]
-    named = [name.casefold() for name in written]
-    solo = {part for name in named if name not in _BOTH | _MAYBE_BOTH for part in _split(name)}
-    if len(solo) != 2 or not any(name in solo for name in named):
+    # "Danny, Sandy & Both" are the two of them.
+    singing = [set(_split(name.casefold())) - _BOTH - _MAYBE_BOTH for name in written]
+    singers = _number(set().union(*singing))
+    if singers is None or not any(len(who) == 1 for who in singing):
         return None
-    singers = _number(solo) or {}
-    parts = [[[0, singers.get(name, BOTH)]] if name else [] for name in named]
+    parts = [
+        ([[0, singers[min(who)] if len(who) == 1 else BOTH]] if name else [])
+        for name, who in zip(written, singing)
+    ]
     return parts, _as_written(singers, [part for name in written for part in _split(name)])
 
 

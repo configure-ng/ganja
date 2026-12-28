@@ -62,6 +62,10 @@ def test_names_the_song_is_credited_to_need_no_shared_lines():
     assert duet.read_names(lines, "Someone Else") is None
 
 
+def test_a_shout_found_inside_a_credit_is_no_name():
+    assert duet.read_names(["(Oh) one", "(Ah) two"] * 3, "John & Noah") is None
+
+
 def test_a_group_of_three_is_left_as_it_is():
     assert duet.read_names(["(A) one", "(B) two", "(C) three", "(Both) four"] * 2, "") is None
 
@@ -80,6 +84,16 @@ def test_genius_headings_name_the_singers():
     assert {parts[0][0][1], parts[1][0][1]} == {FIRST, SECOND}
     assert parts[2:] == [[[0, BOTH]], [[0, BOTH]], []]
     assert singers == ["Danny", "Sandy"]
+
+
+@pytest.mark.parametrize(
+    "chorus",
+    ["Danny, Sandy & Both", "Danny & (Sandy)", "Danny, *Sandy*", "All", "Danny with Sandy"],
+)
+def test_the_ways_genius_headings_name_both(chorus):
+    named = duet.read_sections(["Verse 1: Sandy", "Verse 2: Danny", f"Chorus: {chorus}"])
+
+    assert named is not None and named[0][2] == [[0, BOTH]] and set(named[1]) == {"Danny", "Sandy"}
 
 
 @pytest.mark.parametrize("sections", [[None, "Chorus"], ["Verse: Sandy"], ["A: X", "B: Y", "C: Z"]])

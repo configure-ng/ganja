@@ -57,6 +57,7 @@ _MAX_OFFSET_S = 60.0
 # The original found on YouTube must be within this of the lyrics' duration,
 # or it is a different cut and its timings would not carry over.
 _ORIGINAL_DURATION_SLACK_S = 4.0
+_GUESTS = re.compile(r"\b(?:feat|ft|featuring|with|duet)\b(.*)", re.IGNORECASE)
 # The best alignment must beat the best one elsewhere by this ratio to be
 # trusted; measured peaks run 2-3x, a song against a different song ~1.1x.
 _MIN_PEAK_RATIO = 1.4
@@ -162,7 +163,10 @@ def _is_romaji(lrc: str) -> bool:
 
 
 def _credits(entry: dict) -> str:
-    return f"{entry.get('artistName', '')} {entry.get('trackName', '')}"
+    """The singers of an entry. Of its title, only guests: the "(Ho)" and "(Hey)"
+    of "Ho Hey" are no singers."""
+    guests = _GUESTS.search(entry.get("trackName", ""))
+    return f"{entry.get('artistName', '')} {guests[1] if guests else ''}"
 
 
 def _names_singers(entry: dict) -> bool:
