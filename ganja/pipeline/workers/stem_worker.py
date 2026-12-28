@@ -31,7 +31,7 @@ from ganja.lib.note_cutting import (
     measure_level,
 )
 from ganja.pipeline.config import SEPARATION_MODEL
-from ganja.pipeline.workers.graphics_card import pick_device
+from ganja.pipeline.workers.graphics_card import pick_device, share_memory
 from ganja.pipeline.workers.protocol import Cancelled, serve
 
 # A singing voice, a low bass to a high soprano, as MIDI notes.
@@ -337,9 +337,7 @@ def _handle(state: _State, job: dict, cancel: threading.Event):
 
 
 def _load(args: list[str]) -> _State:
-    # Before PyTorch starts CUDA: lets its allocator hand memory back between
-    # songs, so this worker and the Whisper one fit one card together.
-    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    share_memory()
     for name in ("audio_separator", "audio_separator.separator"):
         logging.getLogger(name).setLevel(logging.WARNING)
     state = _State(args[0])

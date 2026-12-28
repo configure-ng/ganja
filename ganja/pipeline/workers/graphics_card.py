@@ -1,4 +1,19 @@
-"""Picks what the models run on."""
+"""Picks what the models run on, and how they share its memory."""
+
+import os
+from importlib.metadata import version
+
+
+def share_memory() -> None:
+    """Let the workers hand graphics memory back between songs, so that they fit
+    one card together. For before PyTorch starts CUDA.
+
+    Not on AMD, whose PyTorch now and then garbles what it copies to the card
+    this way: measured on an RX 9070, 16 of 400 loads of the Whisper model, and
+    none of 400 without. The model then hears next to nothing.
+    """
+    if "rocm" not in version("torch"):
+        os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 
 def pick_device(torch):

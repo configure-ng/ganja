@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from ganja.pipeline.config import DEREVERB_MODEL, SEPARATION_MODEL, WhisperConfig
-from ganja.pipeline.workers import calls, stem_worker, whisper_worker
+from ganja.pipeline.workers import calls, graphics_card, stem_worker, whisper_worker
 from ganja.pipeline.workers.graphics_card import pick_device
 from ganja.pipeline.workers.protocol import Cancelled
 
@@ -275,6 +275,7 @@ def whisper(monkeypatch):
     state.config = WhisperConfig()
     state.device = "cpu"
     state.model = MagicMock()
+    state.weights = {"encoder.conv1.weight": "as loaded"}
     state.model.refine.side_effect = lambda audio, result, **kwargs: result
     return state
 
@@ -296,6 +297,26 @@ def test_lyrics_are_aligned_then_refined(whisper):
     whisper.model.refine.assert_called_once()
     # None leaves stable-ts's own default.
     assert "failure_threshold" not in whisper.model.align.call_args.kwargs
+
+
+def test_each_job_starts_from_the_weights_as_loaded(whisper):
+    """Weights damaged on the card must not be taken back for the next song."""
+    whisper.model.transcribe.side_effect = RuntimeError("the card failed")
+
+    with pytest.raises(RuntimeError):
+        _job(whisper, "transcribe")
+
+    whisper.model.load_state_dict.assert_called_once_with(whisper.weights, assign=True)
+
+
+@pytest.mark.parametrize("build, shares", [("2.14.1+rocm7.2", False), ("2.14.1+cu128", True)])
+def test_amd_cards_are_spared_the_memory_setting_that_garbles_models(monkeypatch, build, shares):
+    monkeypatch.setattr(graphics_card, "version", lambda package: build)
+    monkeypatch.setattr(graphics_card.os, "environ", environ := {})
+
+    graphics_card.share_memory()
+
+    assert ("PYTORCH_CUDA_ALLOC_CONF" in environ) is shares
 
 
 def _failing_refine(whisper, monkeypatch, error):
@@ -346,6 +367,7 @@ def test_an_unknown_job_is_refused(handle, whisper):
 def test_the_worker_is_started_with_the_servers_config(monkeypatch):
     started = MagicMock()
     monkeypatch.setattr(whisper_worker, "_State", started)
+    monkeypatch.setattr(whisper_worker, "share_memory", lambda: None)
     config = WhisperConfig(model="tiny")
 
     whisper_worker._load(["/models", json.dumps(asdict(config))])

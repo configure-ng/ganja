@@ -29,7 +29,7 @@ from ganja.pipeline.config import (
     TranscribeKwargs,
     WhisperConfig,
 )
-from ganja.pipeline.workers.graphics_card import pick_device
+from ganja.pipeline.workers.graphics_card import pick_device, share_memory
 from ganja.pipeline.workers.protocol import (
     STAND_IN,
     Cancelled,
@@ -83,6 +83,7 @@ class _State:
         logging.info(f"Loading Whisper {config.model} for {self.device}")
         # Moved to the graphics card by its first job: the separator may be on it now.
         self.model = stable_whisper.load_model(config.model, device="cpu", download_root=model_dir)
+        self.weights = self.model.state_dict()
 
     def run(self, cancel: threading.Event, fn):
         self.model.to(self.device)
@@ -91,6 +92,9 @@ class _State:
                 return fn()
         finally:
             # Off the card between jobs: a 6 GB one has no room for the separator beside it.
+            # Back to the weights as loaded, not the card's: should those be
+            # damaged, this job alone suffers.
+            self.model.load_state_dict(self.weights, assign=True)
             self.model.to("cpu")
             _end_job()
 
@@ -203,7 +207,7 @@ def _handle(state: _State, job: dict, cancel: threading.Event):
 
 
 def _load(args: list[str]) -> _State:
-    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    share_memory()
     raw = json.loads(args[1])
     config = WhisperConfig(
         model=raw["model"],
