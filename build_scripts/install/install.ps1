@@ -113,7 +113,7 @@ if (!$AI -and !$NoAI) {
     } elseif (!$NoConfirm) {
         Write-Host "The AI add-on makes karaoke tracks of ordinary songs (the singer taken out, the"
         Write-Host "lyrics timed word by word) and draws each song's melody as notes to sing along to."
-        Write-Host "It downloads 3-6 GB (PyTorch and its models) and works best with an NVIDIA or"
+        Write-Host "It downloads 5-8 GB (PyTorch and its models) and works best with an NVIDIA or"
         Write-Host "recent Radeon graphics card."
         $answer = Read-Host "Do you want to install the AI add-on? (y/n)"
         $withAI = $answer -match "^[Yy]$"

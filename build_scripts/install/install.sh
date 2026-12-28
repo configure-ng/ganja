@@ -119,7 +119,7 @@ if [ "$AI" == "ask" ]; then
     elif [ "$CONFIRM" == "y" ]; then
         echo "The AI add-on makes karaoke tracks of ordinary songs (the singer taken out, the"
         echo "lyrics timed word by word) and draws each song's melody as notes to sing along to."
-        echo "It downloads 3-15 GB (PyTorch and its models) and works best with an NVIDIA or AMD graphics card."
+        echo "It downloads 5-17 GB (PyTorch and its models) and works best with an NVIDIA or AMD graphics card."
         read -p "Do you want to install the AI add-on? (y/n) " -r < /dev/tty
         if [[ $REPLY =~ ^[Yy]$ ]]; then AI="y"; else AI="n"; fi
         echo

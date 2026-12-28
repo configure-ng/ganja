@@ -29,7 +29,7 @@ trap on_error ERR
 if [ -z "$ai" ] && [ -t 0 ]; then
     echo "The AI add-on makes karaoke tracks of ordinary songs (the singer taken out, the"
     echo "lyrics timed word by word) and draws each song's melody as notes to sing along to."
-    echo "It downloads 3-15 GB (PyTorch and its models) and works best with an NVIDIA or AMD graphics card."
+    echo "It downloads 5-17 GB (PyTorch and its models) and works best with an NVIDIA or AMD graphics card."
     read -r -p "Do you want the AI add-on? You can change this later with Ganja Setup. (y/n) " ai
 fi
 if [[ "$ai" =~ ^[Yy] ]]; then ai=y; else ai=n; fi

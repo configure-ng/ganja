@@ -194,7 +194,7 @@ While a song plays, the TV can draw a note guide across the top of the screen: e
 With the **AI add-on**, the guide also shows the song's melody as bars scrolling toward a "now" line, and they fill in where a singer hits them. A song made a karaoke track (below) gets its chart from its own vocals. Karaoke videos carry no melody, so the add-on makes one from the song's original recording: it separates the singer's voice out of the music with a neural network, tracks its pitch, and turns that into notes: each starts with its syllable and is drawn at the pitch the singer settles on, in the recording's own tuning. It uses the same original recording the lyrics are lined up against, or finds one on YouTube by name and checks it against the video. As on karaoke machines, only the lead has notes: backing vocals, which the lyrics put in parentheses, are left out, even where they sing over it, and where many sing and nobody leads the guide shows **Free section**, which is not scored. Songs with a chart are scored by the notes hit (an octave up or down counts); songs without one are scored as before.
 
 - Charts are made in the background, one song at a time, as soon as a song is downloaded, and for the rest of the library when Ganja starts. Songs in the singing queue are done first, so a chart is usually ready before the song is sung. Charts are made again by themselves when a new version makes better ones; the songs stay playable meanwhile. A chart that failed (YouTube refusing a download, say) is tried once more each time Ganja starts.
-- A chart takes about 30 seconds on a modern graphics card and a few minutes on the CPU. AMD cards compile their kernels the first time, which takes several minutes once.
+- A chart takes one to two minutes on a modern graphics card and many more on the CPU. AMD cards compile their kernels the first time, which takes several minutes once.
 - **Earlier / Later** moves the lyrics and the note bars together.
 - Charts are made by machine, so expect most notes to be right, not all: backing vocals, harmonies and very fast passages can confuse them.
 
@@ -213,7 +213,7 @@ With the AI add-on, an ordinary music video becomes a karaoke track by itself. W
 - Before a song counts as done, its lyrics are checked against the singing. Lyrics whose words are not the ones heard belong to another song: Ganja looks for others on LRCLIB that match what it hears, and uses the video's captions or writes down what it hears if there are none. Lyrics you picked yourself are kept, whatever their words. Lyrics that cover less than half of it are not used: Ganja shows them at their published times if those fit, or else writes down what it hears. If that is not enough either, the song is marked **Failed**, the **Processing** page says why and what to do, and it plays with its own video and sound until it is made again.
 - **Guide vocals volume** in Settings mixes some of the singer back in, for those who want a guide.
 - The **Processing** page (in the menu, for the host) shows the song being processed and each step, the songs waiting, those done lately, and the add-on's log. A song whose lyrics came out wrong can be processed again with lyrics from another source: the captions, LRCLIB, speech recognition, or a song picked on [Genius](https://genius.com) (with a Genius API token set in Settings). The separated vocals are kept, so this only redoes the lyrics and the chart.
-- A song takes about a minute on a modern graphics card. The result is one karaoke file (below), about 10 MB larger than the video was.
+- A song takes two to three minutes on a modern graphics card, the note chart coming last. The result is one karaoke file (below), about 10 MB larger than the video was.
 
 ### One file per song
 
@@ -223,9 +223,9 @@ It is an open format: a [Stems](https://www.native-instruments.com/en/specials/s
 
 Only songs that are `.mp4` files, as downloads are, become one file. Others keep their karaoke track in Ganja's data folder.
 
-The add-on is optional because it is large: PyTorch and the models take 3-6 GB with an NVIDIA card, about 15 GB with an AMD card on Linux. The installers ask whether to add it (or pass `--ai` to `install.sh`, `-AI` to `install.ps1`), and pick the PyTorch build for the graphics card: CUDA for NVIDIA, ROCm for AMD, otherwise the CPU. On Windows, AMD cards need Windows 11, AMD Software: Adrenalin Edition 26.11.2 or newer, and a card that [AMD's PyTorch for Windows covers](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/compatibility/compatibility-matrix.html): most desktop Radeon RX 7000 and 9000 cards. This is new and has not been tried on a real Radeon under Windows yet.
+The add-on is optional because it is large: PyTorch and the models take 5-8 GB with an NVIDIA card, about 17 GB with an AMD card on Linux. The installers ask whether to add it (or pass `--ai` to `install.sh`, `-AI` to `install.ps1`), and pick the PyTorch build for the graphics card: CUDA for NVIDIA, ROCm for AMD, otherwise the CPU. On Windows, AMD cards need Windows 11, AMD Software: Adrenalin Edition 26.11.2 or newer, and a card that [AMD's PyTorch for Windows covers](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/compatibility/compatibility-matrix.html): most desktop Radeon RX 7000 and 9000 cards. This is new and has not been tried on a real Radeon under Windows yet.
 
-The lyric timing is ported from [kagebarton's PiKaraoke fork](https://github.com/kagebarton/pikaraoke).
+The lyric timing is ported from [kagebarton's PiKaraoke fork](https://github.com/kagebarton/pikaraoke). The lead singer is told from the backing vocals by [becruily's karaoke model](https://huggingface.co/becruily/mel-band-roformer-karaoke), which is downloaded with the first note chart and may not be used commercially.
 
 ## Adding many songs at once
 
@@ -273,7 +273,7 @@ docker run -d --name ganja --restart unless-stopped -p 5555:5555 \
   -u http://<YOUR_LAN_IP>:5555
 ```
 
-For the NVIDIA image, change `latest` to `nvidia` and add `--gpus all`. It takes about 6 GB, plus 4 GB of models downloaded with the first song, and needs NVIDIA driver 580 or newer, the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) and a card with at least 6 GB of memory. On Linux, `--network host` in place of `-p` lets Ganja find its own address, so `-u` can be left out.
+For the NVIDIA image, change `latest` to `nvidia` and add `--gpus all`. It takes about 6 GB, plus 6 GB of models downloaded with the first song, and needs NVIDIA driver 580 or newer, the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) and a card with at least 6 GB of memory. On Linux, `--network host` in place of `-p` lets Ganja find its own address, so `-u` can be left out.
 
 Files are written as user 1000 and group 1000; set `PUID` and `PGID` to change that. To build an image from a checkout instead: `docker build -f build_scripts/docker/Dockerfile -t ganja .`, with `--build-arg EXTRA=cuda` for the NVIDIA one.
 

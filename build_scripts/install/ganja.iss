@@ -45,7 +45,7 @@ SetupLogging=yes
 #define Wheel "ganja-" + AppVersion + "-py3-none-any.whl"
 
 [Tasks]
-Name: "aiaddon"; Description: "Make karaoke tracks of ordinary songs (downloads 3-6 GB, best with an NVIDIA or recent Radeon card)"; GroupDescription: "AI add-on:"; Flags: unchecked
+Name: "aiaddon"; Description: "Make karaoke tracks of ordinary songs (downloads 5-8 GB, best with an NVIDIA or recent Radeon card)"; GroupDescription: "AI add-on:"; Flags: unchecked
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "headlessicon"; Description: "Create a headless (server only) shortcut"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 

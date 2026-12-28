@@ -93,8 +93,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["ganja"]
-# Too large for git (see docs/development.md); packaged when it is there.
-artifacts = ["ganja/models/*"]
 
 # Poetry-specific configuration (reads from [project] above)
 [tool.poetry]

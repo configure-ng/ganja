@@ -24,7 +24,7 @@ from ganja.lib.sung_timing import (
     move_silent_lines,
     share_with_lyrics,
 )
-from ganja.pipeline.config import BUNDLED_MODELS, LEAD_MODEL
+from ganja.pipeline.config import LEAD_MODEL
 from ganja.pipeline.context import Background, Phase, StageContext
 from ganja.pipeline.stages.audio import to_wav
 from ganja.pipeline.stages.lyric_source import lrclib_lines
@@ -243,7 +243,7 @@ class NoteChartStage:
         row = self._db.get_chart(song)
         lyrics = json.loads(self._db.get_lyrics(song)["lyrics"] or "{}") if row else {}
         lines = lyrics.get("lines", [])
-        if any(line.get("words") for line in lines) and (BUNDLED_MODELS / LEAD_MODEL).is_file():
+        if any(line.get("words") for line in lines):
             notes = lead_melody(self._lead_notes(ctx) or notes, notes, lines)
         # Charts are drawn shifted by the lyrics offset, which lyrics found
         # elsewhere (when timing these failed) may still have.
@@ -257,8 +257,9 @@ class NoteChartStage:
         logging.info(f"Chart: {len(notes)} notes")
 
     def _lead_notes(self, ctx: StageContext) -> list[chart.Note]:
-        """The notes of the lead alone, none if that failed. It is taken out of
-        the song itself: out of the vocals it came with more of the backing."""
+        """The notes of the lead alone, none if that failed: its model could not be
+        downloaded, say. It is taken out of the song itself: out of the vocals
+        it came with more of the backing."""
         song_wav = ctx.tmp_dir / "song.wav"
         try:
             if not song_wav.is_file():

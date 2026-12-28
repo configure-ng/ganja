@@ -26,8 +26,5 @@ docker-compose.yml
 node_modules/
 coverage/
 
-# The bundled lead vocals model (docs/development.md)
-/ganja/models/
-
 # Script output
 scripts/itunes_report.csv

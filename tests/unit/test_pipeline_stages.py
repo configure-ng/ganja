@@ -83,13 +83,6 @@ class _Workers:
         self.whisper = _Worker(whisper or {})
 
 
-@pytest.fixture(autouse=True)
-def bundled_models(tmp_path, monkeypatch):
-    """No models come with Ganja, whether or not this checkout has them."""
-    monkeypatch.setattr(results, "BUNDLED_MODELS", tmp_path)
-    return tmp_path
-
-
 @pytest.fixture
 def db(tmp_path):
     db = KaraokeDatabase(str(tmp_path / "ganja.db"))
@@ -428,11 +421,6 @@ def test_the_chart_leaves_out_free_sections_and_backing_vocals(db, tmp_path):
     assert stored["free"] == [[5.5, 20.0]]
 
 
-@pytest.fixture
-def lead_model(bundled_models):
-    (bundled_models / LEAD_MODEL).touch()
-
-
 def _chart_with_lead(db, tmp_path, separate):
     """The chart of a song whose choir holds a note under the lead."""
     sung = {
@@ -453,7 +441,7 @@ def _chart_with_lead(db, tmp_path, separate):
     return workers, [(n.start, n.pitch) for n in chart.from_json(db.get_chart(SONG)["chart"])]
 
 
-def test_the_chart_is_the_leads_alone_where_a_choir_sings_along(db, tmp_path, lead_model):
+def test_the_chart_is_the_leads_alone_where_a_choir_sings_along(db, tmp_path):
     workers, notes = _chart_with_lead(db, tmp_path, {"vocals": "lead.wav", "rest": "rest.wav"})
 
     assert notes == [(0.0, 60.0)]
@@ -462,7 +450,7 @@ def test_the_chart_is_the_leads_alone_where_a_choir_sings_along(db, tmp_path, le
     assert Path(separated["wav"]).name == "song.wav"
 
 
-def test_the_chart_is_everyones_when_the_lead_cannot_be_separated(db, tmp_path, lead_model):
+def test_the_chart_is_everyones_when_the_lead_cannot_be_separated(db, tmp_path):
     def separate(**_):
         raise WorkerError("no")
 

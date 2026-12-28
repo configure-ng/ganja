@@ -156,13 +156,3 @@ When master is ready, open the [Release workflow](https://github.com/configure-n
 Run it from a branch other than master to try the packages without publishing them; they are attached to the run.
 
 To build the packages by hand, run `build_scripts/release/build_wheel.sh`, then `build_scripts/arch/build_package.sh` on Arch or `build_scripts/install/build_installer.ps1` on Windows. Both put their package in `dist`.
-
-### The lead vocals model
-
-Note charts are made from the lead singer's voice alone, which a model of its own separates from the backing vocals. It comes with Ganja, never downloaded while it runs, from these files in `ganja/models` (913 MB):
-
-- `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt`, SHA-256 `1de20d459332fe8869aeb01327a31df0032262706e1365114e852dc271779813`
-- `mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956_config.yaml`, SHA-256 `b35077d94861f068097cce1a5e54633c055e7dcc2613eade4e4dc7c7c9c3f48b`
-- `download_checks.json`, the list of models that audio-separator looks them up in
-
-Git ignores the folder: GitHub takes no file over 100 MB, and the model's authors (aufr33 and viperx) have published no license, so [ask them](https://github.com/Anjok07/ultimatevocalremovergui/issues/2295) before giving it to others. A package built where the files are holds them. Without them, as in what the Release workflow builds, charts are made from all the vocals.
