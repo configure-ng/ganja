@@ -5,9 +5,10 @@
 
 			try {
 				for (const phraseRange in phrases) {
-					returnData = await $.post("{{ url_for('preferences.change_preferences') }}", {
-							pref: phraseRange,
-							val: phrases[phraseRange]
+					returnData = await $.post({
+						url: "{{ url_for('preferences.change_preferences') }}",
+						data: { pref: phraseRange, val: phrases[phraseRange] },
+						global: false,
 					})
 
 					if (!returnData[0]) break

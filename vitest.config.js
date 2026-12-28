@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// The first-party JS files are splash.js, note-guide.js and lyrics-display.js, so coverage is scoped to them.
+// The first-party JS files are spa-navigation.js, splash.js, note-guide.js and lyrics-display.js, so coverage is scoped to them.
 // Vendored files are excluded by the include list, not an omission list, so
 // a re-vendor cannot silently enter the coverage denominator.
 export default defineConfig({
@@ -10,6 +10,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: [
+        "ganja/static/spa-navigation.js",
         "ganja/static/js/splash.js",
         "ganja/static/js/note-guide.js",
         "ganja/static/js/lyrics-display.js",

@@ -919,7 +919,9 @@ class Karaoke:
 
         Returns True if a song was skipped, False if nothing is playing or queued.
         """
-        if self.playback_controller.is_playing:
+        # Loaded counts as playing: skipping a song slow to start would otherwise
+        # take out the next singer's.
+        if self.playback_controller.playback_id is not None:
             return self.playback_controller.skip()
         ready = self.queue_manager.ready_songs()
         if not ready:

@@ -378,14 +378,16 @@ class TestSkip:
     """Tests for the skip method."""
 
     def test_skip_delegates_to_player_when_playing(self, mock_karaoke):
-        """A playing song is skipped by the player, as before."""
+        """Even while a screen is still loading it: the queued song is someone else's."""
         pc = mock_karaoke.playback_controller
-        pc.is_playing = True
+        pc.playback_id = "123"
+        mock_karaoke.queue_manager.enqueue("/songs/Next Song---def456.mp4", "Bob")
 
         result = mock_karaoke.skip()
 
         assert result is True
         assert pc.skipped_reasons == ["skip"]
+        assert len(mock_karaoke.queue_manager.queue) == 1
 
     def test_skip_drops_the_cued_song_when_nothing_playing(self, mock_karaoke):
         """Autoplay off: skipping the waiting song removes it from the queue head."""

@@ -143,6 +143,7 @@ def client(app):
 class MockPlaybackController:
     """Minimal mock of PlaybackController for testing queue operations."""
 
+    playback_id: str | None = None
     now_playing: str | None = None
     now_playing_filename: str | None = None
     now_playing_user: str | None = None
@@ -163,7 +164,7 @@ class MockPlaybackController:
     # history can tell a restart from a real skip, and tests assert on it.
     def skip(self, log_action: bool = True, reason: str = "skip") -> bool:
         self.skipped_reasons.append(reason)
-        if self.is_playing:
+        if self.playback_id is not None or self.is_playing:
             self.reset_now_playing()
             return True
         return False

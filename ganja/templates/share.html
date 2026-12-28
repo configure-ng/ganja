@@ -25,6 +25,7 @@
 				contentType: "application/octet-stream",
 				data: file,
 				processData: false,
+				global: false,
 				xhr: function () {
 					const xhr = $.ajaxSettings.xhr();
 					xhr.upload.addEventListener("progress", onProgress);

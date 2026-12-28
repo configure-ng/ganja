@@ -51,7 +51,7 @@
     };
 
     // State management
-    let isNavigating = false;
+    let navigation = null; // The one under way: an AbortController
     let currentPath = window.location.pathname + window.location.search;
     let loadedResources = new Set(); // Track loaded external resources
     let isInitialized = false; // Prevent multiple initializations
@@ -121,6 +121,11 @@
             const value = $input.val().trim();
             if (!value) {
                 return; // Save stays inert on a blank name.
+            }
+            const problem = opts.problemWith && opts.problemWith(value);
+            if (problem) {
+                $('#text-prompt-help').text(problem).removeClass('is-hidden');
+                return;
             }
             teardown();
             d.resolve(value);
@@ -214,7 +219,11 @@
     // added key, not a changed return shape.
     window.promptForIdentity = function (opts) {
         const d = $.Deferred();
-        window.promptForText(opts)
+        // The server takes no name with these, so nobody could queue under it.
+        const problemWith = function (name) {
+            return /[<>]/.test(name) && window.translations.invalidName;
+        };
+        window.promptForText(Object.assign({ problemWith: problemWith }, opts))
             .done(function (name) { d.resolve({ name: name }); })
             .fail(function (reason) { d.reject(reason); });
         return d;
@@ -244,6 +253,8 @@
         // Initialize queue management handlers
         initQueueHandlers();
 
+        $(document).on('ajaxError', reportFailure);
+
         // Mark initial page load
         if (window.history.state === null) {
             window.history.replaceState({ path: currentPath }, '', currentPath);
@@ -251,6 +262,22 @@
 
         isInitialized = true;
         console.log('SPA Navigation initialized');
+    }
+
+    /**
+     * Say so when something asked of the server did not happen; a tap that does
+     * nothing looks like a broken button. Reading is left alone: pages poll. A
+     * request that reports its own failure passes `global: false`.
+     */
+    function reportFailure(event, xhr, settings) {
+        if (settings.type === 'GET') return;
+        const t = window.translations;
+        const reply = xhr.responseJSON || {};
+        // What the server's form checks found: {errors: {form: {field: [message]}}}.
+        const found = Object.values(reply.errors || {})
+            .flatMap(function (fields) { return Object.values(fields).flat(); });
+        const message = reply.error || found[0] || (xhr.status ? t.requestFailed : t.notReachable);
+        window.showNotification(message, 'is-danger');
     }
 
     /**
@@ -361,10 +388,6 @@
             if (changed && window.spaNavigation) {
                 window.spaNavigation.rerender();
             }
-        }).fail(function (xhr) {
-            // The server names the reason (taken, reserved, not yours); show it.
-            const err = xhr.responseJSON && xhr.responseJSON.error;
-            window.showNotification(err || t.errorLabel, 'is-warning');
         });
     }
 
@@ -428,6 +451,8 @@
      */
     function attachNavListeners() {
         $(document).on('click', config.linkSelector, function(e) {
+            // Asked to open in a new tab or window.
+            if (e.ctrlKey || e.metaKey || e.shiftKey) return;
             const href = $(this).attr('href');
 
             // Only intercept internal links that should use SPA navigation
@@ -481,16 +506,11 @@
     }
 
     /**
-     * Navigate to a new page dynamically
+     * Navigate to a new page dynamically, in place of a navigation still under way
      * @param {string} url - The URL to navigate to
      * @param {boolean} addToHistory - Whether to add to browser history
      */
     async function navigateTo(url, addToHistory = true) {
-        // Prevent concurrent navigations
-        if (isNavigating) {
-            return;
-        }
-
         setMenuOpen(false);
 
         // Don't navigate if already on this page
@@ -498,7 +518,9 @@
             return;
         }
 
-        isNavigating = true;
+        if (navigation) navigation.abort();
+        const mine = new AbortController();
+        navigation = mine;
 
         try {
             // Fetch the new page content with cache-busting to ensure fresh data
@@ -508,6 +530,7 @@
 
             const response = await fetch(fetchUrl, {
                 method: 'GET',
+                signal: mine.signal,
                 headers: {
                     'X-Requested-With': 'XMLHttpRequest',
                     'Accept': 'text/html',
@@ -552,21 +575,19 @@
 
                 // Load external resources (CSS and JS) before executing inline scripts
                 await loadExternalResources(newStylesheets, newScripts);
+                if (navigation !== mine) return;
+
+                // Before the scripts, which read the address.
+                if (addToHistory) {
+                    window.history.pushState({ path: url }, '', url);
+                }
+                currentPath = url;
 
                 // Execute page-specific inline scripts
                 executeScripts(newScripts);
 
                 // Scroll to top
                 window.scrollTo(0, 0);
-
-                // Update browser history
-                if (addToHistory) {
-                    window.history.pushState({ path: url }, '', url);
-                }
-
-                // Update current path
-                currentPath = url;
-
             } else {
                 console.error('Could not find content container in response');
                 // Fallback to normal navigation
@@ -574,11 +595,12 @@
             }
 
         } catch (error) {
+            if (navigation !== mine) return;
             console.error('Navigation error:', error);
             // Fallback to normal navigation on error
             window.location.href = url;
         } finally {
-            isNavigating = false;
+            if (navigation === mine) navigation = null;
         }
     }
 
@@ -776,7 +798,8 @@
          * turns re-rendering the page you are on into a no-op.
          */
         rerender: function() {
-            return navigateTo(currentPath, false);
+            // Someone leaving the page gets a fresh one anyway.
+            return navigation ? Promise.resolve() : navigateTo(currentPath, false);
         }
     };
 

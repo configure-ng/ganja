@@ -130,6 +130,7 @@ class TestPlaybackControllerPlayFile:
         mock_result = PlaybackResult(
             success=True,
             stream_url="/stream/123.m3u8",
+            stream_uid=PLAYBACK_UID,
             subtitle_url=None,
             duration=180,
         )
@@ -418,6 +419,27 @@ class TestPlaybackControllerSkip:
         result = pc.skip()
 
         assert result is False
+
+    @patch("ganja.lib.playback_controller.time.sleep")
+    @patch("ganja.lib.playback_controller.delete_stream_files")
+    @patch("flask_babel._", side_effect=lambda x: x)
+    def test_a_song_still_loading_can_be_skipped(
+        self, mock_gettext, mock_delete, mock_sleep, test_prefs, tmp_path
+    ):
+        """And that is no failure to tell the room about."""
+        pc = PlaybackController(test_prefs, EventSystem(), lambda x, remove_youtube_id=True: x)
+        song = tmp_path / "song.mp4"
+        song.write_text("fake")
+        loaded = PlaybackResult(success=True, stream_url="/stream/1.m3u8", stream_uid=PLAYBACK_UID)
+        pc.stream_manager.play_file = MagicMock(return_value=loaded)
+        pc.stream_manager.kill_ffmpeg = MagicMock()
+        # Skipped at the first look for a start.
+        pc.stream_manager.transcode_progress = MagicMock(side_effect=lambda _: pc.skip() and None)
+
+        result = pc.play_file(str(song), "TestUser")
+
+        assert result.success is False and result.error is None
+        assert pc.now_playing is None
 
 
 class TestPlaybackControllerPause:

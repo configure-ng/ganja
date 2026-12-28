@@ -49,6 +49,7 @@
 						type: "POST",
 						contentType: "application/json",
 						data: JSON.stringify(Object.assign({ song: song }, lyrics)),
+						global: false,
 					}).done(function (r) {
 						// {# MSG: Notification after a song is picked to be made karaoke, or processed again. #}
 						const started = {{ _("Processing the song. Follow it on the Processing page.") | tojson }};

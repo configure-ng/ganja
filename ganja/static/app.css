@@ -374,6 +374,7 @@ summary {
 }
 .page-title h1 {
   min-width: min-content;
+  margin-right: auto;
   font-size: clamp(1.8rem, 1.5rem + 1.6vw, 2.5rem);
   font-weight: 750;
   letter-spacing: -0.02em;
@@ -384,8 +385,8 @@ summary {
     flex-wrap: wrap;
     gap: 8px;
   }
-  .page-title > .button {
-    padding-inline: 8px;
+  .page-title > .button > .icon {
+    display: none;
   }
 }
 .page-head .subtitle {

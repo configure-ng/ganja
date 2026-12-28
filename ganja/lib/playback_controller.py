@@ -160,6 +160,9 @@ class PlaybackController:
         self.events.emit("playback_started")
 
         if not self._wait_for_start():
+            if not self._is_current_playback(result.stream_uid):
+                logging.info("Skipped as it loaded")
+                return PlaybackResult(success=False)
             error_msg = _("Stream was not playable! Skipping track")
             logging.error(error_msg)
             self.end_song("timeout", self.playback_id)
@@ -309,7 +312,7 @@ class PlaybackController:
         self.events.emit("song_ended", reason)
 
     def skip(self, log_action: bool = True, reason: str = "skip") -> bool:
-        """Skip the currently playing song.
+        """Skip the currently playing song, or the one a screen is still loading.
 
         Args:
             log_action: Whether to log and notify about the skip.
@@ -321,7 +324,7 @@ class PlaybackController:
         Returns:
             True if a song was skipped, False if nothing playing.
         """
-        if self.is_playing:
+        if self.playback_id is not None:
             if log_action:
                 # MSG: Message shown after the song is skipped, will be followed by song name
                 self.events.emit("notification", _("Skip: %s") % self.now_playing, "info")
