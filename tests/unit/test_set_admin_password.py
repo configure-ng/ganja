@@ -79,3 +79,28 @@ class TestStatus:
         set_admin_password_command(["--status", "--config-file-path", config_path])
 
         assert not os.path.exists(config_path)
+
+
+class TestTyped:
+    """Typed at a terminal, twice."""
+
+    @pytest.fixture
+    def typing(self, monkeypatch):
+        def answer(*typed):
+            answers = iter(typed)
+            monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+            monkeypatch.setattr("getpass.getpass", lambda prompt: next(answers))
+
+        return answer
+
+    def test_the_same_password_twice_is_set(self, typing, config_path):
+        typing("hunter2", "hunter2")
+
+        assert set_admin_password_command(["--config-file-path", config_path]) == 0
+        assert AdminAuth(PreferenceManager(config_path)).verify("hunter2")
+
+    def test_a_slip_changes_nothing(self, typing, config_path):
+        typing("hunter2", "hunter3")
+
+        assert set_admin_password_command(["--config-file-path", config_path]) == 1
+        assert not AdminAuth(PreferenceManager(config_path)).is_password_set()

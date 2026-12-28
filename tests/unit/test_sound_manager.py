@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 from array import array
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -663,3 +665,140 @@ def test_a_restarted_sound_system_is_noticed(tmp_path, monkeypatch, modules, los
     monkeypatch.setattr(sm, "_pactl", lambda *args: modules)
 
     assert manager._lost_a_mic() is lost
+
+
+class _FakeSoundDevice:
+    """A Windows PC: a mic and speakers under both the old MME and WASAPI."""
+
+    class PortAudioError(Exception):
+        pass
+
+    APIS = [
+        {"name": "MME", "default_output_device": 2},
+        {"name": "Windows WASAPI", "default_output_device": 4},
+    ]
+    DEVICES = [
+        {"name": "Microsoft Sound Mapper - Input", "hostapi": 0, "max_input_channels": 2},
+        {"name": "Yeti", "hostapi": 0, "max_input_channels": 2},
+        {"name": "Speakers", "hostapi": 0, "max_output_channels": 2},
+        {"name": "Yeti Stereo Microphone", "hostapi": 1, "max_input_channels": 2},
+        {"name": "Speakers (Realtek)", "hostapi": 1, "max_output_channels": 8},
+    ]
+
+    def __init__(self):
+        self.streams = []
+        self.refuse_output = False
+
+    def query_devices(self, index=None, kind=None):
+        blank = {"max_input_channels": 0, "max_output_channels": 0, "default_samplerate": 48000.0}
+        devices = [blank | device for device in self.DEVICES]
+        return devices if index is None else devices[index]
+
+    def query_hostapis(self, index=None):
+        return self.APIS if index is None else self.APIS[index]
+
+    def WasapiSettings(self, auto_convert):
+        return {"auto_convert": auto_convert}
+
+    def _stream(self, **options):
+        stream = SimpleNamespace(options=options, start=MagicMock(), stop=MagicMock())
+        stream.close = MagicMock()
+        self.streams.append(stream)
+        return stream
+
+    RawInputStream = _stream
+
+    def RawOutputStream(self, **options):
+        if self.refuse_output:
+            raise self.PortAudioError("in use")
+        return self._stream(**options)
+
+    def _terminate(self):
+        pass
+
+    _initialize = _terminate
+
+
+@pytest.fixture
+def windows_mics(tmp_path, monkeypatch):
+    """A manager on that PC, and the PC."""
+    pc = _FakeSoundDevice()
+    monkeypatch.setattr(sm, "_HAS_PACTL", False)
+    monkeypatch.setattr(sm, "_SOUNDDEVICE_AVAILABLE", True)
+    monkeypatch.setattr(sm, "sd", pc, raising=False)
+    manager = _make_manager(tmp_path, enabled=True)
+    monkeypatch.setattr(manager, "_start_gap_check", lambda device_id: None)
+    return manager, pc
+
+
+def test_windows_lists_each_mic_once_under_the_quicker_api(windows_mics):
+    manager, _pc = windows_mics
+
+    assert manager.enumerate_devices() == [{"deviceId": "3", "label": "Yeti Stereo Microphone"}]
+
+
+def test_a_windows_mic_is_carried_to_the_speakers_of_its_api(windows_mics):
+    manager, pc = windows_mics
+    manager.enumerate_devices()
+
+    assert manager.activate("3", 0.8)
+
+    mic, speakers = (stream.options for stream in pc.streams)
+    assert (mic["device"], mic["channels"]) == (3, 1)
+    assert (speakers["device"], speakers["channels"]) == (4, 2)
+    assert mic["samplerate"] == speakers["samplerate"] == 48000
+    assert mic["extra_settings"] == {"auto_convert": True}
+    assert all(stream.start.called for stream in pc.streams)
+
+
+def test_a_mic_whose_speakers_are_refused_is_closed_again(windows_mics):
+    manager, pc = windows_mics
+    manager.enumerate_devices()
+    pc.refuse_output = True
+
+    assert not manager.activate("3", 0.8)
+
+    (mic,) = pc.streams
+    mic.close.assert_called_once()
+    assert manager._active_mics == {}
+
+
+def test_a_new_latency_reopens_the_mic_at_the_volume_it_had(windows_mics):
+    manager, pc = windows_mics
+    manager.enumerate_devices()
+    manager.activate("3", 0.8)
+    manager.update_volume("3", 0.4)
+
+    manager.set_latency_ms(50)
+
+    assert [stream.close.called for stream in pc.streams] == [True, True, False, False]
+    assert pc.streams[-1].options["latency"] == 0.05
+    assert manager._active_mics["3"].passthrough.gain == 0.4
+
+
+@pytest.mark.parametrize("supported", [True, False])
+def test_echo_cancelling_goes_between_the_mic_and_the_speakers(tmp_path, monkeypatch, supported):
+    """And without it the mic is still heard."""
+    asked = []
+
+    def pactl(*args):
+        asked.append(args)
+        if "module-echo-cancel" in args:
+            return "7\n" if supported else None
+        return "8\n" if args[0] == "load-module" else ""
+
+    monkeypatch.setattr(sm, "_HAS_PACTL", True)
+    monkeypatch.setattr(sm, "_pactl", pactl)
+    monkeypatch.setattr(sm, "_loopback_sink_input", lambda module_id: "9")
+    manager = _make_manager(tmp_path, enabled=True)
+    monkeypatch.setattr(manager, "_start_gap_check", lambda device_id: None)
+    manager._device_index = {"1": {"deviceId": "1", "label": "Yeti", "paSource": "yeti"}}
+    manager.set_echo_cancel(True)
+
+    assert manager.activate("1", 1.0)
+
+    (loopback,) = (args for args in asked if "module-loopback" in args)
+    assert loopback[2] == ("source=yeti.echo-cancel" if supported else "source=yeti")
+    manager.deactivate("1")
+    unloaded = [args[1] for args in asked if args[0] == "unload-module"]
+    assert unloaded == (["8", "7"] if supported else ["8"])
