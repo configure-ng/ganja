@@ -32,6 +32,7 @@ from ganja.pipeline.stages.lyric_source import (
     NO_CAPTIONS_FILE,
     LyricSourceStage,
     lrclib_lines,
+    lrclib_singers,
     sheet_from_lines,
 )
 from ganja.pipeline.stages.results import (
@@ -1034,6 +1035,7 @@ def test_a_duets_singers_reach_the_lyrics_and_the_chart(db, tmp_path):
     lyrics = build_lyrics([(0.0, "Hello"), (1.3, "world")])
     for line, singer in zip(lyrics["lines"], (1, 2)):
         line["parts"] = [[0, singer]]
+    lyrics["singers"] = ["Sandy", "Danny"]
     db.set_lyrics(SONG, json.dumps(lyrics), 0.0)
     words = [
         {"word": "Hello", "start": 0.0, "end": 1.0},
@@ -1059,4 +1061,7 @@ def test_a_duets_singers_reach_the_lyrics_and_the_chart(db, tmp_path):
     row = db.get_lyrics(SONG)
     assert [line["parts"] for line in json.loads(row["lyrics"])["lines"]] == [[[0, 2]], [[0, 1]]]
     assert [n.singer for n in chart.from_json(db.get_chart(SONG)["chart"])] == [2, 1]
-    assert len(lrclib_lines(row)[0]) == 3
+    assert json.loads(row["lyrics"])["singers"] == ["Danny", "Sandy"]
+    # The published lyrics keep their own numbering, for timing the song again.
+    assert [line[2] for line in lrclib_lines(row)] == [[[0, 1]], [[0, 2]]]
+    assert lrclib_singers(row) == ["Sandy", "Danny"]

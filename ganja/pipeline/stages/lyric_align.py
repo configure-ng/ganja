@@ -17,7 +17,7 @@ Each refinement keeps the last good result if it fails. Lyrics with times of
 their own fail if most lines are found nowhere, and any not picked by someone
 fail if their words are not the ones heard. With no sheet, what
 is sung is transcribed line by line. Sets ``line_objects`` (each line's text,
-start, end and words) and ``lyric_method``.
+start, end and words), ``singers`` (a duet's names) and ``lyric_method``.
 """
 
 import difflib
@@ -144,6 +144,7 @@ class LyricAlignStage:
                 for line in lines:
                     line["words"] = regroup_words(line["words"], japanese.split_words(line["text"]))
             ctx.artifacts["line_objects"] = lines
+            ctx.artifacts["singers"] = []
             ctx.artifacts["lyric_method"] = "transcribe"
             return
         line_objects = self._joint(ctx, sheet, vocals, language)
@@ -151,6 +152,7 @@ class LyricAlignStage:
             for obj in line_objects:
                 obj["parts"] = sheet.parts[obj["line_id"]]
         ctx.artifacts["line_objects"] = line_objects
+        ctx.artifacts["singers"] = sheet.singers
         ctx.artifacts["lyric_method"] = f"{sheet.origin}+joint"
 
     def _call(self, ctx: StageContext, phase: Phase, op: str, **params):

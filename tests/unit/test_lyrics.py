@@ -239,11 +239,13 @@ class TestFindLyrics:
         lrc = named + named.replace("00:", "01:")
         monkeypatch.setattr(lyrics, "query_lrclib", lambda q: [_entry("夜に駆ける", lrc=lrc)])
 
-        lines = json.loads(lyrics.find_lyrics(SONG, "夜に駆ける", 270).lyrics)["lines"]
+        stored = json.loads(lyrics.find_lyrics(SONG, "夜に駆ける", 270).lyrics)
+        lines = stored["lines"]
 
         assert [line["text"] for line in lines[:3]] == ["二人だけの空", "夜の空", "空へ"]
         assert lines[2]["parts"] == [[0, 3]]
-        assert {lines[0]["parts"][0][1], lines[1]["parts"][0][1]} == {1, 2}
+        assert stored["singers"][lines[0]["parts"][0][1] - 1] == "男"
+        assert stored["singers"][lines[1]["parts"][0][1] - 1] == "女"
 
     def test_the_singers_are_looked_for_under_a_japanese_title(self, online, monkeypatch):
         """A song entered in Latin letters has its own title in the artist's place."""
@@ -343,6 +345,7 @@ def test_a_song_is_looked_up_when_it_starts(tmp_path):
         "modes": ["off", "on", "romaji", "kana"],
         "mode": "off",
         "offset": 7.5,
+        "duet": None,
     }
     assert room.notified == 2  # searching, then found
 
@@ -427,6 +430,23 @@ def test_readings_saved_by_an_older_version_are_read_again_once(tmp_path):
     version = room.manager.state(SONG)["version"]
     room.manager.lines(SONG)
     assert room.manager.state(SONG)["version"] == version
+
+
+def test_a_duets_parts_stay_swapped_until_another_song_plays(tmp_path):
+    room = _Room(tmp_path)
+    lines = [{"t": 1, "text": "a", "parts": [[0, 1]]}, {"t": 2, "text": "b", "parts": [[0, 2]]}]
+    room.db.set_lyrics(SONG, json.dumps({"lines": lines, "singers": ["Danny", "Sandy"]}), 0.0)
+    room.db.set_lyrics(OTHER, json.dumps({"lines": [{"t": 1, "text": "a"}]}), 0.0)
+
+    assert room.manager.state(SONG)["duet"] == {"singers": ["Danny", "Sandy"], "swapped": False}
+    assert room.manager.swap_parts(SONG) and room.notified == 1
+    room.events.emit("playback_started")  # started over, in another key say
+    assert room.manager.state(SONG)["duet"]["swapped"]
+
+    room.playing = OTHER
+    room.events.emit("playback_started")
+    assert not room.manager.state(SONG)["duet"]["swapped"]
+    assert not room.manager.swap_parts(OTHER)
 
 
 def test_one_failing_lookup_does_not_stop_the_rest(tmp_path):

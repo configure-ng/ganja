@@ -60,6 +60,7 @@ class LyricSheet:
     cues: dict[int, tuple[float, float]] = field(default_factory=dict)
     # In a duet, who sings each line (duet.py).
     parts: list[duet.Parts] = field(default_factory=list)
+    singers: list[str] = field(default_factory=list)
 
     @property
     def japanese(self) -> bool:
@@ -80,6 +81,13 @@ def sheet_from_lines(
     else:
         align_lines = [" ".join(line.replace("(", "").replace(")", "").split()) for line in lines]
     return LyricSheet(lines, align_lines, origin, parts=[parts[i] for i in kept] if parts else [])
+
+
+def lrclib_singers(lyrics_row: dict | None) -> list[str]:
+    """The names of a duet's singers, as numbered in lrclib_lines."""
+    stored = json.loads(lyrics_row["lyrics"] or "{}") if lyrics_row else {}
+    timed_here = "method" in stored.get("source", {})
+    return stored.get("lrclib_singers" if timed_here else "singers") or []
 
 
 def lrclib_lines(lyrics_row: dict | None) -> list[list]:
@@ -163,6 +171,7 @@ class LyricSourceStage:
                     stored.parts[paired[i]] if i in paired else []
                     for i in range(len(captions.lines))
                 ]
+                captions.singers = stored.singers
             return captions
         return stored
 
@@ -173,6 +182,7 @@ class LyricSourceStage:
         timed = [(t, text) for t, text, *_ in rows]
         parts = [row[2] for row in rows if len(row) > 2]
         sheet = sheet_from_lines([text for _, text in timed], "lrclib", parts)
+        sheet.singers = lrclib_singers(row)
         sheet.cues = lrclib.cue_spans_for_lines(timed, sheet.lines)
         return sheet
 
@@ -183,8 +193,9 @@ class LyricSourceStage:
             logging.warning(f"Lyrics: Genius failed, using the next best: {e}")
             return None
         lines = parse_lyric_lines(found.text)
-        parts = duet.read_sections([line["section"] for line in lines])
+        parts, singers = duet.read_sections([line["section"] for line in lines]) or ([], [])
         sheet = sheet_from_lines([line["text"] for line in lines], "genius", parts)
+        sheet.singers = singers
         if not sheet.lines:
             return None
         logging.info(f"Lyrics: Genius {found.title!r} by {found.artist!r}")

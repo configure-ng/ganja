@@ -28,6 +28,7 @@ EXPECTED_PUBLIC_ENDPOINTS = {
     "lyrics.nudge",
     "lyrics.retry",
     "lyrics.set_mode",
+    "lyrics.swap",
     "notes.get_notes",
     "notes.retry",
     "notes.set_guide",

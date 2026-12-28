@@ -1,7 +1,8 @@
 // The note guide: the melody as bars scrolling toward a "now" line across the
 // top of the TV, each mic's pitch drawn over them as it is sung, and the bars
 // filling in where a singer hits them. In a duet the bars have the colour of the
-// singer they are for, which is also that of the mic with their number.
+// singer they are for, which is also that of the mic taking their part: the one
+// with their number, or with the parts swapped the other.
 //
 // Bars come from the song's note chart (made with the chart add-on); without
 // one, the lane still draws each singer's pitch. The chart is in the time of
@@ -229,6 +230,7 @@ const NoteGuide = (() => {
   let semitones = 0;
   let enabled = true;
   let status = null;
+  let swapped = false; // the mics of a duet take each other's part
   let range = { ...GUIDE_DEFAULT_RANGE };
   // Per mic: [[time, pitch to draw or null]] on the video's clock, and per
   // chart note the times it was hit.
@@ -291,6 +293,7 @@ const NoteGuide = (() => {
     enabled = np.note_guide !== false;
     status = np.now_playing_chart || null;
     const lyrics = np.now_playing_lyrics || null;
+    swapped = Boolean(lyrics && lyrics.duet && lyrics.duet.swapped);
     const newOffset = lyrics ? lyrics.offset || 0 : 0;
     const newSemitones = np.now_playing_transpose || 0;
     if (newOffset !== offset || newSemitones !== semitones) {
@@ -476,6 +479,9 @@ const NoteGuide = (() => {
     }
   };
 
+  const micColor = (mic) =>
+    colors.mics[swapped && mic <= 2 ? 2 - mic : (mic - 1) % colors.mics.length];
+
   const barColor = (i) => {
     const singer = chart.singers ? chart.singers[i] : null;
     if (!singer) return colors.bar;
@@ -567,7 +573,7 @@ const NoteGuide = (() => {
     const lineWidth = Math.max(3, barHeight * 0.28);
     const tipX = x(tip);
     Object.keys(trails).forEach((mic) => {
-      const color = colors.mics[(Number(mic) - 1) % colors.mics.length];
+      const color = micColor(Number(mic));
       const head = heads[mic];
       const lines = guideLines(trails[mic], from, tip);
       const newest = lines.length ? lines[lines.length - 1].at(-1) : null;

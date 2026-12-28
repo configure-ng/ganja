@@ -786,7 +786,10 @@ const setupSocketEvents = () => {
   });
   socket.on("now_playing", handleNowPlayingUpdate);
   socket.on("cheer", (kind) => { if (typeof showCheer !== "undefined") showCheer(kind); });
-  socket.on("pitch", (data) => { if (typeof NoteGuide !== "undefined") NoteGuide.onPitch(data); });
+  socket.on("pitch", (data) => {
+    if (typeof NoteGuide !== "undefined") NoteGuide.onPitch(data);
+    if (typeof LyricsDisplay !== "undefined") LyricsDisplay.onPitch(data);
+  });
   socket.on("preferences_update", applyPreferenceUpdate);
   socket.on("preferences_reset", applyPreferencesReset);
   socket.on("score_phrases_update", (phrases) => { scoreReviews = phrases; });

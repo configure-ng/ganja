@@ -27,7 +27,7 @@ from ganja.lib.sung_timing import (
 from ganja.pipeline.config import LEAD_MODEL
 from ganja.pipeline.context import Background, Phase, StageContext
 from ganja.pipeline.stages.audio import to_wav
-from ganja.pipeline.stages.lyric_source import lrclib_lines
+from ganja.pipeline.stages.lyric_source import lrclib_lines, lrclib_singers
 from ganja.pipeline.workers.calls import Workers, model_call
 from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
 
@@ -81,10 +81,13 @@ def lyrics_json(
     method: str,
     language: str | None,
     lrclib: list[list],
+    singers: list[str] | None = None,
+    lrclib_singers: list[str] | None = None,
 ) -> str | None:
     """The stored lyrics (see lyrics.py), each line with its words' timings:
     [start, end, word] rows the TV colours the line in by, and in a duet its
-    parts (duet.py). The LRCLIB lyrics they replace are kept, for timing the song again from them.
+    parts (duet.py). The LRCLIB lyrics they replace are kept, for timing the song
+    again from them, with the singers' names as numbered there.
     """
     timed = sorted((o for o in line_objects if o.get("words")), key=lambda o: o["start"])
     if not timed:
@@ -99,6 +102,10 @@ def lyrics_json(
             line["parts"] = obj["parts"]
     lyrics["source"] = {"origin": origin, "method": method, "language": language}
     lyrics["lrclib"] = lrclib
+    if singers:
+        lyrics["singers"] = singers
+    if lrclib_singers:
+        lyrics["lrclib_singers"] = lrclib_singers
     return json.dumps(lyrics, ensure_ascii=False)
 
 
@@ -132,11 +139,13 @@ class FitToSingingStage:
         try:
             move_silent_lines(fitted, notes, _sound_in(str(ctx.artifacts["vocals_wav"])))
             fit_to_singing(fitted, notes)
-            duet.lower_voice_first(fitted, notes)
+            swapped = duet.lower_voice_first(fitted, notes)
         except Exception:  # a refinement must never fail the song
             logging.exception("Lyrics: kept Whisper's timings, fitting them to the singing failed")
             return
         ctx.artifacts["line_objects"] = fitted
+        if swapped:
+            ctx.artifacts["singers"] = ctx.artifacts["singers"][::-1]
         logging.info("Lyrics: fitted to the singing")
 
 
@@ -198,12 +207,15 @@ class SaveLyricsStage:
 
     def run(self, ctx: StageContext) -> None:
         sheet = ctx.artifacts.get("sheet")
+        row = self._db.get_lyrics(str(ctx.song_path))
         stored = lyrics_json(
             ctx.artifacts["line_objects"],
             sheet.origin if sheet else "transcribed",
             ctx.artifacts["lyric_method"],
             ctx.artifacts.get("language"),
-            lrclib_lines(self._db.get_lyrics(str(ctx.song_path))),
+            lrclib_lines(row),
+            ctx.artifacts.get("singers"),
+            lrclib_singers(row),
         )
         if stored is None:
             logging.info("Lyrics: no line could be timed, keeping what the song had")

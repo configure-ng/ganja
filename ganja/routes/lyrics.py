@@ -53,6 +53,15 @@ def nudge():
     return jsonify({"success": ok}), 200 if ok else 400
 
 
+@lyrics_bp.route("/api/lyrics/swap", methods=["POST"])
+@public
+def swap():
+    """Have the mics take each other's part in the duet playing."""
+    song = _playing()
+    ok = bool(song) and get_karaoke_instance().lyrics_manager.swap_parts(song)
+    return jsonify({"success": ok}), 200 if ok else 400
+
+
 @lyrics_bp.route("/api/lyrics/retry", methods=["POST"])
 @public
 def retry():

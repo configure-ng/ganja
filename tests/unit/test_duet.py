@@ -18,7 +18,9 @@ def _line(text, words, parts):
 
 
 def test_names_are_taken_out_and_last_until_the_next():
-    texts, parts = duet.read_names([*NAMED, "(Sandy) Seven", "(Both) Eight", "(Both) Nine"], "")
+    texts, parts, singers = duet.read_names(
+        [*NAMED, "(Sandy) Seven", "(Both) Eight", "(Both) Nine"], ""
+    )
 
     assert texts == ["One two", "three", "", "Four five", "Six (ooh)", "Seven", "Eight", "Nine"]
     assert parts[:5] == [
@@ -28,6 +30,7 @@ def test_names_are_taken_out_and_last_until_the_next():
         [[0, SECOND], [4, BOTH]],
         [[0, FIRST]],
     ]
+    assert singers == ["Danny", "Sandy"]
 
 
 @pytest.mark.parametrize(
@@ -39,7 +42,7 @@ def test_names_are_taken_out_and_last_until_the_next():
     ],
 )
 def test_the_ways_japanese_lyrics_name_singers(lines):
-    texts, parts = duet.read_names(lines, "")
+    texts, parts, _ = duet.read_names(lines, "")
 
     assert texts[:3] == ["夜明け前", "その背中", "もう一度"]
     assert {parts[0][0][1], parts[1][0][1]} == {FIRST, SECOND} and parts[2] == [[0, BOTH]]
@@ -72,10 +75,11 @@ def test_genius_headings_name_the_singers():
         "Bridge",
     ]
 
-    parts = duet.read_sections(sections)
+    parts, singers = duet.read_sections(sections)
 
     assert {parts[0][0][1], parts[1][0][1]} == {FIRST, SECOND}
     assert parts[2:] == [[[0, BOTH]], [[0, BOTH]], []]
+    assert singers == ["Danny", "Sandy"]
 
 
 @pytest.mark.parametrize("sections", [[None, "Chorus"], ["Verse: Sandy"], ["A: X", "B: Y", "C: Z"]])
@@ -97,10 +101,10 @@ def test_the_lower_voice_comes_first():
         _line("c", [(2.0, 3.0, "c")], [[0, BOTH]]),
     ]
 
-    duet.lower_voice_first(lines, notes)
+    assert duet.lower_voice_first(lines, notes)
     assert [line["parts"] for line in lines] == [[[0, SECOND], [1, FIRST]], [[0, BOTH]]]
 
-    duet.lower_voice_first(lines, notes)
+    assert not duet.lower_voice_first(lines, notes)
     assert lines[0]["parts"] == [[0, SECOND], [1, FIRST]]
 
 

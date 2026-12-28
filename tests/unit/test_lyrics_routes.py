@@ -49,8 +49,17 @@ def test_nothing_playing_changes_nothing(k, client):
 
     assert client.post("/api/lyrics/mode/romaji").status_code == 400
     assert client.post("/api/lyrics/nudge?seconds=0.5").status_code == 400
+    assert client.post("/api/lyrics/swap").status_code == 400
     k.lyrics_manager.set_mode.assert_not_called()
     k.lyrics_manager.nudge.assert_not_called()
+
+
+def test_swaps_the_parts_of_a_duet_only(k, client):
+    k.lyrics_manager.swap_parts.side_effect = [True, False]
+
+    assert client.post("/api/lyrics/swap").status_code == 200
+    assert client.post("/api/lyrics/swap").status_code == 400
+    k.lyrics_manager.swap_parts.assert_called_with(PLAYING)
 
 
 @pytest.mark.parametrize("seconds", ["0.5", "-0.5"])

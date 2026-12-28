@@ -19,6 +19,10 @@
       interlude: {{ _('Interlude') | tojson }},
       // {# MSG: Shown on the TV in place of the melody's notes while many voices sing and none leads: sing as you like, it is not scored. #}
       freeSection: {{ _('Free section') | tojson }},
+      // {# MSG: Label on the TV, in a duet, for the colour of the words both singers sing. #}
+      together: {{ _('Together') | tojson }},
+      // {# MSG: Label for one microphone's score on the score screen, e.g. "Mic 2". #}
+      mics: [{{ _('Mic %(number)d', number=1) | tojson }}, {{ _('Mic %(number)d', number=2) | tojson }}],
       // {# MSG: Label on the TV for how fast the song plays when it was changed, e.g. "Tempo: 90%". #}
       tempo: {{ _('Tempo') | tojson }},
       socketConnectionLost: {{ _('Connection lost. Is the server still running?') | tojson }},

@@ -7,7 +7,10 @@
 // only to the start of each line; then the sweep follows the note chart if the
 // song has one, and otherwise a guess from the line's length.
 //
-// In a duet each singer has a colour, that of their notes and mic (duet.py).
+// In a duet each singer has a colour, that of their notes and mic (duet.py). Tags
+// say whose it is: all of them before the first line, then one over the words
+// wherever the singer changes. Which mic takes which part is not guessed from
+// the singing: mic 1 takes the first, unless swapped on a phone.
 
 // A line counts as begun a beat before it is sung, to be read in time.
 const LYRICS_LEAD_S = 0.3;
@@ -31,6 +34,13 @@ const LYRICS_WORD_SEARCH = 12;
 const LYRICS_COUNTDOWN_S = 3;
 // No card for a break or an intro shorter than this.
 const LYRICS_CARD_MIN_S = 2;
+
+// Both singers of a duet, as their singer number.
+const LYRICS_BOTH = 3;
+// A mic's tag stays lit this long after it was last heard.
+const LYRICS_HEARD_MS = 400;
+// Between two tags over the same line, as a share of the screen's height.
+const LYRICS_TAG_GAP = 0.01;
 
 const lyricsInterpolate = (knots, x) => {
   if (x < knots[0][0]) return 0;
@@ -210,6 +220,41 @@ const lyricsSinger = (line, at) => {
   return part ? part[1] : null;
 };
 
+// The two people a song is queued for ("Ana & Ben"), or none if it is not two.
+const lyricsPeople = (user) => {
+  const names = (user || "").split(/\s*[&\uff06+/,\u3001]\s*|\s+and\s+/i).filter(Boolean);
+  return names.length === 2 ? names : [];
+};
+
+// What each singer's tag says, by singer number: {mic, name}, or null when there
+// is nothing to tell them apart by. A lone mic follows whoever holds it, so it is
+// not given a part. `duet` is from LyricsManager.state.
+const lyricsTags = (duet, micCount, user, together) => {
+  const people = lyricsPeople(user);
+  const names = duet.singers || [];
+  if (micCount < 2 && !people.length && !names.length) return null;
+  const tag = (part) => {
+    const taker = duet.swapped ? 1 - part : part;
+    return { mic: micCount < 2 ? null : taker + 1, name: people[taker] || names[part] || "" };
+  };
+  return { 1: tag(0), 2: tag(1), [LYRICS_BOTH]: { mic: null, name: together } };
+};
+
+// The pieces of a line where another singer takes over from the one before, in
+// this line or the last: [piece, singer] rows. After a break they are named anew.
+const lyricsTurns = (lines, index, units) => {
+  const line = lines[index];
+  const last = line.opens ? null : lines[index - 1];
+  let singing = last ? lyricsSinger(last, last.text.length) : null;
+  const turns = [];
+  units.forEach((unit, i) => {
+    const singer = lyricsSinger(line, unit.from);
+    if (singer && singer !== singing) turns.push([i, singer]);
+    singing = singer;
+  });
+  return turns;
+};
+
 // How many pixels into a line the sweep is, from where its pieces are drawn.
 const lyricsSweep = (units, edges, sung) => {
   if (sung <= 0) return 0;
@@ -233,6 +278,13 @@ const LyricsDisplay = (() => {
   let offset = 0;
   let animating = false;
   let singing = {};
+  // In a duet, what its tags say (see lyricsTags); and when each mic was last heard.
+  let duet = null;
+  let tags = null;
+  let heard = {};
+  // A duet's tags, all of them, on the title card.
+  const key = document.createElement("div");
+  key.className = "key";
   // What each row has drawn: {line, mode, units, edges, knots, swept}.
   const drawn = [null, null];
 
@@ -260,16 +312,55 @@ const LyricsDisplay = (() => {
       song = url;
       lines = null;
       fetched = null;
+      heard = {};
     }
     singing = { title: np.now_playing, singer: np.now_playing_user };
     mode = state ? state.mode : "off";
     offset = state ? state.offset || 0 : 0;
+    duet = (state && state.duet) || null;
+    labelSingers();
     const version = state ? state.version ?? "found" : null;
     if (song && state && state.status === "found" && fetched !== version) {
       fetched = version;
       fetchLines();
     }
     render();
+  };
+
+  const labelSingers = () => {
+    const { together } = GanjaConfig.translations;
+    const next = duet && lyricsTags(duet, Object.keys(heard).length, singing.singer, together);
+    if (JSON.stringify(next) === JSON.stringify(tags)) return;
+    tags = next;
+    drawn.fill(null);
+    key.replaceChildren(...(tags ? [1, 2, LYRICS_BOTH].map((who) => tagFor(who, true)) : []));
+  };
+
+  // A singer's tag; one without a mic or a name has only its colour.
+  const tagFor = (singer, inKey) => {
+    const { mic, name } = tags[singer];
+    const el = document.createElement("span");
+    el.className = `lyrics-tag singer-${singer}`;
+    if (mic) {
+      el.dataset.mic = mic;
+      el.appendChild(document.createElement("i")).className = "ph ph-microphone-stage";
+      const label = el.appendChild(document.createElement("span"));
+      label.textContent = inKey ? GanjaConfig.translations.mics[mic - 1] : mic;
+    }
+    if (name) {
+      const label = el.appendChild(document.createElement("span"));
+      label.className = "name";
+      label.textContent = name;
+    }
+    return el;
+  };
+
+  // A mic's newest pitch frames: that it is on, and lights its tag if it is sung into.
+  const onPitch = ({ mic, frames }) => {
+    const isNew = !(mic in heard);
+    if (isNew) heard[mic] = -Infinity;
+    if (frames.some(([, note]) => note !== null)) heard[mic] = performance.now();
+    if (isNew) labelSingers();
   };
 
   const layer = (line, units, className) => {
@@ -288,7 +379,8 @@ const LyricsDisplay = (() => {
 
   // Draw a line into a row: once as it waits to be sung, and over that once as
   // it looks sung, which the sweep uncovers.
-  const draw = (row, el, line) => {
+  const draw = (row, el, index) => {
+    const line = lines[index];
     const units = lyricsUnits(line, mode);
     const waiting = layer(line, units, "lyrics-waiting");
     const sung = layer(line, units, "lyrics-sung");
@@ -304,7 +396,22 @@ const LyricsDisplay = (() => {
       const box = piece.getBoundingClientRect();
       return [box.left - left, box.right - left];
     });
+    if (tags) placeTags(el, waiting, edges, lyricsTurns(lines, index, units), room);
     drawn[row] = { line, mode, units, edges, knots: lyricsKnots(line), sung, swept: null };
+  };
+
+  // Tags over the pieces they start at. One too long for the space to the next, or
+  // to the screen's edge, is cut short, after moving the last one left.
+  const placeTags = (el, waiting, edges, turns, room) => {
+    let limit = room - el.offsetLeft;
+    turns.reverse().forEach(([i, singer], fromLast) => {
+      const tag = el.appendChild(tagFor(singer, false));
+      tag.style.bottom = `${waiting.offsetHeight}px`;
+      const left = fromLast ? edges[i][0] : Math.min(edges[i][0], limit - tag.offsetWidth);
+      tag.style.left = `${left}px`;
+      tag.style.maxWidth = `${Math.max(0, limit - left)}px`;
+      limit = left - window.innerHeight * LYRICS_TAG_GAP;
+    });
   };
 
   // How many letters of a line are sung by `time`, the video's.
@@ -331,16 +438,21 @@ const LyricsDisplay = (() => {
     if (el.textContent !== text) el.textContent = text;
   };
 
-  // The title before the song, or the time left in a break, over the dark screen.
+  // The title (and a duet's key) before the song, or the time left in a break, over the dark screen.
   const renderCard = (time) => {
     const el = document.getElementById("lyrics-card");
     if (!el) return;
     const card = time === null ? null : lyricsCard(lines, time, -offset);
     el.style.display = card ? "" : "none";
     if (!card) return;
-    if (el.children.length !== 2) {
-      el.append(document.createElement("div"), document.createElement("div"));
+    if (!el.contains(key)) {
+      el.append(document.createElement("div"), document.createElement("div"), key);
       el.children[0].className = "title";
+    }
+    key.style.display = tags && card.title ? "" : "none";
+    for (const tag of key.children) {
+      const lit = performance.now() - heard[tag.dataset.mic] < LYRICS_HEARD_MS;
+      tag.classList.toggle("is-heard", lit);
     }
     const seconds = card.left % 60;
     setText(el.children[0], card.title ? singing.title : GanjaConfig.translations.interlude);
@@ -358,6 +470,7 @@ const LyricsDisplay = (() => {
     const show = Boolean(mode !== "off" && lines && song);
     el.style.display = show ? "" : "none";
     if (!show) return renderCard(null);
+    el.classList.toggle("is-tagged", Boolean(tags));
     const time = getTime();
     renderCard(time - offset);
     const dots = document.getElementById("lyrics-countdown");
@@ -371,7 +484,7 @@ const LyricsDisplay = (() => {
         return;
       }
       const line = lines[index];
-      if (!drawn[row] || drawn[row].line !== line || drawn[row].mode !== mode) draw(row, rowEl, line);
+      if (!drawn[row] || drawn[row].line !== line || drawn[row].mode !== mode) draw(row, rowEl, index);
       sweep(row, time);
     });
     if (!animating) {
@@ -392,7 +505,7 @@ const LyricsDisplay = (() => {
     });
   };
 
-  return { start, update, render };
+  return { start, update, onPitch, render };
 })();
 
 if (typeof module !== "undefined" && module.exports) {
@@ -406,6 +519,8 @@ if (typeof module !== "undefined" && module.exports) {
     lyricsUnits,
     lyricsInterpolate,
     lyricsSinger,
+    lyricsTags,
+    lyricsTurns,
     lyricsSweep,
   };
 }

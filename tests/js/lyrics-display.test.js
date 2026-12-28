@@ -11,7 +11,7 @@ const load = () => {
   return require(path);
 };
 
-const { lyricsLayout, lyricsRows, lyricsKnots, lyricsUnits, lyricsInterpolate, lyricsSweep, lyricsCard, lyricsCountdown } = load();
+const { lyricsLayout, lyricsRows, lyricsKnots, lyricsUnits, lyricsInterpolate, lyricsSweep, lyricsCard, lyricsCountdown, lyricsTags, lyricsTurns } = load();
 
 // Timed by line only; the empty line starts a break.
 const LINES = [
@@ -149,6 +149,49 @@ describe("the pieces of a line", () => {
   });
 });
 
+describe("who sings what in a duet", () => {
+  const duet = { singers: ["Danny", "Sandy"], swapped: false };
+
+  it("gives no part to a lone mic, which either singer may hold", () => {
+    expect(lyricsTags(duet, 1, "Matt", "Together")).toEqual({
+      1: { mic: null, name: "Danny" },
+      2: { mic: null, name: "Sandy" },
+      3: { mic: null, name: "Together" },
+    });
+  });
+
+  it("gives two mics a part each, the other's when swapped", () => {
+    expect(lyricsTags(duet, 2, "Matt", "")[1]).toEqual({ mic: 1, name: "Danny" });
+    const swapped = lyricsTags({ ...duet, swapped: true }, 2, "Matt", "");
+    expect([swapped[1], swapped[2]]).toEqual([{ mic: 2, name: "Danny" }, { mic: 1, name: "Sandy" }]);
+  });
+
+  it("names the two people it is queued for, who swap too", () => {
+    for (const user of ["Ana & Ben", "Ana and Ben", "Ana, Ben", "Ana\uff06Ben"]) {
+      expect(lyricsTags(duet, 0, user, "")[2].name).toBe("Ben");
+    }
+    expect(lyricsTags({ ...duet, swapped: true }, 2, "Ana & Ben", "")[2]).toEqual({ mic: 1, name: "Ana" });
+    expect(lyricsTags(duet, 0, "Ana, Ben & Cleo", "")[2].name).toBe("Sandy");
+    expect(lyricsTags(duet, 0, "Sandy Anderson", "")[1].name).toBe("Danny");
+  });
+
+  it("has nothing to say without mics or names", () => {
+    expect(lyricsTags({ singers: null, swapped: false }, 1, "Matt", "Together")).toBeNull();
+    expect(lyricsTags({ singers: null, swapped: false }, 2, "Matt", "")[2]).toEqual({ mic: 2, name: "" });
+  });
+
+  it("names a singer where they take over, and again after a break", () => {
+    const lines = lyricsLayout([
+      { t: 1, end: 2, text: "one two", words: [[1, 2, "one two"]], parts: [[0, 1]] },
+      { t: 3, end: 4, text: "three four", words: [[3, 4, "three four"]], parts: [[0, 1], [5, 3]] },
+      { t: 5, end: 6, text: "five", words: [[5, 6, "five"]], parts: [[0, 3]] },
+      { t: 30, end: 31, text: "six", words: [[30, 31, "six"]], parts: [[0, 3]] },
+    ]);
+    const turns = lines.map((line, i) => lyricsTurns(lines, i, lyricsUnits(line, "on")));
+    expect(turns).toEqual([[[0, 1]], [[1, 3]], [], [[0, 3]]]);
+  });
+});
+
 describe("on the TV", () => {
   let display;
   let time;
@@ -167,7 +210,7 @@ describe("on the TV", () => {
       '<div class="lyrics-line"></div><div class="lyrics-line"></div></div>';
     globalThis.GanjaConfig = {
       lyricsUrl: "/api/lyrics",
-      translations: { interlude: "Interlude" },
+      translations: { interlude: "Interlude", together: "Together", mics: ["Mic 1", "Mic 2"] },
     };
     window.requestAnimationFrame = () => 0;
     requests = [];
@@ -197,6 +240,29 @@ describe("on the TV", () => {
       const pieces = [...overlay().querySelector(layer).children];
       expect(pieces.map((piece) => piece.className)).toEqual(["singer-1", "singer-3", "singer-3"]);
     }
+  });
+
+  it("shows a duet's key before the first line, with the mics once heard, then tags", async () => {
+    const parts = [[[0, 1]], [[0, 2]]];
+    result = { japanese: false, lines: LINES.slice(0, 2).map((line, i) => ({ ...line, parts: parts[i] })) };
+    const state = { ...found("on"), duet: { singers: ["Danny", "Sandy"], swapped: false } };
+    const texts = (root) => [...root.querySelectorAll(".lyrics-tag")].map((tag) => tag.textContent);
+    time = 1;
+    playing(state);
+    await vi.waitFor(() => expect(document.querySelector("#lyrics-card .key")).not.toBeNull());
+    const key = document.querySelector("#lyrics-card .key");
+    expect(texts(key)).toEqual(["Danny", "Sandy", "Together"]);
+
+    display.onPitch({ mic: 1, frames: [[1, null]] });
+    display.onPitch({ mic: 2, frames: [[1, 60]] });
+    display.render();
+    expect(texts(key)).toEqual(["Mic 1Danny", "Mic 2Sandy", "Together"]);
+    expect([...key.children].map((el) => el.classList.contains("is-heard"))).toEqual([false, true, false]);
+
+    time = 11;
+    display.render();
+    expect(document.getElementById("lyrics-card").style.display).toBe("none");
+    expect(texts(overlay())).toEqual(["1Danny", "2Sandy"]);
   });
 
   it("stays hidden while the lyrics are off", async () => {

@@ -204,6 +204,22 @@
 		$("#lyrics-offset").text((offset > 0 ? "+" : "") + offset.toFixed(1) + "s");
 	}
 
+	// In a duet, which mic takes which part: the TV cannot tell who holds which.
+	function renderDuetControl(np) {
+		var lyrics = np && np.now_playing_lyrics;
+		var duet = lyrics && lyrics.duet;
+		$("#duet-control").toggle(!!duet);
+		if (!duet) return;
+		// {# MSG: A duet singer's part, for lyrics that do not name the singer, by its colour on the TV. #}
+		var parts = duet.singers || [{{ _('the blue part') | tojson }}, {{ _('the pink part') | tojson }}];
+		if (duet.swapped) parts = [parts[1], parts[0]];
+		// {# MSG: Which microphone sings which part of a duet; %(first)s and %(second)s are singers' names. #}
+		$("#duet-parts").text({{ _('Mic 1 sings %(first)s, mic 2 sings %(second)s.', first='{first}', second='{second}') | tojson }}
+			.replace(/\{(first|second)\}/g, function (_, which) {
+				return which === "first" ? parts[0] : parts[1];
+			}));
+	}
+
 	function focusSongHtml(title, singer, extra) {
 		return `<h2 class="stage-title"><span>${escapeHtml(title)}</span></h2>
 			<p class="stage-singer"><span class="icon"><i class="ph ph-microphone-stage"></i></span>${escapeHtml(singer)}${extra}</p>`;
@@ -267,6 +283,7 @@
 		renderLyricsControl(playing ? np.now_playing_lyrics : null);
 		renderNotesControl(playing ? np : null);
 		renderTimingControl(playing ? np : null);
+		renderDuetControl(playing ? np : null);
 		$("#tv-controls").toggle(playing);
 		$("#focus-pending").toggle(manualWait);
 
@@ -476,6 +493,10 @@
 		});
 		$(".js-lyrics-nudge").click(function () {
 			$.post(window.ganjaConfig.basePath + "/api/lyrics/nudge?seconds=" + $(this).data("seconds"));
+		});
+
+		$("#duet-swap").click(function () {
+			$.post(window.ganjaConfig.basePath + "/api/lyrics/swap");
 		});
 
 		$("#pause-resume").click(function () {
@@ -800,6 +821,18 @@
 			</div>
 		</div>
 		<p id="notes-status" class="hint"></p>
+	</div>
+	<div id="duet-control" style="display: none">
+		<div class="control-row">
+			<span>
+				<span class="icon"><i class="ph ph-users"></i></span>
+				{# MSG: Label for the control that sets which mic sings which part of a duet. #}
+				<span>{% trans %}Duet parts{% endtrans %}</span>
+			</span>
+			{# MSG: Button that has the two mics of a duet take each other's part. #}
+			<button id="duet-swap" class="button is-small">{% trans %}Swap{% endtrans %}</button>
+		</div>
+		<p id="duet-parts" class="hint"></p>
 	</div>
 	<div id="lyrics-timing" class="control-row" style="display: none">
 		{# MSG: Button that makes the lyrics and note bars on the TV come sooner. #}

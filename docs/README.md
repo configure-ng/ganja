@@ -200,7 +200,9 @@ With the **AI add-on**, the guide also shows the song's melody as bars scrolling
 
 ### Duets
 
-In a duet, each singer has a colour for their words and notes: blue for the lower voice, pink for the higher, green where both sing. Mic 1 draws its pitch in blue and mic 2 in pink, so take the mic of your part, though either is scored on whichever part it sang best (or the whole song).
+In a duet, each singer has a colour for their words and notes: blue for the lower voice, pink for the higher, green where both sing. Before the first line the TV shows a tag in each colour with the name of its singer, and a small tag comes up over the words wherever the singer changes. For a song queued for two people ("Ana & Ben") the tags have their names instead.
+
+With two mics on, the tags also say which mic takes which part: mic 1 the first, mic 2 the second. Sing into a mic before the first line and its tag lights up. To take each other's part, press **Swap** on the home page while the song plays: the tags and the colours of the mics' pitch lines change over, and stay so until another song plays. Either mic is scored on whichever part it sang best (or the whole song), so singing the other part costs nothing.
 
 Who sings what comes from the lyrics, for songs made karaoke tracks (below): some duets on LRCLIB, mostly Asian ones, name the singers, and Genius often does, if you pick its lyrics on the **Processing** page. A duet whose lyrics name nobody, or a song for three or more singers, shows in one colour. Songs made before this need their lyrics made again.
 

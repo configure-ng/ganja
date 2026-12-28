@@ -371,6 +371,7 @@ def find_lyrics(
     if named:
         for line, parts in zip(lyrics["lines"], named[1]):
             line["parts"] = parts
+        lyrics["singers"] = named[2]
     lyrics["source"] = {"lrclib_id": entry.get("id"), "duration": entry.get("duration")}
     try:
         aligned = measure_offset(song_path, entry, run)
@@ -463,6 +464,8 @@ class LyricsManager:
         self._picked: dict[str, int] = {}
         self._searching: str | None = None
         self._working = False
+        # The duet whose mics take each other's part, until another song plays.
+        self._swapped: str | None = None
         events.on("playback_started", self._on_playback_started)
         events.on("song_path_changed", self._on_path_changed)
 
@@ -477,6 +480,8 @@ class LyricsManager:
 
     def _on_playback_started(self) -> None:
         song = self._get_now_playing()
+        if song != self._swapped:
+            self._swapped = None
         if song:
             self.request(song)
 
@@ -590,9 +595,9 @@ class LyricsManager:
             status = "searching"
         else:
             status = row["status"]
-        modes = OTHER_MODES
-        if row["lyrics"]:
-            modes = JAPANESE_MODES if json.loads(row["lyrics"]).get("japanese") else OTHER_MODES
+        lyrics = json.loads(row["lyrics"]) if row["lyrics"] else {}
+        modes = JAPANESE_MODES if lyrics.get("japanese") else OTHER_MODES
+        is_duet = any(line.get("parts") for line in lyrics.get("lines", []))
         return {
             "status": status,
             "modes": modes,
@@ -601,6 +606,13 @@ class LyricsManager:
             # Changes when the lyrics do (timed again by the karaoke pipeline,
             # say), so the TV fetches them again.
             "version": zlib.crc32(row["lyrics"].encode()) if row["lyrics"] else None,
+            # In a duet (duet.py), the singers' names if known, and whether mic 1
+            # takes the second part rather than the first.
+            "duet": (
+                {"singers": lyrics.get("singers"), "swapped": song_path == self._swapped}
+                if is_duet
+                else None
+            ),
         }
 
     def lines(self, song_path: str | None) -> dict | None:
@@ -630,6 +642,15 @@ class LyricsManager:
             return False
         offset = round(max(-_MAX_OFFSET_S, min(_MAX_OFFSET_S, state["offset"] + seconds)), 2)
         self._db.set_lyrics_display(song_path, state["mode"], offset)
+        self._notify()
+        return True
+
+    def swap_parts(self, song_path: str) -> bool:
+        """Have the two mics of a duet take each other's part."""
+        state = self.state(song_path)
+        if state is None or not state["duet"]:
+            return False
+        self._swapped = None if state["duet"]["swapped"] else song_path
         self._notify()
         return True
 

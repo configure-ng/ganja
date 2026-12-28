@@ -218,6 +218,43 @@ video {
   color: var(--text);
   font: 750 9vh/1.1 var(--font-display);
 }
+#lyrics-card .key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1.6vh 2.4vh;
+  margin-top: 3.5vh;
+}
+/* In a duet, whose colour it is: in the key, and over the words where the
+   singer changes. */
+.lyrics-tag {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  max-width: 34vw;
+  padding: 0.12em 0.6em;
+  border-radius: var(--round);
+  background: var(--singer);
+  color: var(--on-status);
+  font: 750 2.8vh/1.25 var(--font);
+  white-space: nowrap;
+}
+.lyrics-tag .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lyrics-line .lyrics-tag {
+  position: absolute;
+  margin-bottom: 0.3vh;
+}
+#lyrics-card .key .lyrics-tag {
+  font-size: 4vh;
+  transition: scale 0.15s ease, box-shadow 0.15s ease;
+}
+#lyrics-card .key .is-heard {
+  box-shadow: 0 0 0 0.5vh var(--text), 0 0 3vh var(--singer);
+  scale: 1.08;
+}
 /* Between the note lane and the QR code. */
 #lyrics-overlay {
   position: absolute;
@@ -248,6 +285,10 @@ video {
   font-weight: 800;
   line-height: 1.25;
   white-space: pre;
+}
+/* Room for a tag over furigana. */
+.is-tagged .lyrics-line {
+  height: 18vh;
 }
 .lyrics-line:last-child {
   margin-left: auto;
