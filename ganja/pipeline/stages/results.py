@@ -22,7 +22,6 @@ from ganja.pipeline.stages.lyric_source import lrclib_lines
 from ganja.pipeline.workers.calls import Workers, model_call
 from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
 
-
 # Quieter than this share of a song's loud singing is silence: a soft last line is
 # some 30 times weaker than the loudest, what separation leaves in a pause 1000.
 _SILENCE = 0.01
