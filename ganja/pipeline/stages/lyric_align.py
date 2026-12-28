@@ -167,7 +167,11 @@ class LyricAlignStage:
             if not missed(heard):
                 break
             logging.info("Lyrics: some of the singing was not heard, listening again")
-            again = listen()
+            try:
+                again = listen()
+            except (WorkerError, WorkerDied) as e:
+                logging.warning(f"Lyrics: could not listen again, keeping what was heard: {e}")
+                break
             if again == heard:  # wordless singing, not a garbled passage
                 break
             heard = min(heard, again, key=lambda r: sum(b - a for a, b in missed(r)))

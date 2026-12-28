@@ -29,7 +29,7 @@ from ganja.pipeline.config import (
     TranscribeKwargs,
     WhisperConfig,
 )
-from ganja.pipeline.workers.protocol import cancel_between_chunks, serve
+from ganja.pipeline.workers.protocol import STAND_IN, cancel_between_chunks, serve
 
 
 def _kwargs(section) -> dict:
@@ -87,6 +87,8 @@ class _State:
             _end_job()
 
     def refine(self, audio: str, result, cancel: threading.Event):
+        if STAND_IN in os.environ:  # 20 minutes for a song, for slightly truer word starts
+            return result
         return self.run(
             cancel, lambda: self.model.refine(audio, result, **_kwargs(self.config.refine))
         )

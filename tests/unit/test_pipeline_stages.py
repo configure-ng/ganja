@@ -38,7 +38,7 @@ from ganja.pipeline.stages.results import (
     sung_notes,
 )
 from ganja.pipeline.workers.calls import model_call
-from ganja.pipeline.workers.protocol import WorkerCancelled, WorkerError
+from ganja.pipeline.workers.protocol import WorkerCancelled, WorkerDied, WorkerError
 
 SONG = "/songs/Fukai Mori - Do As Infinity---abcdefghijk.mp4"
 
@@ -51,6 +51,10 @@ class _Worker:
     def __init__(self, answers):
         self.answers = answers
         self.calls = []
+        self.on_card = True
+
+    def leave_card(self):
+        self.on_card = False
 
     def call(self, op, on_started=None, **params):
         self.calls.append((op, params))
@@ -527,6 +531,52 @@ def test_singing_that_came_back_garbled_is_listened_to_again(tmp_path):
 def test_singing_without_words_is_not_listened_to_forever(tmp_path, caplog):
     assert _heard_as(tmp_path, GARBLED, GARBLED) == (GARBLED, 2)
     assert "no words heard from 0:01 to 0:13" in caplog.text
+
+
+def test_a_crash_while_listening_again_keeps_what_was_heard(tmp_path):
+    def crash(audio, language):
+        if len(workers.whisper.calls) == 1:
+            return GARBLED
+        raise WorkerDied("exited (code -6)")
+
+    workers = _Workers(stem={"notes": SUNG}, whisper={"transcribe": crash})
+    ctx = _ctx(tmp_path)
+    ctx.artifacts["vocals_wav"] = tmp_path / "vocals.wav"
+
+    words = LyricAlignStage(workers, PipelineConfig())._transcribe(ctx, Path("v.wav"), "en")
+
+    assert words == GARBLED
+
+
+def test_a_job_whose_worker_crashed_is_tried_again():
+    def crash_once():
+        if len(worker.calls) == 1:
+            raise WorkerDied("exited (code -6)")
+        return HELLO
+
+    worker = _Worker({"transcribe": crash_once})
+
+    assert model_call(CancelToken(), Phase.TRANSCRIBE, worker, "transcribe") == HELLO
+    assert worker.on_card
+
+
+def test_a_job_the_graphics_card_keeps_crashing_is_left_to_the_processor():
+    def crash_on_card():
+        if worker.on_card:
+            raise WorkerDied("exited (code -6)")
+        return HELLO
+
+    worker = _Worker({"transcribe": crash_on_card})
+
+    assert model_call(CancelToken(), Phase.TRANSCRIBE, worker, "transcribe") == HELLO
+
+
+def test_a_job_that_keeps_crashing_fails():
+    def crash():
+        raise WorkerDied("exited (code -6)")
+
+    with pytest.raises(WorkerDied):
+        model_call(CancelToken(), Phase.TRANSCRIBE, _Worker({"transcribe": crash}), "transcribe")
 
 
 def test_vocals_washed_in_reverb_are_dereverbed_and_heard_again(tmp_path):

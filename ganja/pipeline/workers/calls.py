@@ -1,6 +1,7 @@
 """The two model workers, shared by the karaoke pipeline and the note charts."""
 
 import json
+import logging
 from collections.abc import Callable
 from dataclasses import asdict
 from importlib.util import find_spec
@@ -10,7 +11,17 @@ from gevent.lock import Semaphore
 
 from ganja.pipeline.config import WhisperConfig
 from ganja.pipeline.context import CancelToken, Phase, PipelineCancelled
-from ganja.pipeline.workers.protocol import Worker, WorkerCancelled, WorkerJob
+from ganja.pipeline.workers.protocol import (
+    Worker,
+    WorkerCancelled,
+    WorkerDied,
+    WorkerJob,
+)
+
+# A graphics card shared with a game can crash the worker using it: how often a
+# job is tried on the card before it is left to the processor, many times slower.
+# Measured on an AMD RX 9070: with a game open about one job in three crashed.
+_TRIES_ON_CARD = 3
 
 # What the AI add-on (the "ai" extra) brings: the separator and
 # pitch tracker the note charts need, and Whisper for the lyrics.
@@ -59,10 +70,21 @@ class Workers:
 
 
 def model_call(cancel: CancelToken, phase: Phase | None, worker: Worker, op: str, **params):
-    """A worker job as a step of a pipeline run, which cancelling the run stops."""
-    job = WorkerJob(worker)
-    try:
-        with cancel.activity(phase, job):
-            return worker.call(op, on_started=job.started, **params)
-    except WorkerCancelled:
-        raise PipelineCancelled() from None
+    """A worker job as a step of a pipeline run, which cancelling the run stops.
+
+    A job whose worker crashes is tried again by a new worker, in the end one
+    that keeps off the graphics card."""
+    for attempt in range(1, _TRIES_ON_CARD + 2):
+        job = WorkerJob(worker)
+        try:
+            with cancel.activity(phase, job):
+                return worker.call(op, on_started=job.started, **params)
+        except WorkerCancelled:
+            raise PipelineCancelled() from None
+        except WorkerDied as e:
+            if attempt > _TRIES_ON_CARD:
+                raise
+            logging.warning(f"The model crashed, trying again: {e}")
+            if attempt == _TRIES_ON_CARD:
+                logging.warning("Going on with the processor, which takes minutes longer")
+                worker.leave_card()

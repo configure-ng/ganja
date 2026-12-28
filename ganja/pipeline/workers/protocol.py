@@ -29,6 +29,12 @@ from gevent.lock import Semaphore
 # of it on the graphics card): the room sings in between songs downloaded.
 IDLE_EXIT_S = 60
 
+# Set for a worker standing in on the processor for one the graphics card keeps
+# crashing, so that it can leave out what would take the processor too long.
+STAND_IN = "GANJA_PROCESSOR_STAND_IN"
+# PyTorch finds no graphics card, of NVIDIA's or AMD's, with these set.
+_NO_CARD = {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": "-1", STAND_IN: "1"}
+
 
 class WorkerDied(Exception):
     """The worker process exited (a crash, or out of memory)."""
@@ -42,11 +48,19 @@ class WorkerError(Exception):
     """The job failed in the worker; the worker is ready for the next."""
 
 
-def _low_priority() -> dict:
-    """Popen arguments that keep the worker from slowing playback down."""
+def _background_process() -> dict:
+    """Popen arguments that keep the worker from slowing playback down, or a
+    crash of it from filling the disk: AMD's software saves what was on the
+    graphics card, gigabytes, in the folder Ganja was started from."""
     if sys.platform == "win32":
         return {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS}
-    return {"preexec_fn": lambda: os.nice(10)}
+    import resource
+
+    def set_limits() -> None:
+        os.nice(10)
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+    return {"preexec_fn": set_limits}
 
 
 class Worker:
@@ -75,9 +89,15 @@ class Worker:
         self._job_id = 0
         self._running: int | None = None
         self._idle_timer = None
+        self._leave_card = False
 
     def is_alive(self) -> bool:
         return self._process is not None and self._process.poll() is None
+
+    def leave_card(self) -> None:
+        """Run on the processor from the next start until the worker is next
+        stopped, idle: the graphics card may do better by the next song."""
+        self._leave_card = True
 
     def _start(self) -> None:
         with self._gpu if self._loads_on_gpu else nullcontext():
@@ -98,7 +118,8 @@ class Worker:
             encoding="utf-8",
             errors="replace",
             bufsize=1,
-            **_low_priority(),
+            env=os.environ | _NO_CARD if self._leave_card else None,
+            **_background_process(),
         )
         spawn(self._read_logs, self._process)
         reply = self._read()
@@ -191,6 +212,7 @@ class Worker:
             return
         with self._lock:
             process, self._process = self._process, None
+            self._leave_card = False
         if process is None or process.poll() is not None:
             return
         try:

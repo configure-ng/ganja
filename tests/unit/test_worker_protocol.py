@@ -113,6 +113,23 @@ def test_a_worker_that_exits_mid_job_died():
     assert not worker.is_alive()
 
 
+def test_a_worker_off_the_graphics_card_goes_back_to_it_once_stopped():
+    hidden = []
+
+    def popen(cmd, env=None, **kwargs):
+        hidden.append(env is not None and env["HIP_VISIBLE_DEVICES"] == "-1")
+        return _Process([{"ready": True}, {"ok": 1}])
+
+    worker = Worker("ganja.pipeline.workers.stem_worker", ["/models"], print, popen)
+
+    worker.leave_card()
+    worker.call("notes")
+    worker.stop()
+    worker.call("notes")
+
+    assert hidden == [True, False]
+
+
 def test_a_cancel_reaches_only_the_job_running():
     worker, process, _, _ = _worker({"ok": None})
     job = WorkerJob(worker)
