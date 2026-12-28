@@ -107,7 +107,8 @@ def _normalize_name_for_comparison(name: str) -> str:
         return ""
     name = re.sub(r"[-\u2013\u2014\u2212]", "-", name)
     name = re.sub(r"\s+", " ", name.strip())
-    return unicodedata.normalize("NFD", name).encode("ascii", "ignore").decode("ascii").lower()
+    # Only the accents go: dropping every letter outside ASCII makes all Japanese names alike.
+    return re.sub(r"[\u0300-\u036f]", "", unicodedata.normalize("NFD", name)).lower()
 
 
 def _names_match(name: str, correct_name: str | None) -> bool:

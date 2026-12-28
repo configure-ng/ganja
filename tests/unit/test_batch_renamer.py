@@ -72,6 +72,11 @@ class TestNamesMatch:
     def test_different_names(self):
         assert _names_match("Artist - Song A", "Artist - Song B") is False
 
+    def test_names_in_other_scripts_are_told_apart(self):
+        assert _names_match("夜に駆ける - YOASOBI", "アイドル - YOASOBI") is False
+        assert _names_match("夜に駆ける", None) is False
+        assert _names_match("アイドル", "アイドル") is True
+
     def test_empty_strings(self):
         assert _names_match("", "") is True
 

@@ -19,7 +19,9 @@ from ganja.lib.youtube_dl import (
     build_ytdl_download_command,
     download_auto_captions,
     download_captions,
+    get_search_results,
     get_stream_url,
+    get_video,
     get_youtube_id_from_url,
     get_youtubedl_version,
     upgrade_youtubedl,
@@ -608,3 +610,55 @@ class TestFetchCaptions:
 
         with open(path, encoding="utf-8") as f:
             assert "00:00:01,000 --> 00:00:03,000\nHello" in f.read()
+
+
+class TestSearch:
+    """Tests for finding videos."""
+
+    HIT = {
+        "id": "YQHsXMglC9A",
+        "url": "https://www.youtube.com/watch?v=YQHsXMglC9A",
+        "title": "Adele - Hello",
+        "channel": "AdeleVEVO",
+        "duration": 367.0,
+    }
+
+    def _search(self, *lines):
+        output = "\n".join([*map(json.dumps, lines), ""]).encode()
+        with patch("ganja.lib.youtube_dl.subprocess.check_output", return_value=output) as run:
+            return get_search_results("adele hello"), run.call_args.args[0]
+
+    def test_a_hit_carries_its_channel_and_length(self):
+        (hit,), command = self._search(self.HIT)
+
+        assert (hit.title, hit.video_id, hit.channel, hit.duration) == (
+            "Adele - Hello",
+            "YQHsXMglC9A",
+            "AdeleVEVO",
+            "6:07",
+        )
+        assert command[-1] == "ytsearch10:adele hello"
+
+    def test_a_live_stream_has_no_length(self):
+        (hit,), _command = self._search(self.HIT | {"duration": None, "channel": None})
+
+        assert (hit.channel, hit.duration) == ("", "")
+
+    def test_what_is_not_a_video_is_left_out(self):
+        assert self._search({"id": "x", "title": "No address"})[0] == []
+
+    def test_a_failed_search_is_the_callers_to_report(self):
+        failure = subprocess.CalledProcessError(1, "yt-dlp")
+        with patch("ganja.lib.youtube_dl.subprocess.check_output", side_effect=failure):
+            with pytest.raises(subprocess.CalledProcessError):
+                get_search_results("adele hello")
+
+    def test_one_video_is_looked_up_by_its_address(self):
+        found = MagicMock(returncode=0, stdout=json.dumps(self.HIT).encode())
+        with patch("ganja.lib.youtube_dl.subprocess.run", return_value=found):
+            assert get_video("https://youtu.be/YQHsXMglC9A").title == "Adele - Hello"
+
+    def test_a_video_youtube_does_not_have_is_none(self):
+        missing = MagicMock(returncode=1, stderr=b"Video unavailable")
+        with patch("ganja.lib.youtube_dl.subprocess.run", return_value=missing):
+            assert get_video("https://youtu.be/YQHsXMglC9A") is None
