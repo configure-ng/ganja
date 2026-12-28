@@ -172,7 +172,9 @@ def build_ffmpeg_cmd(
         input = ffmpeg.input(fr.file_path, **{"fflags": "+genpts"})
     else:
         input = ffmpeg.input(fr.file_path)
-    audio = _shift(input.audio if tracks is None else _mix_stems(tracks), semitones, avsync)
+    # The first audio alone: a karaoke file has its stems after it, and no browser
+    # plays a stream with several.
+    audio = _shift(input["a:0"] if tracks is None else _mix_stems(tracks), semitones, avsync)
     vocals_apart = tracks is not None and tracks.vocals_volume is None
     if vocals_apart:
         vocals = _shift(_vocals(tracks, APART_VOCALS_LEVEL), semitones, avsync)

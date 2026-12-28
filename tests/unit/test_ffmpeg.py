@@ -134,6 +134,12 @@ class TestBuildFfmpegCmdKaraokeVersion:
         assert args[args.index("-ac") + 1] == "6"
 
     @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    def test_a_karaoke_file_played_as_it_was_leaves_its_stems_out(self, mock_hw):
+        args = build_ffmpeg_cmd(self._fr(), normalize_audio=False).get_args()
+
+        assert [m for flag, m in zip(args, args[1:]) if flag == "-map"][0] == "0:a:0"
+
+    @patch("ganja.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_a_karaoke_files_stems_are_mixed_from_the_one_file(self, mock_hw):
         song = "/songs/song.mp4"
         stems = Stems(tuple((song, f"a:{i}") for i in (1, 2, 3)), (song, "a:4"))
