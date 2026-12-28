@@ -280,8 +280,8 @@ class ProcessingManager:
         return True
 
     def redo(self, song_path: str, part: Part) -> bool:
-        """Make one part of a song again, the others left as they are and the
-        song playable meanwhile."""
+        """Make one part of a song again, the song playable meanwhile. New
+        lyrics bring a new chart: they say which voices are left out of it."""
         if song_path in self._pending:
             return True
         if part is Part.TRACK or self._db.get_processing_status(song_path) != READY:
@@ -297,14 +297,15 @@ class ProcessingManager:
         missing = self.incomplete().get(song_path, [])
         if not missing:
             return False
-        return self.redo(song_path, missing[0] if len(missing) == 1 else Part.TRACK)
+        return self.redo(song_path, missing[0])
 
     def incomplete(self) -> dict[str, list[Part]]:
         """The songs whose processing is over with parts missing, and which."""
-        songs = {}
+        songs: dict[str, list[Part]] = {}
         for song, status, timed, chart in self._db.get_karaoke_states():
             if song in self._pending or self._is_active(song):
                 continue
+            # In the order that making the first makes those after it.
             missing = []
             if status == FAILED:
                 missing.append(Part.TRACK)
@@ -489,7 +490,7 @@ class ProcessingManager:
             steps.append(Step.SEPARATE)
         if only is Part.CHART:
             return [*steps, Step.CHART_ONLY]
-        return [*steps, Step.LYRICS] + ([] if only else [Step.CHART])
+        return [*steps, Step.LYRICS, Step.CHART]
 
     def _on_phase(self, phase: Phase) -> None:
         self._active.estimate.enter(phase)
@@ -527,7 +528,7 @@ class ProcessingManager:
                 lyrics = chart = None
                 if only is not Part.CHART:
                     lyrics = self._time_lyrics(ctx, song_path)
-                if only is not Part.LYRICS and self._make_charts():
+                if self._make_charts():
                     chart = self._make_chart(ctx, song_path)
                 keeping.result()
             finally:
@@ -562,8 +563,8 @@ class ProcessingManager:
     def _make_chart(self, ctx: StageContext, song_path: str) -> str | None:
         """What became of the chart: 'found', 'missing' or 'failed'."""
         chart = self._run_optional(ctx, [self._chart], "Chart") or ctx.artifacts.get("chart")
-        if chart == "failed" and not (self._db.get_chart(song_path) or {}).get("chart"):
-            self._db.set_chart(song_path, None, "failed")
+        if chart == "failed":
+            self._db.fail_chart(song_path)
         return chart
 
     @staticmethod

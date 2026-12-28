@@ -404,7 +404,7 @@ def test_only_a_missing_chart_is_made_again(tmp_path):
     assert [r[0] for r in room.runs] == ["separate", "chart"]
 
 
-def test_only_missing_lyrics_are_timed_again(tmp_path):
+def test_missing_lyrics_are_timed_again_while_the_song_can_be_sung(tmp_path):
     room = _Room(tmp_path, fail="lyrics")
     room.db.set_karaoke(SONG)
     told = []
@@ -415,9 +415,10 @@ def test_only_missing_lyrics_are_timed_again(tmp_path):
 
     room.runs.clear()
     room.manager.redo_missing(SONG)
+    assert room.manager.is_ready_to_sing(SONG) and room.manager.karaoke_track(SONG)
     room.work()
 
-    assert [r[0] for r in room.runs] == ["separate", "lyrics"]
+    assert [r[0] for r in room.runs] == ["separate", "lyrics", "chart"]
 
 
 def test_a_song_not_separated_is_missing_all_of_it(tmp_path):
@@ -447,6 +448,21 @@ def test_a_chart_that_fails_leaves_the_one_the_song_had(tmp_path):
     room.work()
 
     assert room.db.get_chart(SONG)["status"] == "found"
+
+
+def test_a_chart_that_cannot_be_remade_after_an_update_is_kept_and_marked(tmp_path):
+    room = _Room(tmp_path, fail="chart")
+    room.db.set_karaoke(SONG)
+    _timed(room)
+    room.db.set_processing_status(SONG, "ready")
+    room.db.set_chart(SONG, '{"notes": []}', None)  # as the database update leaves it
+
+    room.manager.request(SONG)
+    room.work()
+
+    row = room.db.get_chart(SONG)
+    assert (row["chart"], row["status"]) == ('{"notes": []}', "failed")
+    assert room.manager.incomplete() == {SONG: [Part.CHART]}
 
 
 def test_a_run_cut_short_by_closing_ganja_is_done_again(room):

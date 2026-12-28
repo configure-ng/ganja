@@ -57,6 +57,8 @@ PRIOR_MAX_MAD_S = 0.75
 # the cue-side gross rate at 2.6%, so snapping a >2 s disagreement to
 # cue+offset is overwhelmingly likely to improve it.
 SNAP_DISAGREE_S = 2.0
+# Alignment and transcription time a word they agree on at most this far apart.
+_SAME_WORD_S = 0.5
 
 
 def cue_spans_from_srt(srt_text: str) -> tuple[list[str], list[tuple[float, float]]]:
@@ -153,6 +155,18 @@ def apply_srt_prior(
         )
         return matched / len(line_tokens[lid])
 
+    def words_heard_at(obj: dict, delta: float) -> int:
+        """How many of a line's words, moved by delta, were transcribed right there."""
+        heard = list(zip(heard_tokens, heard_starts))
+        return sum(
+            any(
+                token == _normalize_token(w["word"])
+                and abs(start - w["start"] - delta) <= _SAME_WORD_S
+                for token, start in heard
+            )
+            for w in obj["words"]
+        )
+
     anchor_ids = {a["lid"] for a in anchors}
 
     def heard_in_place(obj: dict, delta: float) -> bool:
@@ -160,7 +174,13 @@ def apply_srt_prior(
             return True
         here = heard_ratio(obj["line_id"], obj["start"], obj["end"])
         there = heard_ratio(obj["line_id"], obj["start"] + delta, obj["end"] + delta)
-        return here >= ANCHOR_MIN_RATIO and here > there
+        if here < ANCHOR_MIN_RATIO:
+            return False
+        if abs(delta) < obj["end"] - obj["start"]:
+            # Both are the same singing: a line whose first word alone starts too
+            # early, in the pause before it, must not take the others along.
+            return words_heard_at(obj, 0.0) > words_heard_at(obj, delta)
+        return here > there
 
     snapped: list[int] = []
     filled: list[int] = []
