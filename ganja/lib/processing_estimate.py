@@ -33,8 +33,8 @@ _DEFAULT_RATES = {
     Step.EXTRACT: 0.001,
     Step.SEPARATE: 0.06,
     Step.LYRICS: 0.1,
-    Step.CHART: 0.001,
-    Step.CHART_ONLY: 0.015,
+    Step.CHART: 0.1,
+    Step.CHART_ONLY: 0.115,
 }
 # How far one song moves what was learned from those before it.
 _LEARNING = 0.5

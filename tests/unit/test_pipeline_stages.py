@@ -13,7 +13,7 @@ from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.karaoke_file import loose_stems
 from ganja.lib.lyrics import build_lyrics
 from ganja.lib.youtube_dl import CaptionsUnavailable
-from ganja.pipeline.config import PipelineConfig
+from ganja.pipeline.config import LEAD_MODEL, PipelineConfig
 from ganja.pipeline.context import (
     Background,
     CancelToken,
@@ -80,6 +80,13 @@ class _Workers:
     def __init__(self, stem=None, whisper=None):
         self.stem = _Worker({"notes": {"notes": [], "free": []}} | (stem or {}))
         self.whisper = _Worker(whisper or {})
+
+
+@pytest.fixture(autouse=True)
+def bundled_models(tmp_path, monkeypatch):
+    """No models come with Ganja, whether or not this checkout has them."""
+    monkeypatch.setattr(results, "BUNDLED_MODELS", tmp_path)
+    return tmp_path
 
 
 @pytest.fixture
@@ -402,6 +409,49 @@ def test_the_chart_leaves_out_free_sections_and_backing_vocals(db, tmp_path):
     stored = json.loads(db.get_chart(SONG)["chart"])
     assert [pitch for _, _, pitch in stored["notes"]] == [60.0, 62.0]
     assert stored["free"] == [[5.5, 20.0]]
+
+
+@pytest.fixture
+def lead_model(bundled_models):
+    (bundled_models / LEAD_MODEL).touch()
+
+
+def _chart_with_lead(db, tmp_path, separate):
+    """The chart of a song whose choir holds a note under the lead."""
+    sung = {
+        "vocals.wav": {"notes": [[0.0, 1.0, 60.0], [1.0, 3.0, 55.0]], "free": []},
+        "lead.wav": {"notes": [[0.0, 2.0, 60.0]], "free": []},
+    }
+    lyrics = {
+        "lines": [{"t": 0.0, "text": "at all", "words": [[0.0, 1.0, "at"], [1.0, 4.0, "all"]]}]
+    }
+    db.set_lyrics(SONG, json.dumps(lyrics), 0.0)
+    ctx = _ctx(tmp_path)
+    ctx.artifacts["vocals_wav"] = ctx.tmp_dir / "vocals.wav"
+    (ctx.tmp_dir / "song.wav").touch()
+    workers = _Workers(stem={"notes": lambda vocals: sung[Path(vocals).name], "separate": separate})
+
+    NoteChartStage(db, workers).run(ctx)
+
+    return workers, [(n.start, n.pitch) for n in chart.from_json(db.get_chart(SONG)["chart"])]
+
+
+def test_the_chart_is_the_leads_alone_where_a_choir_sings_along(db, tmp_path, lead_model):
+    workers, notes = _chart_with_lead(db, tmp_path, {"vocals": "lead.wav", "rest": "rest.wav"})
+
+    assert notes == [(0.0, 60.0)]
+    separated = dict(workers.stem.calls)["separate"]
+    assert separated["model"] == LEAD_MODEL
+    assert Path(separated["wav"]).name == "song.wav"
+
+
+def test_the_chart_is_everyones_when_the_lead_cannot_be_separated(db, tmp_path, lead_model):
+    def separate(**_):
+        raise WorkerError("no")
+
+    _, notes = _chart_with_lead(db, tmp_path, separate)
+
+    assert notes == [(0.0, 60.0), (1.0, 55.0)]
 
 
 def _sung_lines():

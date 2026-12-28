@@ -7,6 +7,7 @@ the comments say what each one bought there.
 """
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 # The separator model, shared with the note charts: the lead vocals out, the
 # rest of the music left as the karaoke track.
@@ -14,6 +15,11 @@ SEPARATION_MODEL = "vocals_mel_band_roformer.ckpt"
 # Same MelBand Roformer family and size, so swapping it in for a reverb-washed
 # vocal never needs more graphics memory than separating did.
 DEREVERB_MODEL = "dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt"
+# Splits the lead from the backing vocals, for the note charts; of that family
+# too. It comes with Ganja rather than being downloaded, and without it charts
+# are made from all the vocals.
+LEAD_MODEL = "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"
+BUNDLED_MODELS = Path(__file__).resolve().parent.parent / "models"
 WHISPER_MODEL = "large-v3-turbo"
 
 

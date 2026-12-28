@@ -18,6 +18,8 @@ _PAUSE_S = 0.3
 _UNHEARD_S = 10.0
 # A word in a silence, this long before the next of its line, was not sung there.
 _STRAY_S = 2.0
+# Words sung this long with no lead heard in them were taken for backing vocals.
+_UNLED_S = 0.5
 
 
 def sung_stretches(notes: list[Note]) -> list[tuple[float, float]]:
@@ -47,7 +49,49 @@ def unheard_singing(words: list[dict], notes: list[Note]) -> list[tuple[float, f
 def backing_vocals(lines: list[dict]) -> list[tuple[float, float]]:
     """When the backing alone sings, as (start, end): the words of stored lyrics
     (lyrics.py) in parentheses, but for where a word of the lead sounds as well."""
-    backing, lead = [], []
+    lead, backing = _lead_and_backing(lines)
+    for start, end in lead:
+        backing = [
+            piece
+            for a, b in backing
+            for piece in ((a, min(b, start)), (max(a, end), b))
+            if piece[0] < piece[1]
+        ]
+    return backing
+
+
+def lead_melody(lead: list[Note], everyone: list[Note], lines: list[dict]) -> list[Note]:
+    """The notes of the lead's own vocals, with everyone's where the lyrics have
+    words to sing but no lead is heard: a lead sung in several voices, all the
+    same singer say, is easily taken for backing vocals."""
+    unled: list[list[float]] = []
+    joined = False
+    for start, end in sorted(_lead_and_backing(lines)[0]):
+        if any(n.start < end and n.end > start for n in lead):
+            joined = False
+        elif joined:
+            unled[-1][1] = max(unled[-1][1], end)
+        else:
+            unled.append([start, end])
+            joined = True
+    unled = [[start, end] for start, end in unled if end - start >= _UNLED_S]
+
+    def fills(note: Note) -> bool:
+        middle = note.start + note.length / 2
+        return any(start <= middle <= end for start, end in unled) and not any(
+            n.start < note.end and n.end > note.start for n in lead
+        )
+
+    return sorted([*lead, *filter(fills, everyone)], key=lambda n: n.start)
+
+
+def _lead_and_backing(
+    lines: list[dict],
+) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """When each word of stored lyrics is sung, as (start, end): those of the
+    lead, and those in parentheses."""
+    lead: list[tuple[float, float]] = []
+    backing: list[tuple[float, float]] = []
     for line in lines:
         words = line.get("words") or []
         in_parentheses = _letters_in_parentheses(line["text"])
@@ -59,14 +103,7 @@ def backing_vocals(lines: list[dict]) -> list[tuple[float, float]]:
             marked = in_parentheses[at : at + count]
             at += count
             (backing if marked and all(marked) else lead).append((start, end))
-    for start, end in lead:
-        backing = [
-            piece
-            for a, b in backing
-            for piece in ((a, min(b, start)), (max(a, end), b))
-            if piece[0] < piece[1]
-        ]
-    return backing
+    return lead, backing
 
 
 def _letters_in_parentheses(text: str) -> list[bool]:

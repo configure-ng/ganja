@@ -7,7 +7,7 @@ import threading
 from ganja.lib.get_platform import get_data_directory
 
 # Bump when the schema changes and add a branch to _migrate().
-_SCHEMA_VERSION = 9
+_SCHEMA_VERSION = 10
 
 # Columns added since 1.20.0: (the version that added it, table, column, type).
 _MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
@@ -301,8 +301,9 @@ class KaraokeDatabase:
                 if column in self._columns(table):
                     continue
                 self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {coltype}")
-            if from_version < 9:
-                # Charts made before free sections left harmonies out, and
+            if from_version < 10:
+                # Charts made before the lead's vocals were separated from the
+                # backing's, before free sections left harmonies out, and
                 # before note_cutting.py rounded notes to A = 440 Hz and drew
                 # slides as notes: made again, in the background.
                 self._conn.execute(

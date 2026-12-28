@@ -30,7 +30,7 @@ from ganja.lib.note_cutting import (
     measure_attack,
     measure_level,
 )
-from ganja.pipeline.config import SEPARATION_MODEL
+from ganja.pipeline.config import BUNDLED_MODELS, SEPARATION_MODEL
 from ganja.pipeline.workers.graphics_card import pick_device, share_memory
 from ganja.pipeline.workers.protocol import Cancelled, serve
 
@@ -54,6 +54,7 @@ class _State:
         from audio_separator.separator import Separator
 
         self.device = _device(torch)
+        self.model_dir = model_dir
         self.separator = Separator(
             log_level=logging.WARNING,
             model_file_dir=model_dir,
@@ -72,6 +73,8 @@ class _State:
         self.model = None
         self.separator.model_instance = None
         _free(self.device)
+        bundled = (BUNDLED_MODELS / name).is_file()
+        self.separator.model_file_dir = str(BUNDLED_MODELS) if bundled else self.model_dir
         self.separator.load_model(model_filename=name)
         _free(self.device)
         self.model = name

@@ -9,6 +9,7 @@ import copy
 import json
 import logging
 from collections.abc import Callable
+from functools import partial
 
 import numpy as np
 
@@ -16,8 +17,15 @@ from ganja.lib import chart, duet, pitch
 from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.lyrics import build_lyrics
 from ganja.lib.score_keeper import decode_audio
-from ganja.lib.sung_timing import backing_vocals, fit_to_singing, move_silent_lines
+from ganja.lib.sung_timing import (
+    backing_vocals,
+    fit_to_singing,
+    lead_melody,
+    move_silent_lines,
+)
+from ganja.pipeline.config import BUNDLED_MODELS, LEAD_MODEL
 from ganja.pipeline.context import Background, Phase, StageContext
+from ganja.pipeline.stages.audio import to_wav
 from ganja.pipeline.stages.lyric_source import lrclib_lines
 from ganja.pipeline.workers.calls import Workers, model_call
 from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
@@ -171,7 +179,11 @@ class SaveLyricsStage:
 
 
 class NoteChartStage:
-    """The note chart, from the separated vocals' pitch: the lead's notes alone."""
+    """The note chart, from the separated vocals' pitch: the lead's notes alone.
+
+    The vocals hold the backing too, whose notes in harmony with the lead cannot
+    be told from it by pitch, so the lead is separated out once more. That
+    waits for the lyrics, which come up first and say what there is to sing."""
 
     name = "chart"
 
@@ -186,16 +198,32 @@ class NoteChartStage:
             self._db.set_chart(song, None, "missing")
             ctx.artifacts["chart"] = "missing"
             return
+        row = self._db.get_chart(song)
+        lyrics = json.loads(self._db.get_lyrics(song)["lyrics"] or "{}") if row else {}
+        lines = lyrics.get("lines", [])
+        if any(line.get("words") for line in lines) and (BUNDLED_MODELS / LEAD_MODEL).is_file():
+            notes = lead_melody(self._lead_notes(ctx) or notes, notes, lines)
         # Charts are drawn shifted by the lyrics offset, which lyrics found
         # elsewhere (when timing these failed) may still have.
-        row = self._db.get_chart(song)
         shift = row["offset"] if row else 0.0
         notes = [chart.Note(n.start - shift, n.length, n.pitch) for n in notes]
         free = [[start - shift, end - shift] for start, end in ctx.artifacts["free_sections"]]
-        lyrics = json.loads(self._db.get_lyrics(song)["lyrics"] or "{}") if row else {}
-        lines = lyrics.get("lines", [])
         notes = chart.outside(notes, free + backing_vocals(lines))
         duet.give_notes_singers(notes, lines)
         self._db.set_chart(song, chart.to_json(notes, "generated", free=free), "found")
         ctx.artifacts["chart"] = "found"
         logging.info(f"Chart: {len(notes)} notes")
+
+    def _lead_notes(self, ctx: StageContext) -> list[chart.Note]:
+        """The notes of the lead alone, none if that failed. It is taken out of
+        the song itself: out of the vocals it came with more of the backing."""
+        song_wav = ctx.tmp_dir / "song.wav"
+        try:
+            if not song_wav.is_file():
+                to_wav(ctx.song_path, song_wav, ctx.cancel, Phase.CHART)
+            call = partial(model_call, ctx.cancel, Phase.CHART, self._workers.stem)
+            stems = call("separate", wav=str(song_wav), out_dir=str(ctx.tmp_dir), model=LEAD_MODEL)
+            return chart.from_rows(call("notes", vocals=stems["vocals"])["notes"])
+        except (WorkerError, WorkerDied, RuntimeError) as e:
+            logging.warning(f"Chart: made from all the vocals, separating the lead failed: {e}")
+            return []

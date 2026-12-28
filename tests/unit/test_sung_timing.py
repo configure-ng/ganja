@@ -6,6 +6,7 @@ from ganja.lib.chart import Note
 from ganja.lib.sung_timing import (
     backing_vocals,
     fit_to_singing,
+    lead_melody,
     move_silent_lines,
     sung_stretches,
 )
@@ -170,3 +171,25 @@ def test_backing_under_the_lead_is_the_leads():
 
 def test_lines_without_word_timings_have_no_known_backing():
     assert backing_vocals([{"t": 1.0, "text": "(ooh)"}]) == []
+
+
+def test_words_the_lead_was_not_heard_in_have_everyones_notes():
+    line = {
+        "text": "never at all, so you think (ooh)",
+        "words": [
+            [0.0, 1.0, "never"],
+            [1.0, 1.2, "at"],
+            [1.2, 6.0, "all,"],
+            [8.0, 8.5, "so"],
+            [8.5, 9.0, "you"],
+            [9.0, 11.0, "think"],
+            [12.0, 15.0, "ooh"],
+        ],
+    }
+    lead = [Note(0.0, 1.0, 60), Note(1.2, 1.5, 67)]
+    # The choir holds on after the lead, and "at" is too short to be missed.
+    choir = [Note(1.0, 0.2, 50), Note(1.2, 1.5, 55), Note(3.0, 3.0, 55)]
+    doubled = [Note(8.0, 1.0, 62), Note(9.0, 2.0, 64)]
+    backing = [Note(12.0, 3.0, 70)]
+
+    assert lead_melody(lead, choir + doubled + backing, [line]) == lead + doubled
