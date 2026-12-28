@@ -300,6 +300,18 @@ def test_lyrics_are_aligned_then_refined(whisper):
     assert "failure_threshold" not in whisper.model.align.call_args.kwargs
 
 
+def test_lyrics_none_of_which_could_be_placed_have_no_words(whisper):
+    """stable-ts then trips over having no result; the song goes by what is heard."""
+
+    def align(audio, text, language, **kwargs):
+        None.language = language
+
+    whisper.model.align.side_effect = align
+
+    assert _job(whisper, "align", text="hello world") == []
+    whisper.model.refine.assert_not_called()
+
+
 def test_each_job_starts_from_the_weights_as_loaded(whisper):
     """Weights damaged on the card must not be taken back for the next song."""
     whisper.model.transcribe.side_effect = RuntimeError("the card failed")

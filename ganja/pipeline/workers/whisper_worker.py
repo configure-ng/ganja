@@ -98,6 +98,19 @@ class _State:
             self.model.to("cpu")
             _end_job()
 
+    def align(self, audio: str, text: str, language: str, cancel: threading.Event):
+        """The text's words timed, or None if not one could be placed: stable-ts
+        then sets the language of a result it does not have."""
+        kwargs = _kwargs(self.config.align)
+        try:
+            return self.run(
+                cancel, lambda: self.model.align(audio, text, language=language, **kwargs)
+            )
+        except AttributeError as e:
+            if not str(e).startswith("'NoneType' object has no attribute 'language'"):
+                raise
+            return None
+
     def refine(self, audio: str, result, cancel: threading.Event):
         """Truer word starts, moved in place: words not reached if it fails
         keep theirs. It does on words piled up at one instant, for which it
@@ -190,13 +203,8 @@ def _handle(state: _State, job: dict, cancel: threading.Event):
         return state.run(cancel, lambda: detect_language(state, audio))
     language = job["language"]
     if op == "align":
-        aligned = state.run(
-            cancel,
-            lambda: state.model.align(
-                audio, job["text"], language=language, **_kwargs(state.config.align)
-            ),
-        )
-        return _words(state.refine(audio, aligned, cancel))
+        aligned = state.align(audio, job["text"], language, cancel)
+        return _words(state.refine(audio, aligned, cancel)) if aligned else []
     if op == "transcribe":
         # Unrefined: lines the matcher takes from here are placed by it, and
         # their word timings are close enough for that.
