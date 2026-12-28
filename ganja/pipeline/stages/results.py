@@ -255,12 +255,16 @@ class NoteChartStage:
         row = self._db.get_chart(song)
         lyrics = json.loads(self._db.get_lyrics(song)["lyrics"] or "{}") if row else {}
         lines = lyrics.get("lines", [])
-        if any(line.get("words") for line in lines):
-            notes = lead_melody(self._lead_notes(ctx) or notes, notes, lines)
-        # Charts are drawn shifted by the lyrics offset, which lyrics found
-        # elsewhere (when timing these failed) may still have.
+        # Charts are drawn shifted by the lyrics offset: that of lyrics found
+        # elsewhere (when timing these failed), or set by someone since.
         shift = row["offset"] if row else 0.0
-        notes = [chart.Note(n.start - shift, n.length, n.pitch) for n in notes]
+
+        def shifted(notes: list[chart.Note]) -> list[chart.Note]:
+            return [chart.Note(n.start - shift, n.length, n.pitch) for n in notes]
+
+        notes = shifted(notes)
+        if any(line.get("words") for line in lines):
+            notes = lead_melody(shifted(self._lead_notes(ctx)) or notes, notes, lines)
         free = [[start - shift, end - shift] for start, end in ctx.artifacts["free_sections"]]
         notes = chart.outside(notes, free + backing_vocals(lines))
         duet.give_notes_singers(notes, lines)

@@ -459,6 +459,28 @@ def test_the_chart_is_the_leads_alone_where_a_choir_sings_along(db, tmp_path):
     assert Path(separated["wav"]).name == "song.wav"
 
 
+def test_a_lead_taken_for_backing_is_found_in_lyrics_someone_moved(db, tmp_path):
+    def separate(**_):
+        return {"vocals": "late.wav", "rest": "rest.wav"}
+
+    # The words are at 0-4 s, moved to where they are sung: 10-14 s.
+    lyrics = {"lines": [{"t": 0.0, "text": "at all", "words": [[0, 1, "at"], [1, 4, "all"]]}]}
+    db.set_lyrics(SONG, json.dumps(lyrics), 10.0)
+    sung = {
+        "vocals.wav": {"notes": [[10.0, 1.0, 60.0], [11.0, 3.0, 55.0]], "free": []},
+        "late.wav": {"notes": [[10.0, 1.0, 60.0]], "free": []},
+    }
+    ctx = _ctx(tmp_path)
+    ctx.artifacts["vocals_wav"] = ctx.tmp_dir / "vocals.wav"
+    (ctx.tmp_dir / "song.wav").touch()
+    workers = _Workers(stem={"notes": lambda vocals: sung[Path(vocals).name], "separate": separate})
+
+    NoteChartStage(db, workers).run(ctx)
+
+    notes = chart.from_json(db.get_chart(SONG)["chart"])
+    assert [(n.start, n.pitch) for n in notes] == [(0.0, 60.0), (1.0, 55.0)]
+
+
 def test_the_chart_is_everyones_when_the_lead_cannot_be_separated(db, tmp_path):
     def separate(**_):
         raise WorkerError("no")
