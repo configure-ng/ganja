@@ -68,10 +68,9 @@ class GeniusClient:
 
         if api_token:
             self._genius = lyricsgenius.Genius(api_token, timeout=timeout)
-            # Headers ([Verse], [Chorus: Brian], etc.) are stripped server-side
-            # by the lyricsgenius lib so the aligner sees only sung text — no
-            # bracketed metadata to confuse whisper alignment.
-            self._genius.remove_section_headers = True
+            # Headers ([Verse], [Chorus: Brian], etc.) say who sings a duet;
+            # genius_lyrics.py takes them out of the words.
+            self._genius.remove_section_headers = False
             self._genius.skip_non_songs = True
         else:
             self._genius = None  # type: ignore[assignment]
@@ -136,7 +135,7 @@ class GeniusClient:
         """Scrape a specific song id: lyrics plus its canonical title/artist.
 
         Raises :class:`GeniusUnavailable` on any error or when the scraped
-        page yields empty lyrics.  Lyrics have section headers removed (see
+        page yields empty lyrics.  Lyrics keep their section headers (see
         ``remove_section_headers`` in ``__init__``); the canonical
         title/artist feed the LRCLIB structured search.
         """

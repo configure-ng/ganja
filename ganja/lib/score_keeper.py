@@ -2,7 +2,8 @@
 
 Mic audio is pitch-tracked while a song plays, streamed to the TV as it comes
 (for the note guide), and scored when the song ends. A song with a note chart
-is scored by the notes of its melody hit; one without, by how well the singing
+is scored by the notes of its melody hit, in a duet by those of the part a mic
+kept to; one without, by how well the singing
 fits the backing track's harmony, analysed when the song starts (see pitch.py).
 How it was sung (singing_analysis.py) earns a few points more. Nothing is
 scored without a mic, so the score screen is skipped.
@@ -22,6 +23,7 @@ from gevent import spawn
 
 from ganja.lib import pitch
 from ganja.lib.chart import MelodyIndex, Note, fold_octave
+from ganja.lib.duet import BOTH, FIRST, SECOND
 from ganja.lib.events import EventSystem
 from ganja.lib.singing_analysis import Voice, analyse
 
@@ -191,6 +193,8 @@ class ScoreKeeper:
         self._playback_id: str | None = None
         self._backing: _Backing | None = None
         self._melody: MelodyIndex | None = None
+        # In a duet, what each singer has to sing; a mic is judged by what it sang best.
+        self._parts: list[MelodyIndex] = []
         self._free: list[tuple[float, float]] = []
         self._mics: dict[str, _MicTrack] = {}
         self._clock = _SongClock()
@@ -208,6 +212,7 @@ class ScoreKeeper:
         self._playback_id = playback.playback_id
         self._backing = None
         self._melody = None
+        self._parts = []
         self._free = []
         self._mics = {}
         self._clock = _SongClock()
@@ -220,6 +225,12 @@ class ScoreKeeper:
         if melody and melody.notes:
             self._free = [(a + melody.offset, b + melody.offset) for a, b in melody.free]
             self._melody = MelodyIndex(melody.notes, melody.offset, playback.semitones)
+            self._parts = [
+                MelodyIndex(notes, melody.offset, playback.semitones)
+                for singer in (FIRST, SECOND)
+                if (notes := [n for n in melody.notes if n.singer in (singer, BOTH, None)])
+                and len(notes) < len(melody.notes)
+            ]
         elif playback.file_path:
             self._spawn(
                 self._analyse_backing,
@@ -362,8 +373,10 @@ class ScoreKeeper:
         """A mic's score from 0 to 100, and how it was reached."""
         if not track.levels:
             return _MicScore(0, 0.0, None)
-        if self._melody is not None:
-            accuracy, participation, sung_s = self._judge_notes(track, self._melody)
+        melody = self._melody
+        if melody is not None:
+            judged = [(self._judge_notes(track, m), m) for m in (melody, *self._parts)]
+            (accuracy, participation, sung_s), melody = max(judged, key=lambda j: j[0][0])
         else:
             accuracy, participation, sung_s = self._judge_harmony(track, self._backing)
         if sung_s < _MIN_SUNG_S:
@@ -374,7 +387,7 @@ class ScoreKeeper:
             levels=np.array(track.levels),
             hop=_FRAME_HOP_S,
         )
-        details = {"pitch": int(round(100 * accuracy)), **analyse(voice, self._melody)}
+        details = {"pitch": int(round(100 * accuracy)), **analyse(voice, melody)}
         bonus = accuracy * sum(details[k] / 100 * points for k, points in _BONUS_POINTS.items())
         return _MicScore(self._points(accuracy, participation, bonus), sung_s, details)
 

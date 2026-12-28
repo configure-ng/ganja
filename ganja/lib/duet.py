@@ -1,0 +1,159 @@
+"""Who sings what in a duet, for a colour each on the TV, going by the lyrics.
+
+Some LRCLIB lyrics name the singer where they change, as in "(Danny) I got
+chills (Both) they're multiplying"; Genius does over each section, as in
+"[Verse 1: Sandy]". The names are taken out of the words and kept beside them.
+A song whose lyrics name nobody is left as it is: telling the voices apart by
+their sound took solo songs for duets.
+
+A line's parts are [letters of the line before it, singer] rows, each lasting
+to the next: by letters, as spaces and punctuation are tidied along the way.
+"""
+
+import re
+from collections import Counter
+from collections.abc import Iterable
+
+import numpy as np
+
+from ganja.lib.chart import Note
+
+# The lower voice, the higher voice, and the two together.
+FIRST, SECOND, BOTH = 1, 2, 3
+
+Parts = list[list[int]]
+
+_BRACKETED = re.compile(
+    r"[(（\[【<＜]\s*([^()（）\[\]【】<>＜＞]{1,24}?)\s*[)）\]】>＞]\s*[:：]?\s*"
+)
+_WITH_COLON = re.compile(r"([^\s:：()（）]{1,24})\s*[:：]\s*")
+# Names that say two sing together...
+_BOTH = {"2人", "２人", "二人", "ふたり", "男女", "両方", "合唱", "both", "duet"}
+# ...and those that do only in lyrics that name singers for certain.
+_MAYBE_BOTH = {"全員", "全", "合", "all", "together"}
+_BY_VOICE = {"男", "女", "男性", "女性", "男声", "女声", "♂", "♀", "m", "f", "male", "female"}
+_JOINED = re.compile(r"\s*(?:[&＆+＋/／,、・]|\band\b|\bwith\b)\s*")
+# A name is one when it starts this many lines, and lyrics name their singers
+# when this share of the lines starts with one.
+_MIN_NAMED = 2
+_MIN_NAMED_SHARE = 0.25
+
+
+def letter_count(text: str) -> int:
+    return sum(c.isalnum() for c in text)
+
+
+def read_names(lines: list[str], credits: str) -> tuple[list[str], list[Parts]] | None:
+    """Lyric lines without the singers' names in them, and each line's parts;
+    None if they do not name the two singers of a duet.
+
+    Backing vocals are in parentheses too, so names must be ones the song is
+    credited to, or go with one that can only mean a singer ("both", "2人").
+    """
+    starts = Counter(name for line in lines if (name := _name_at_start(line)))
+    names = {name for name, count in starts.items() if count >= _MIN_NAMED}
+    if sum(starts[name] for name in names) < _MIN_NAMED_SHARE * sum(map(bool, lines)):
+        return None
+    singers = _number(names)
+    if singers is None:
+        return None
+    credited = credits.casefold()
+    alone = [name for name, singer in singers.items() if singer != BOTH]
+    if not names & _BOTH and not all(name in _BY_VOICE or name in credited for name in alone):
+        return None
+
+    texts, parts, singing = [], [], None
+    for line in lines:
+        text, line_parts = "", [[0, singing]] if singing else []
+        at = 0
+        while at < len(line):
+            mark = _BRACKETED.match(line, at) or (_WITH_COLON.match(line) if at == 0 else None)
+            singer = singers.get(mark[1].casefold()) if mark else None
+            if singer is None:
+                text += line[at]
+                at += 1
+                continue
+            singing, at = singer, mark.end()
+            before = letter_count(text)
+            line_parts = [p for p in line_parts if p[0] < before] + [[before, singing]]
+        texts.append(text.strip())
+        parts.append(line_parts)
+    return texts, parts
+
+
+def _name_at_start(line: str) -> str | None:
+    mark = _BRACKETED.match(line) or _WITH_COLON.match(line)
+    return mark[1].casefold() if mark and mark.end() < len(line) else None
+
+
+def _number(names: Iterable[str]) -> dict[str, int] | None:
+    """Which singer each name means, in order; None unless there are two."""
+    alone = [n for n in sorted(names) if n not in _BOTH | _MAYBE_BOTH and len(_split(n)) == 1]
+    if len(alone) != 2:
+        return None
+    return {name: BOTH for name in names} | {alone[0]: FIRST, alone[1]: SECOND}
+
+
+def _split(name: str) -> list[str]:
+    return [part for part in _JOINED.split(name) if part]
+
+
+def read_sections(sections: list[str | None]) -> list[Parts] | None:
+    """Each line's parts from the Genius heading it is under ("Verse 1: Sandy"),
+    or None if the headings do not name the two singers of a duet."""
+    named = [
+        section.partition(":")[2].strip().casefold() if section else "" for section in sections
+    ]
+    solo = {part for name in named if name not in _BOTH | _MAYBE_BOTH for part in _split(name)}
+    if len(solo) != 2 or not any(name in solo for name in named):
+        return None
+    singers = _number(solo) or {}
+    return [[[0, singers.get(name, BOTH)]] if name else [] for name in named]
+
+
+def singers_of_words(text: str, words: list[str], parts: Parts) -> list[int | None]:
+    """Who sings each of a line's timed words."""
+    if sum(map(letter_count, words)) != letter_count(text):
+        # The timed words do not spell the line: only one singer's line is sure.
+        return [parts[0][1] if len(parts) == 1 else None] * len(words)
+    singers, at = [], 0
+    for word in words:
+        singers.append(next((who for start, who in reversed(parts) if start <= at), None))
+        at += letter_count(word)
+    return singers
+
+
+def _sung(note: Note, start: float, end: float) -> float:
+    return min(note.end, end) - max(note.start, start)
+
+
+def lower_voice_first(line_objects: list[dict], notes: list[Note]) -> None:
+    """Number the singers by their voices, in place: the lower one FIRST."""
+    sung: dict[int | None, list[float]] = {FIRST: [], SECOND: []}
+    for line in line_objects:
+        words = line.get("words") or []
+        singers = singers_of_words(
+            line["text"], [w["word"] for w in words], line.get("parts") or []
+        )
+        for word, singer in zip(words, singers):
+            if singer in sung:
+                sung[singer] += [
+                    n.pitch for n in notes if _sung(n, word["start"], word["end"]) > n.length / 2
+                ]
+    if not all(sung.values()) or np.median(sung[FIRST]) <= np.median(sung[SECOND]):
+        return
+    for line in line_objects:
+        swapped = {FIRST: SECOND, SECOND: FIRST}
+        line["parts"] = [[at, swapped.get(who, who)] for at, who in line.get("parts") or []]
+
+
+def give_notes_singers(notes: list[Note], lines: list[dict]) -> None:
+    """Mark each note with who sings it, in place, from stored lyrics (lyrics.py)."""
+    timed = []
+    for line in lines:
+        words = line.get("words") or []
+        singers = singers_of_words(line["text"], [w[2] for w in words], line.get("parts") or [])
+        timed += [(start, end, who) for (start, end, _), who in zip(words, singers) if who]
+    for note in notes:
+        start, end, who = max(timed, key=lambda t: _sung(note, *t[:2]), default=(0.0, 0.0, None))
+        note.singer = who if _sung(note, start, end) > 0 else None

@@ -45,13 +45,13 @@ class TestGeniusClientConstruction:
             client = GeniusClient(api_token="tok", timeout=30.0)
             mock_cls.assert_called_once_with("tok", timeout=30.0)
 
-    def test_remove_section_headers_true(self):
-        """Genius client strips section headers so the aligner sees only sung text."""
+    def test_section_headers_are_kept(self):
+        """They name the singers of a duet."""
         with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:
             mock_inst = MagicMock()
             mock_cls.return_value = mock_inst
             GeniusClient(api_token="tok")
-            assert mock_inst.remove_section_headers is True
+            assert mock_inst.remove_section_headers is False
 
     def test_skip_non_songs_true(self):
         with patch("ganja.lib.genius.lyricsgenius.Genius") as mock_cls:

@@ -29,3 +29,9 @@ def test_melody_index_finds_the_note_sounding_in_video_time():
     assert melody.at(8.6) is None
     assert melody.at(9.9) == 1 and melody.start(1) == 9.0
     assert melody.at(5.0) is None
+
+
+def test_a_duets_chart_keeps_who_sings_each_note():
+    notes = [Note(1.0, 0.5, 60, singer=1), Note(1.6, 0.25, 62), Note(2.0, 0.25, 62, singer=3)]
+
+    assert chart.from_json(chart.to_json(notes, "generated")) == notes

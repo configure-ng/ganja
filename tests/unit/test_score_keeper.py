@@ -475,3 +475,18 @@ def test_singing_in_a_free_section_is_not_tracked_or_judged(monkeypatch):
     assert score["mics"][0]["score"] >= 90
     frames = [frame for message in song.pitches for frame in message["frames"]]
     assert all(note is None for at, note in frames if at >= half)
+
+
+def test_in_a_duet_a_mic_is_judged_by_the_part_it_sang(monkeypatch):
+    chords = len(CHART.notes) // 4
+    shared = [Note(n.start, n.length, n.pitch, 1 + i // 4 % 2) for i, n in enumerate(CHART.notes)]
+    sung = _sing(_melody_singer())
+    of_first = np.arange(len(sung)) * chords // len(sung) % 2 == 0
+
+    both = _Song(monkeypatch, melody=Melody(shared, 0.0)).play(
+        a=np.where(of_first, sung, 0), b=np.where(of_first, 0, sung)
+    )
+    alone = _Song(monkeypatch, melody=CHART).play(mic=np.where(of_first, sung, 0))
+
+    assert min(mic["score"] for mic in both["mics"]) >= 85
+    assert alone["mics"][0]["score"] < 75

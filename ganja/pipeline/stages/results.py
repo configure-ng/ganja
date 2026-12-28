@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from ganja.lib import chart, pitch
+from ganja.lib import chart, duet, pitch
 from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.lyrics import build_lyrics
 from ganja.lib.score_keeper import decode_audio
@@ -63,8 +63,9 @@ def lyrics_json(
     lrclib: list[list],
 ) -> str | None:
     """The stored lyrics (see lyrics.py), each line with its words' timings:
-    [start, end, word] rows the TV colours the line in by. The LRCLIB lyrics
-    they replace are kept, for timing the song again from them."""
+    [start, end, word] rows the TV colours the line in by, and in a duet its
+    parts (duet.py). The LRCLIB lyrics they replace are kept, for timing the song again from them.
+    """
     timed = sorted((o for o in line_objects if o.get("words")), key=lambda o: o["start"])
     if not timed:
         return None
@@ -74,6 +75,8 @@ def lyrics_json(
         line["words"] = [
             [round(w["start"], 2), round(w["end"], 2), w["word"]] for w in obj["words"]
         ]
+        if obj.get("parts"):
+            line["parts"] = obj["parts"]
     lyrics["source"] = {"origin": origin, "method": method, "language": language}
     lyrics["lrclib"] = lrclib
     return json.dumps(lyrics, ensure_ascii=False)
@@ -109,6 +112,7 @@ class FitToSingingStage:
         try:
             move_silent_lines(fitted, notes, _sound_in(str(ctx.artifacts["vocals_wav"])))
             fit_to_singing(fitted, notes)
+            duet.lower_voice_first(fitted, notes)
         except Exception:  # a refinement must never fail the song
             logging.exception("Lyrics: kept Whisper's timings, fitting them to the singing failed")
             return
@@ -189,7 +193,9 @@ class NoteChartStage:
         notes = [chart.Note(n.start - shift, n.length, n.pitch) for n in notes]
         free = [[start - shift, end - shift] for start, end in ctx.artifacts["free_sections"]]
         lyrics = json.loads(self._db.get_lyrics(song)["lyrics"] or "{}") if row else {}
-        notes = chart.outside(notes, free + backing_vocals(lyrics.get("lines", [])))
+        lines = lyrics.get("lines", [])
+        notes = chart.outside(notes, free + backing_vocals(lines))
+        duet.give_notes_singers(notes, lines)
         self._db.set_chart(song, chart.to_json(notes, "generated", free=free), "found")
         ctx.artifacts["chart"] = "found"
         logging.info(f"Chart: {len(notes)} notes")

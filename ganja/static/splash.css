@@ -4,6 +4,11 @@
   /* Black, not the phones' plum: what surrounds a video must not glow. */
   --screen: #000;
   --edge: 2vh;
+
+  /* A duet's lower voice, its higher voice, and both at once. */
+  --singer-1: var(--info);
+  --singer-2: #ff8fb4;
+  --singer-3: var(--success);
 }
 html,
 body {
@@ -187,9 +192,10 @@ video {
   --note-bar: #ffffff;
   --note-hit: var(--accent);
   --note-now: var(--danger);
-  --note-mic-1: var(--info);
-  --note-mic-2: var(--success);
-  --note-mic-3: #ff8fb4;
+  --note-together: var(--singer-3);
+  --note-mic-1: var(--singer-1);
+  --note-mic-2: var(--singer-2);
+  --note-mic-3: #b89bff;
   --note-mic-4: #ff9d57;
 }
 
@@ -273,6 +279,25 @@ video {
 .lyrics-sung rt {
   color: var(--accent);
   -webkit-text-stroke: 0.14em #5b2bc4;
+}
+/* In a duet, each singer's words: a light tint of their colour until sung, then
+   the colour itself. */
+.singer-1 {
+  --singer: var(--singer-1);
+}
+.singer-2 {
+  --singer: var(--singer-2);
+}
+.singer-3 {
+  --singer: var(--singer-3);
+}
+.lyrics-waiting [class^="singer-"],
+.lyrics-waiting [class^="singer-"] rt {
+  color: color-mix(in srgb, var(--singer) 45%, white);
+}
+.lyrics-sung [class^="singer-"],
+.lyrics-sung [class^="singer-"] rt {
+  color: var(--singer);
 }
 .lyrics-line rt {
   font-size: 0.42em;

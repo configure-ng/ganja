@@ -14,17 +14,16 @@ musical-note glyphs, ``[stage directions]``, and SRT's 2-line wraps;
 ``clean_srt_line`` additionally drops paren-stage-directions like
 ``(gentle music)`` since SRT parens are noise (unlike Genius parens).
 
-Speaker diarization from bracket headers was removed: Genius lyrics are
-now fetched with ``remove_section_headers=True``, so no header parsing
-is required upstream. Any stray bracket-only lines that still slip
-through are silently skipped here.
+Section headers ("[Verse 1: Sandy]") are no lines of their own: each line
+carries the one it is under as ``section``, which tells the singers of a
+duet apart (:mod:`ganja.lib.duet`).
 """
 
 from __future__ import annotations
 
 import re
 
-_HEADER_RE = re.compile(r"^\s*\[[^\]]*\]\s*$")
+_HEADER_RE = re.compile(r"^\s*\[([^\]]*)\]\s*$")
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _BRACKET_CONTENT_RE = re.compile(r"\[[^\]]*\]")
@@ -68,9 +67,10 @@ def clean_srt_line(text: str) -> str:
 
 
 def parse_lyric_lines(lyrics_text: str) -> list[dict]:
-    """Split lyrics into per-line ``{text, align_text}`` dicts.
+    """Split lyrics into per-line ``{text, align_text, section}`` dicts.
 
-    - Blank lines and bracket-only lines are dropped.
+    - Blank lines are dropped, and bracket-only lines, which name the
+      ``section`` of the lines after them.
     - Each line is passed through :func:`normalize_lyric_line` (drops
       HTML, musical notes, inline ``[stage directions]``, curly-quote
       normalization) — this output is the display ``text``.
@@ -84,15 +84,17 @@ def parse_lyric_lines(lyrics_text: str) -> list[dict]:
       would otherwise become empty matcher lines).
     """
     result: list[dict] = []
+    section = None
     for line in lyrics_text.split("\n"):
         stripped = line.strip()
         if not stripped:
             continue
-        if _HEADER_RE.match(stripped):
+        if header := _HEADER_RE.match(stripped):
+            section = header[1]
             continue
         display = normalize_lyric_line(stripped)
         if not _HAS_LETTER_RE.search(display):
             continue
         align_text = " ".join(display.replace("(", "").replace(")", "").split())
-        result.append({"text": display, "align_text": align_text})
+        result.append({"text": display, "align_text": align_text, "section": section})
     return result

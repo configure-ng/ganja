@@ -91,6 +91,13 @@ class TestPickEntry:
         assert lyrics.pick_entry([romaji, japanese], "Kogarashi", 262) is japanese
         assert lyrics.pick_entry([romaji, other_cut], "Kogarashi", 262) is romaji
 
+    def test_a_duet_is_taken_with_its_singers_named(self):
+        plain = _entry("Song", lrc="[00:01.00]One\n[00:02.00]Two\n[00:03.00]Three")
+        lrc = "[00:01.00](男) One\n[00:02.00](女) Two\n[00:03.00](2人) Three\n"
+        named = _entry("Song", duration=263.0, lrc=lrc + lrc.replace("00:", "01:"))
+
+        assert lyrics.pick_entry([plain, named], "Song", 262) is named
+
     def test_an_english_version_is_not_taken_for_romaji(self):
         english = _entry("Song", lrc="[00:14.00]Even the reason was lost in the tears")
         japanese = _entry("Song", duration=263.0)
@@ -226,6 +233,41 @@ class TestFindLyrics:
         assert found.offset == 7.5 and stored["aligned"] is True
         assert found.original == "https://y/original"
         assert stored["lines"][0]["romaji"] == "Futari dake no sora"
+
+    def test_a_duets_singers_are_kept_beside_the_words(self, online, monkeypatch):
+        named = "[00:10.00](男) 二人だけの空\n[00:12.00](女) 夜の空\n[00:14.00](2人) 空へ\n"
+        lrc = named + named.replace("00:", "01:")
+        monkeypatch.setattr(lyrics, "query_lrclib", lambda q: [_entry("夜に駆ける", lrc=lrc)])
+
+        lines = json.loads(lyrics.find_lyrics(SONG, "夜に駆ける", 270).lyrics)["lines"]
+
+        assert [line["text"] for line in lines[:3]] == ["二人だけの空", "夜の空", "空へ"]
+        assert lines[2]["parts"] == [[0, 3]]
+        assert {lines[0]["parts"][0][1], lines[1]["parts"][0][1]} == {1, 2}
+
+    def test_the_singers_are_looked_for_under_a_japanese_title(self, online, monkeypatch):
+        """A song entered in Latin letters has its own title in the artist's place."""
+        words = ["二人だけの空", "夜の空を見て", "もう一度だけ"] * 2
+        names = ["男", "女", "2人"] * 2
+        plain = "".join(f"[00:{10 + i}.00]{w}\n" for i, w in enumerate(words))
+        named = "".join(
+            f"[00:{10 + i}.00]({n}) {w}\n" for i, (n, w) in enumerate(zip(names, words))
+        )
+        other_song = named.replace("空", "海").replace("もう一度だけ", "さよならは言わない")
+        latin = _entry("Kogarashi", artist="こがらし", lrc=plain)
+        found = {
+            "Kogarashi": [latin],
+            "こがらし": [
+                _entry("こがらし", id=2, lrc=other_song, duration=900),
+                _entry("こがらし", id=3, lrc=named),
+            ],
+        }
+        monkeypatch.setattr(lyrics, "query_lrclib", found.get)
+
+        stored = json.loads(lyrics.find_lyrics(SONG, "Kogarashi", 262).lyrics)
+
+        assert stored["source"]["lrclib_id"] == 3
+        assert stored["lines"][0]["text"] == words[0] and stored["lines"][0]["parts"]
 
     def test_unaligned_lyrics_keep_the_recording_timing(self, online):
         online["value"] = None

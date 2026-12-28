@@ -11,6 +11,7 @@ Lookups run once per song, at download or on first play, one at a time in the
 background. The TV shows them only when someone turns them on, per song.
 """
 
+import difflib
 import json
 import logging
 import re
@@ -22,7 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 from gevent import get_hub, sleep, spawn
 
-from ganja.lib import japanese, pitch
+from ganja.lib import duet, japanese, pitch
 from ganja.lib.events import EventSystem
 from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.lrclib import LrclibUnavailable, get_entry, parse_lrc, query_lrclib
@@ -45,6 +46,10 @@ _LATIN_LETTER = re.compile(r"[a-z\u00c0-\u024f]", re.IGNORECASE)
 _MAX_STRAY_SHARE = 0.1
 # How much nearer the video's length an entry in an unwanted script must be to win.
 _UNWANTED_SCRIPT_GAP_S = 2.0
+# The same for a duet's entry that does not say who sings what, if another does.
+_UNNAMED_SINGERS_GAP_S = 2.0
+# Two entries are of one song when their words are this alike, 0-1.
+_SAME_WORDS = 0.8
 
 # How far apart the karaoke video and the original may start, either way.
 _MAX_OFFSET_S = 60.0
@@ -110,7 +115,8 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
     then the one nearest the video's length, then LRCLIB's own order. One with
     a few lines in a script the rest is not in, which most cannot sing from,
     gives way to one of nearly the same length without. So does one in romaji to
-    one in Japanese, which is what is heard in the vocals and has romaji made for it.
+    one in Japanese, which is what is heard in the vocals and has romaji made for it,
+    and a duet's to one that names its singers.
     """
     query_norm = normalize_for_comparison(query)
     parts = [p for p in re.split(r"\s+-\s+|\s*/\s*|\s+", query_norm) if len(p) >= 2]
@@ -122,7 +128,12 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
     def misfit(entry: dict) -> float:
         lrc = entry.get("syncedLyrics", "")
         unwanted = _has_stray_script(lrc) or (in_japanese and _is_romaji(lrc))
-        return _length_gap(entry, duration) + (_UNWANTED_SCRIPT_GAP_S if unwanted else 0)
+        unnamed = is_duet and not _names_singers(entry)
+        return (
+            _length_gap(entry, duration)
+            + (_UNWANTED_SCRIPT_GAP_S if unwanted else 0)
+            + (_UNNAMED_SINGERS_GAP_S if unnamed else 0)
+        )
 
     named = [
         r
@@ -130,6 +141,7 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
         if matches(r.get("trackName", "")) and not NO_VOCALS_TITLE.search(r.get("trackName", ""))
     ]
     in_japanese = any(japanese.is_japanese(r.get("syncedLyrics", "")) for r in named)
+    is_duet = any(map(_names_singers, named))
     candidates = [
         (not matches(r.get("artistName", "")), misfit(r), i, r) for i, r in enumerate(named)
     ]
@@ -146,6 +158,43 @@ def _has_stray_script(lrc: str) -> bool:
 
 def _is_romaji(lrc: str) -> bool:
     return japanese.is_romaji(" ".join(text for _, text in parse_lrc(lrc)))
+
+
+def _credits(entry: dict) -> str:
+    return f"{entry.get('artistName', '')} {entry.get('trackName', '')}"
+
+
+def _names_singers(entry: dict) -> bool:
+    texts = [text for _, text in parse_lrc(entry.get("syncedLyrics", ""))]
+    return duet.read_names(texts, _credits(entry)) is not None
+
+
+def _with_singers(entry: dict) -> dict:
+    """The entry, or another of the same recording that names a duet's singers.
+
+    A song from Japan entered by its title in Latin letters has its own in the
+    artist's place, and that finds the entries people in Japan made.
+    """
+    title = entry.get("artistName", "")
+    if _names_singers(entry) or not japanese.is_japanese(title):
+        return entry
+    words = _all_words(entry)
+    for other in _ask_lrclib(query_lrclib, title):
+        if (
+            _length_gap(other, entry.get("duration")) <= _UNNAMED_SINGERS_GAP_S
+            and _names_singers(other)
+            and difflib.SequenceMatcher(None, words, _all_words(other), False).ratio()
+            >= _SAME_WORDS
+        ):
+            return other
+    return entry
+
+
+def _all_words(entry: dict) -> str:
+    """An entry's lyrics as letters alone, without the singers' names."""
+    texts = [text for _, text in parse_lrc(entry["syncedLyrics"])]
+    named = duet.read_names(texts, _credits(entry))
+    return "".join(c for text in (named[0] if named else texts) for c in text if c.isalnum())
 
 
 def _length_gap(entry: dict, duration: float | None) -> float:
@@ -306,13 +355,21 @@ def find_lyrics(
     entry = _ask_lrclib(get_entry, lrclib_id) if lrclib_id is not None else None
     if entry is None:
         entry = pick_entry(_ask_lrclib(query_lrclib, query), query, duration)
+        if entry is not None:
+            entry = _with_singers(entry)
     if entry is None:
         logging.info(f"Lyrics: none found for {query!r}")
         return None
     lines = parse_lrc(entry["syncedLyrics"])
     if not any(text for _, text in lines):
         return None
+    named = duet.read_names([text for _, text in lines], _credits(entry))
+    if named:
+        lines = [(start, text) for (start, _), text in zip(lines, named[0])]
     lyrics = run(build_lyrics, lines)
+    if named:
+        for line, parts in zip(lyrics["lines"], named[1]):
+            line["parts"] = parts
     lyrics["source"] = {"lrclib_id": entry.get("id"), "duration": entry.get("duration")}
     try:
         aligned = measure_offset(song_path, entry, run)

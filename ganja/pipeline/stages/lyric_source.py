@@ -24,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ganja.lib import japanese, lrclib
+from ganja.lib import duet, japanese, lrclib
 from ganja.lib.genius import GeniusClient, GeniusUnavailable
 from ganja.lib.genius_lyrics import normalize_lyric_line, parse_lyric_lines
 from ganja.lib.karaoke_database import KaraokeDatabase
@@ -58,28 +58,33 @@ class LyricSheet:
     # Where lines are already thought to be sung, by line index, from the
     # captions or LRCLIB; the joint matcher's timing prior.
     cues: dict[int, tuple[float, float]] = field(default_factory=dict)
+    # In a duet, who sings each line (duet.py).
+    parts: list[duet.Parts] = field(default_factory=list)
 
     @property
     def japanese(self) -> bool:
         return any(japanese.is_japanese(line) for line in self.lines)
 
 
-def sheet_from_lines(texts: list[str], origin: str) -> LyricSheet:
+def sheet_from_lines(
+    texts: list[str], origin: str, parts: list[duet.Parts] | None = None
+) -> LyricSheet:
     """A sheet from lyric lines, cleaned. Japanese is split into its words,
     which the joint matcher (made for spaced languages) lines up one by one."""
-    lines = [normalize_lyric_line(t) for t in texts]
-    lines = [line for line in lines if _HAS_LETTER.search(line)]
+    cleaned = [normalize_lyric_line(t) for t in texts]
+    kept = [i for i, line in enumerate(cleaned) if _HAS_LETTER.search(line)]
+    lines = [cleaned[i] for i in kept]
     is_japanese = any(japanese.is_japanese(line) for line in lines)
     if is_japanese:
         align_lines = [" ".join(japanese.split_words(line)) for line in lines]
     else:
         align_lines = [" ".join(line.replace("(", "").replace(")", "").split()) for line in lines]
-    return LyricSheet(lines, align_lines, origin)
+    return LyricSheet(lines, align_lines, origin, parts=[parts[i] for i in kept] if parts else [])
 
 
 def lrclib_lines(lyrics_row: dict | None) -> list[list]:
     """The song's LRCLIB lyrics as [start in the video, text] rows, breaks
-    included: as the lyrics lookup stored them, or kept beside the lyrics this
+    included, and in a duet each line's parts after them (duet.py): as the lyrics lookup stored them, or kept beside the lyrics this
     pipeline stored over them (results.py)."""
     if not lyrics_row or not lyrics_row["lyrics"]:
         return []
@@ -87,7 +92,10 @@ def lrclib_lines(lyrics_row: dict | None) -> list[list]:
     if "method" in stored.get("source", {}):  # timed by this pipeline
         return stored.get("lrclib", [])
     offset = lyrics_row["offset"]
-    return [[line["t"] + offset, line["text"]] for line in stored["lines"]]
+    return [
+        [line["t"] + offset, line["text"]] + ([line["parts"]] if "parts" in line else [])
+        for line in stored["lines"]
+    ]
 
 
 class LyricSourceStage:
@@ -149,14 +157,22 @@ class LyricSourceStage:
             logging.exception("Lyrics: the captions could not be used")
             captions = None
         if captions is not None and (source == "captions" or self._agrees(captions, stored)):
+            if stored is not None and stored.parts:
+                paired = lrclib.map_lines_to_cues(captions.lines, stored.lines)
+                captions.parts = [
+                    stored.parts[paired[i]] if i in paired else []
+                    for i in range(len(captions.lines))
+                ]
             return captions
         return stored
 
     def _stored_sheet(self, row: dict | None) -> LyricSheet | None:
-        timed = [(t, text) for t, text in lrclib_lines(row)]
-        if not timed:
+        rows = lrclib_lines(row)
+        if not rows:
             return None
-        sheet = sheet_from_lines([text for _, text in timed], "lrclib")
+        timed = [(t, text) for t, text, *_ in rows]
+        parts = [row[2] for row in rows if len(row) > 2]
+        sheet = sheet_from_lines([text for _, text in timed], "lrclib", parts)
         sheet.cues = lrclib.cue_spans_for_lines(timed, sheet.lines)
         return sheet
 
@@ -166,7 +182,9 @@ class LyricSourceStage:
         except GeniusUnavailable as e:
             logging.warning(f"Lyrics: Genius failed, using the next best: {e}")
             return None
-        sheet = sheet_from_lines([line["text"] for line in parse_lyric_lines(found.text)], "genius")
+        lines = parse_lyric_lines(found.text)
+        parts = duet.read_sections([line["section"] for line in lines])
+        sheet = sheet_from_lines([line["text"] for line in lines], "genius", parts)
         if not sheet.lines:
             return None
         logging.info(f"Lyrics: Genius {found.title!r} by {found.artist!r}")

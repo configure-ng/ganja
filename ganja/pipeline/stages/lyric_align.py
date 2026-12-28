@@ -148,7 +148,11 @@ class LyricAlignStage:
             ctx.artifacts["line_objects"] = lines
             ctx.artifacts["lyric_method"] = "transcribe"
             return
-        ctx.artifacts["line_objects"] = self._joint(ctx, sheet, vocals, language)
+        line_objects = self._joint(ctx, sheet, vocals, language)
+        if sheet.parts:
+            for obj in line_objects:
+                obj["parts"] = sheet.parts[obj["line_id"]]
+        ctx.artifacts["line_objects"] = line_objects
         ctx.artifacts["lyric_method"] = f"{sheet.origin}+joint"
 
     def _call(self, ctx: StageContext, phase: Phase, op: str, **params):

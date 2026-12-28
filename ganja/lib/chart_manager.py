@@ -231,14 +231,18 @@ class ChartManager:
         return Melody(chart.from_json(row["chart"]), row["offset"], free)
 
     def notes(self, song_path: str | None) -> dict | None:
-        """A song's chart for the TV: "notes" as [start, length, pitch] rows and
-        "free" sections as [start, end] rows, in the recording's time (the TV
-        adds the song's offset, as for lyrics)."""
+        """A song's chart for the TV: "notes" as [start, length, pitch] rows, in a
+        duet the "singers" of each, and "free" sections as [start, end] rows, in
+        the recording's time (the TV adds the song's offset, as for lyrics)."""
         row = self._db.get_chart(song_path) if song_path else None
         if not row or not row["chart"]:
             return None
         stored = json.loads(row["chart"])
-        return {"notes": stored["notes"], "free": stored.get("free", [])}
+        return {
+            "notes": stored["notes"],
+            "singers": stored.get("singers", []),
+            "free": stored.get("free", []),
+        }
 
     def retry(self, song_path: str) -> None:
         row = self._db.get_chart(song_path)

@@ -26,6 +26,8 @@ class Note:
     length: float
     # A MIDI note, fractional where the recording is not tuned to A = 440 Hz.
     pitch: float
+    # In a duet, who sings it (duet.py).
+    singer: int | None = None
 
     @property
     def end(self) -> float:
@@ -33,7 +35,10 @@ class Note:
 
 
 def to_json(notes: list[Note], source: str, **extra) -> str:
-    """The stored form: notes as [start, length, pitch] rows, in recording time."""
+    """The stored form: notes as [start, length, pitch] rows, in recording time,
+    and in a duet the singer of each."""
+    if any(n.singer for n in notes):
+        extra["singers"] = [n.singer for n in notes]
     return json.dumps(
         {
             "version": CHART_VERSION,
@@ -48,10 +53,13 @@ def from_json(text: str | None) -> list[Note]:
     if not text:
         return []
     try:
-        rows = json.loads(text).get("notes", [])
+        stored = json.loads(text)
+        notes = from_rows(stored.get("notes", []))
     except (ValueError, AttributeError):
         return []
-    return from_rows(rows)
+    for note, singer in zip(notes, stored.get("singers", [])):
+        note.singer = singer
+    return notes
 
 
 def from_rows(rows: list[list[float]]) -> list[Note]:

@@ -927,3 +927,31 @@ def test_cancelling_kills_ffmpeg(monkeypatch):
     with pytest.raises(PipelineCancelled):
         audio.run_ffmpeg(["-i", "x"], cancel, Phase.EXTRACT)
     process.kill.assert_called_once()
+
+
+def test_a_duets_singers_reach_the_lyrics_and_the_chart(db, tmp_path):
+    lyrics = build_lyrics([(0.0, "Hello"), (1.3, "world")])
+    for line, singer in zip(lyrics["lines"], (1, 2)):
+        line["parts"] = [[0, singer]]
+    db.set_lyrics(SONG, json.dumps(lyrics), 0.0)
+    words = [
+        {"word": "Hello", "start": 0.0, "end": 1.0},
+        {"word": "world", "start": 1.3, "end": 1.8},
+    ]
+    workers = _Workers(
+        stem={"notes": {"notes": [[0.0, 1.0, 64.0], [1.3, 0.5, 52.0]], "free": []}},
+        whisper={"language": "en", "align": words, "transcribe": words},
+    )
+    source, _ = _source(db)
+    ctx = _ctx(tmp_path, {"source": "lrclib"})
+    source.run(ctx)
+
+    ctx = _align(tmp_path, workers, ctx.artifacts["sheet"])
+    for stage in (FitToSingingStage(workers), SaveLyricsStage(db), NoteChartStage(db, workers)):
+        stage.run(ctx)
+
+    # The lower voice is the first singer, whichever the lyrics named first.
+    row = db.get_lyrics(SONG)
+    assert [line["parts"] for line in json.loads(row["lyrics"])["lines"]] == [[[0, 2]], [[0, 1]]]
+    assert [n.singer for n in chart.from_json(db.get_chart(SONG)["chart"])] == [2, 1]
+    assert len(lrclib_lines(row)[0]) == 3

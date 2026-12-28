@@ -76,6 +76,7 @@ def test_a_chart_is_made_from_the_original_the_lyrics_found(room):
     assert room.manager.status(SONG) == "found"
     assert room.manager.notes(SONG) == {
         "notes": [[0.0, 1.0, 60], [1.3, 0.5, 64]],
+        "singers": [],
         "free": [[3.0, 9.0]],
     }
 

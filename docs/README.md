@@ -198,6 +198,12 @@ With the **AI add-on**, the guide also shows the song's melody as bars scrolling
 - **Earlier / Later** moves the lyrics and the note bars together.
 - Charts are made by machine, so expect most notes to be right, not all: backing vocals, harmonies and very fast passages can confuse them.
 
+### Duets
+
+In a duet, each singer has a colour for their words and notes: blue for the lower voice, pink for the higher, green where both sing. Mic 1 draws its pitch in blue and mic 2 in pink, so take the mic of your part, though either is scored on whichever part it sang best (or the whole song).
+
+Who sings what comes from the lyrics, for songs made karaoke tracks (below): some duets on LRCLIB, mostly Asian ones, name the singers, and Genius often does, if you pick its lyrics on the **Processing** page. A duet whose lyrics name nobody, or a song for three or more singers, shows in one colour. Songs made before this need their lyrics made again.
+
 ## Karaoke tracks from ordinary songs
 
 With the AI add-on, an ordinary music video becomes a karaoke track by itself. When a song is downloaded (and for the rest of the library when Ganja starts), its lead vocals are separated from the music with a neural network. The song then plays with the music alone, and its lyrics are timed to the separated vocals word by word, so the line on the TV fills in as each word is sung. Its note chart is made from the same vocals.

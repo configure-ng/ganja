@@ -189,6 +189,16 @@ describe("on the TV", () => {
     expect(overlay().style.display).toBe("");
   });
 
+  it("gives each singer of a duet a colour, within a line too", async () => {
+    result = { japanese: false, lines: [{ t: 10, text: "Four, five six", parts: [[0, 1], [4, 3]] }] };
+    playing(found("on"));
+    await vi.waitFor(() => expect(shown()[0]).toBe("Four, five six"));
+    for (const layer of [".lyrics-waiting", ".lyrics-sung"]) {
+      const pieces = [...overlay().querySelector(layer).children];
+      expect(pieces.map((piece) => piece.className)).toEqual(["singer-1", "singer-3", "singer-3"]);
+    }
+  });
+
   it("stays hidden while the lyrics are off", async () => {
     playing(found("off"));
     await new Promise((r) => setTimeout(r));

@@ -6,6 +6,8 @@
 // Lyrics are timed word by word by the karaoke pipeline (see results.py), or
 // only to the start of each line; then the sweep follows the note chart if the
 // song has one, and otherwise a guess from the line's length.
+//
+// In a duet each singer has a colour, that of their notes and mic (duet.py).
 
 // A line counts as begun a beat before it is sung, to be read in time.
 const LYRICS_LEAD_S = 0.3;
@@ -200,6 +202,14 @@ const lyricsRomajiUnits = (line) => {
   });
 };
 
+// Who sings the line from its letter `at` on, 1-3 (see duet.py), or null: a line's
+// parts are [letters and digits before it, singer] rows.
+const lyricsSinger = (line, at) => {
+  const before = (line.text.slice(0, Math.round(at)).match(/[\p{L}\p{N}]/gu) || []).length;
+  const part = (line.parts || []).findLast(([start]) => start <= before);
+  return part ? part[1] : null;
+};
+
 // How many pixels into a line the sweep is, from where its pieces are drawn.
 const lyricsSweep = (units, edges, sung) => {
   if (sung <= 0) return 0;
@@ -262,12 +272,14 @@ const LyricsDisplay = (() => {
     render();
   };
 
-  const layer = (units, className) => {
+  const layer = (line, units, className) => {
     const el = document.createElement("div");
     el.className = className;
     for (const unit of units) {
       const piece = document.createElement(unit.ruby ? "ruby" : "span");
       piece.textContent = unit.text;
+      const singer = lyricsSinger(line, unit.from);
+      if (singer) piece.className = `singer-${singer}`;
       if (unit.ruby) piece.appendChild(document.createElement("rt")).textContent = unit.ruby;
       el.appendChild(piece);
     }
@@ -278,8 +290,8 @@ const LyricsDisplay = (() => {
   // it looks sung, which the sweep uncovers.
   const draw = (row, el, line) => {
     const units = lyricsUnits(line, mode);
-    const waiting = layer(units, "lyrics-waiting");
-    const sung = layer(units, "lyrics-sung");
+    const waiting = layer(line, units, "lyrics-waiting");
+    const sung = layer(line, units, "lyrics-sung");
     sung.setAttribute("aria-hidden", "true");
     el.style.fontSize = "";
     el.replaceChildren(waiting, sung);
@@ -393,6 +405,7 @@ if (typeof module !== "undefined" && module.exports) {
     lyricsKnots,
     lyricsUnits,
     lyricsInterpolate,
+    lyricsSinger,
     lyricsSweep,
   };
 }

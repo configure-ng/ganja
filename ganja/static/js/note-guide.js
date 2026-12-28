@@ -1,6 +1,7 @@
 // The note guide: the melody as bars scrolling toward a "now" line across the
 // top of the TV, each mic's pitch drawn over them as it is sung, and the bars
-// filling in where a singer hits them.
+// filling in where a singer hits them. In a duet the bars have the colour of the
+// singer they are for, which is also that of the mic with their number.
 //
 // Bars come from the song's note chart (made with the chart add-on); without
 // one, the lane still draws each singer's pitch. The chart is in the time of
@@ -219,8 +220,8 @@ const NoteGuide = (() => {
   let getTime = () => 0;
   let song = null;
   let fetched = false;
-  // The chart in the recording's time: notes as [start, length, pitch] and free
-  // sections as [start, end].
+  // The chart in the recording's time: notes as [start, length, pitch], in a duet
+  // the singer of each (see duet.py), and free sections as [start, end].
   let chart = null;
   let notes = []; // in video time, transposed: what is drawn
   let free = []; // in video time
@@ -362,6 +363,7 @@ const NoteGuide = (() => {
       hit: get("--note-hit"),
       now: get("--note-now"),
       shade: get("--note-shade"),
+      together: get("--note-together"),
       mics: [get("--note-mic-1"), get("--note-mic-2"), get("--note-mic-3"), get("--note-mic-4")],
     };
   };
@@ -474,6 +476,12 @@ const NoteGuide = (() => {
     }
   };
 
+  const barColor = (i) => {
+    const singer = chart.singers ? chart.singers[i] : null;
+    if (!singer) return colors.bar;
+    return singer === 3 ? colors.together : colors.mics[singer - 1];
+  };
+
   const drawBars = (ctx, { time, tip, from, to, x, y, span, width, barHeight }) => {
     notes.forEach(([start, length, pitch], i) => {
       if (start > to || start + length < from) return;
@@ -481,6 +489,7 @@ const NoteGuide = (() => {
       const left = x(start);
       const barWidth = Math.max(barHeight / 2, (length / span) * width - 3);
       const radius = barHeight / 2;
+      const color = barColor(i);
       const passed = start + length < time;
       const current = start <= time && time < start + length;
       // Hits show as the line's tip reaches them, not before.
@@ -491,11 +500,11 @@ const NoteGuide = (() => {
       // The bar: a soft top-to-bottom sheen, brightest while it is sung.
       const alpha = passed ? 0.28 : current ? 1 : 0.85;
       const body = ctx.createLinearGradient(0, top, 0, top + barHeight);
-      body.addColorStop(0, rgba(colors.bar, alpha));
-      body.addColorStop(1, rgba(colors.bar, alpha * 0.62));
+      body.addColorStop(0, rgba(color, alpha));
+      body.addColorStop(1, rgba(color, alpha * 0.62));
       ctx.save();
       if (current) {
-        ctx.shadowColor = rgba(colors.bar, 0.6);
+        ctx.shadowColor = rgba(color, 0.6);
         ctx.shadowBlur = barHeight * 0.6;
       }
       roundRect(ctx, left, top, barWidth, barHeight, radius);
@@ -530,7 +539,7 @@ const NoteGuide = (() => {
         ctx.shadowColor = rgba(colors.hit, 0.8);
         ctx.shadowBlur = barHeight * 0.5;
       } else {
-        ctx.strokeStyle = rgba(colors.bar, passed ? 0.15 : 0.45);
+        ctx.strokeStyle = rgba(color, passed ? 0.15 : 0.45);
       }
       ctx.stroke();
       ctx.restore();

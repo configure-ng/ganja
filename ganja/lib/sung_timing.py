@@ -9,6 +9,7 @@ chart's notes say when the voice sounds; each word is moved onto them.
 from collections.abc import Callable
 
 from ganja.lib.chart import Note
+from ganja.lib.duet import letter_count
 
 # Notes closer than this belong to one sung stretch; a longer gap is a pause.
 # A breath between a held word and the next line is about this long.
@@ -50,11 +51,11 @@ def backing_vocals(lines: list[dict]) -> list[tuple[float, float]]:
     for line in lines:
         words = line.get("words") or []
         in_parentheses = _letters_in_parentheses(line["text"])
-        if sum(_letter_count(word) for _, _, word in words) != len(in_parentheses):
+        if sum(letter_count(word) for _, _, word in words) != len(in_parentheses):
             continue  # The timed words do not spell the line, so which is which is unknown.
         at = 0
         for start, end, word in words:
-            count = _letter_count(word)
+            count = letter_count(word)
             marked = in_parentheses[at : at + count]
             at += count
             (backing if marked and all(marked) else lead).append((start, end))
@@ -66,10 +67,6 @@ def backing_vocals(lines: list[dict]) -> list[tuple[float, float]]:
             if piece[0] < piece[1]
         ]
     return backing
-
-
-def _letter_count(text: str) -> int:
-    return sum(c.isalnum() for c in text)
 
 
 def _letters_in_parentheses(text: str) -> list[bool]:
