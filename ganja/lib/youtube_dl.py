@@ -108,6 +108,10 @@ def canonical_youtube_url(url_or_id: str) -> str | None:
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
+# Downloads wait for an upgrade under way, so a stuck one must end.
+_UPGRADE_TIMEOUT_S = 300
+
+
 def upgrade_youtubedl() -> str:
     """Upgrade yt-dlp to the latest version.
 
@@ -130,7 +134,9 @@ def upgrade_youtubedl() -> str:
 
     try:
         output = (
-            subprocess.check_output(ytdlp_command() + ["-U"], stderr=subprocess.STDOUT)
+            subprocess.check_output(
+                ytdlp_command() + ["-U"], stderr=subprocess.STDOUT, timeout=_UPGRADE_TIMEOUT_S
+            )
             .decode("utf8")
             .strip()
         )
@@ -143,7 +149,7 @@ def upgrade_youtubedl() -> str:
         if binary is not None:
             logging.error(f"yt-dlp self-update failed: {output.strip()}")
             return get_youtubedl_version()
-    except (FileNotFoundError, PermissionError) as e:
+    except (OSError, subprocess.TimeoutExpired) as e:
         logging.warning(f"Could not run yt-dlp for upgrade: {e}")
         return get_youtubedl_version()
 
@@ -170,9 +176,11 @@ def upgrade_youtubedl() -> str:
 
         try:
             logging.info(f"yt-dlp is outdated! Attempting upgrade via {pip_cmd}...")
-            subprocess.check_output(pip_cmd, stderr=subprocess.STDOUT)
+            subprocess.check_output(
+                pip_cmd, stderr=subprocess.STDOUT, timeout=_UPGRADE_TIMEOUT_S
+            )
             upgrade_success = True
-        except (subprocess.CalledProcessError, FileNotFoundError) as e:
+        except (subprocess.SubprocessError, OSError) as e:
             logging.error(f"Failed to upgrade yt-dlp using pip: {e}")
 
     youtubedl_version = get_youtubedl_version()

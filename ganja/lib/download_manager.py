@@ -367,7 +367,7 @@ class DownloadManager:
             }
             try:
                 if download_request["karaoke"]:
-                    self._announce("karaoke_download_started")
+                    self._events.emit("karaoke_download_started")
                 self._execute_download(download_request)
             except Exception:
                 logging.exception("Error processing download")
@@ -379,14 +379,6 @@ class DownloadManager:
                 # Check if we are done with all downloads
                 if self.download_queue.empty():
                     self._events.emit("download_stopped")
-
-    def _announce(self, event: str, *args) -> None:
-        """Tell the rest of the app how a download is going: an error in what it
-        does with that must not stop this download, or those after it."""
-        try:
-            self._events.emit(event, *args)
-        except Exception:
-            logging.exception(f"Error handling {event}")
 
     def _run_ytdl(self, cmd: list[str]) -> tuple[int, str, str | None]:
         """Run yt-dlp to completion, streaming its progress into active_download.
@@ -599,7 +591,7 @@ class DownloadManager:
                 # MSG: Message shown after the download is completed but not queued
                 self._events.emit("notification", _("Downloaded: %s") % displayed_title, "success")
 
-            self._announce(
+            self._events.emit(
                 "song_downloaded",
                 song_path,
                 video_id,

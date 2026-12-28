@@ -1,7 +1,5 @@
 """Tests for the EventSystem."""
 
-from __future__ import annotations
-
 from ganja.lib.events import EventSystem
 
 
@@ -65,16 +63,17 @@ def test_event_system_no_handlers():
     events.emit("nonexistent_event", "test message")
 
 
-def test_event_system_handler_exceptions_bubble_up():
-    """Test that exceptions in handlers are not caught."""
-    import pytest
-
+def test_a_failing_handler_does_not_stop_the_others(caplog):
+    """Nor whoever emitted: a song is still played when keeping score fails."""
     events = EventSystem()
+    captured_events = []
 
     def failing_handler(msg):
         raise ValueError("Handler failed")
 
     events.on("test_event", failing_handler)
+    events.on("test_event", captured_events.append)
+    events.emit("test_event", "test message")
 
-    with pytest.raises(ValueError, match="Handler failed"):
-        events.emit("test_event", "test message")
+    assert captured_events == ["test message"]
+    assert "Handler failed" in caplog.text

@@ -1,5 +1,8 @@
 """Tests for SoundManager gating, auto-enable and the sounddevice passthrough."""
 
+import os
+import subprocess
+import sys
 from array import array
 
 import numpy as np
@@ -7,7 +10,10 @@ import pytest
 
 from ganja.lib import sound_manager as sm
 from ganja.lib.events import EventSystem
+from ganja.lib.get_platform import is_windows
 from ganja.lib.preference_manager import PreferenceManager
+
+_REAL_PACTL = sm._pactl
 
 
 @pytest.fixture(autouse=True)
@@ -466,6 +472,29 @@ def test_a_mic_plugged_in_mid_song_joins_the_capture(capturing, monkeypatch):
     assert passthrough.tap is None and capturing._taps == {}
 
 
+def test_an_error_while_scoring_does_not_end_the_scoring(capturing, monkeypatch):
+    passthrough = sm._Passthrough(gain=1.0, out_channels=1, max_queued_blocks=4)
+    capturing._active_mics["5"] = sm._ActiveMic(
+        device_id="5", loopback_module_id=None, passthrough=passthrough, label="USB Mic"
+    )
+    received = []
+
+    def sink(label, pcm, samplerate):
+        received.append(pcm)
+        if len(received) == 1:
+            raise ValueError("bad moment")
+        capturing._capture_generation = -1
+
+    capturing.set_capture(sink)
+    monkeypatch.setattr(
+        sm.time, "sleep", lambda _: passthrough.on_input(_pcm(len(received)), 1, None, None)
+    )
+    deliver = next(t for t in _FakeThread.started if t.target == capturing._deliver_capture)
+    deliver.target(*deliver.args)
+
+    assert received == [_pcm(0), _pcm(1)]
+
+
 def test_capture_is_a_no_op_without_mic_support(tmp_path, monkeypatch):
     _FakeThread.started = []
     monkeypatch.setattr(sm.threading, "Thread", _FakeThread)
@@ -591,3 +620,46 @@ def test_closing_ganja_mid_reconnect_leaves_the_mic_off(gappy, monkeypatch):
     _run_gap_check(gappy)
 
     assert gappy._active_mics == {} and len(gappy.log) == 1
+
+
+def _program(tmp_path, monkeypatch, name, script):
+    """Put a stand-in for a program first on the path."""
+    program = tmp_path / name
+    program.write_text(f"#!/bin/sh\n{script}\n")
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+
+
+@pytest.mark.skipif(is_windows(), reason="stands in for a Linux program")
+def test_a_recorder_that_sends_nothing_does_not_hold_up_the_gap_check(tmp_path, monkeypatch):
+    _program(tmp_path, monkeypatch, "parec", "exec sleep 60")
+    # In a program of its own, with gevent patched in as in the app.
+    check = """
+from gevent import monkey; monkey.patch_all()
+from ganja.lib import sound_manager as sm
+sm._GAP_CHECK_TIMEOUT_S = 0.2
+print(len(sm._record_second("yeti")))
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", check], capture_output=True, text=True, timeout=30, check=True
+    )
+    assert done.stdout == "0\n"
+
+
+@pytest.mark.skipif(is_windows(), reason="stands in for a Linux program")
+def test_pactl_is_asked_in_english(tmp_path, monkeypatch):
+    """It is translated: a German one lists "Quelle #62", which is no mic to us."""
+    _program(tmp_path, monkeypatch, "pactl", 'echo "$LC_ALL $LANGUAGE"')
+    monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
+    monkeypatch.setenv("LANGUAGE", "de")
+
+    assert _REAL_PACTL("list", "sources") == "C.UTF-8 C\n"
+
+
+@pytest.mark.parametrize("modules, lost", [("41\tmodule-loopback\t\n", False), ("", True)])
+def test_a_restarted_sound_system_is_noticed(tmp_path, monkeypatch, modules, lost):
+    manager = _make_manager(tmp_path, enabled=True)
+    manager._active_mics["62"] = sm._ActiveMic(device_id="62", loopback_module_id="41")
+    monkeypatch.setattr(sm, "_pactl", lambda *args: modules)
+
+    assert manager._lost_a_mic() is lost

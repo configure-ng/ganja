@@ -1,12 +1,13 @@
 """Minimal event system for decoupling components."""
 
-from __future__ import annotations
+import logging
 
 
 class EventSystem:
     """Minimal event dispatcher to decouple components from socketio/flash.
 
-    Handlers are called synchronously; exceptions bubble up normally.
+    Handlers are called synchronously. One that fails is logged and the rest are
+    still called: an error in keeping score, say, must not stop the next song.
     """
 
     def __init__(self):
@@ -21,4 +22,7 @@ class EventSystem:
     def emit(self, event_name: str, *args, **kwargs) -> None:
         """Call all handlers registered for this event."""
         for handler in self._handlers.get(event_name, []):
-            handler(*args, **kwargs)
+            try:
+                handler(*args, **kwargs)
+            except Exception:
+                logging.exception(f"Error handling {event_name}")

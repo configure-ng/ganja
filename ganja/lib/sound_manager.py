@@ -28,6 +28,7 @@ from flask_babel import _
 from ganja.lib.events import EventSystem
 from ganja.lib.get_platform import is_linux, is_windows
 from ganja.lib.preference_manager import PreferenceManager
+from ganja.lib.watchdog import Watchdog
 
 _HAS_PACTL = is_linux() and shutil.which("pactl") is not None
 
@@ -83,6 +84,8 @@ _CAPTURE_BACKLOG_CHUNKS = 400
 _GAP_CHECK_DELAY_S = 3.0
 _GAP_CHECK_INTERVAL_S = 30.0
 _GAP_CHECK_SAMPLERATE = 48000
+# For recording a second of sound.
+_GAP_CHECK_TIMEOUT_S = 10.0
 # Silences this long, this often, are gaps: at the largest usual buffer (1024)
 # there are some 47 in the second recorded.
 _MIN_GAP_SAMPLES = 16
@@ -106,7 +109,16 @@ _NON_SINGING_FORM_FACTORS = {"webcam", "headset", "handset"}
 def _pactl(*args: str) -> str | None:
     """Run pactl and return its stdout, or None on failure."""
     try:
-        result = subprocess.run(["pactl", *args], capture_output=True, text=True, timeout=5)
+        result = subprocess.run(
+            ["pactl", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=5,
+            # In English, whatever the system speaks: what it says is read back here.
+            env=os.environ | {"LC_ALL": "C.UTF-8", "LANGUAGE": "C"},
+        )
     except (subprocess.TimeoutExpired, FileNotFoundError) as e:
         logging.warning(f"pactl {args[0]} failed: {e}")
         return None
@@ -806,8 +818,12 @@ class SoundManager:
                 chunks = []
                 while tap.chunks:
                     chunks.append(tap.chunks.popleft())
-                if chunks:
+                if not chunks:
+                    continue
+                try:
                     sink(tap.label, b"".join(chunks), tap.samplerate)
+                except Exception:  # the rest of the song is still scored
+                    logging.exception(f"Could not score a moment of {tap.label}")
 
     def _close_all(self) -> None:
         for device_id in list(self._active_mics.keys()):
@@ -833,17 +849,28 @@ class SoundManager:
         gaps_checked_at = time.monotonic()
         while self._watching:
             time.sleep(_HOTPLUG_POLL_SECONDS)
-            if time.monotonic() - gaps_checked_at >= _GAP_CHECK_INTERVAL_S:
+            checking = time.monotonic() - gaps_checked_at >= _GAP_CHECK_INTERVAL_S
+            if checking:
                 gaps_checked_at = time.monotonic()
                 for device_id in list(self._active_mics):
                     self._start_gap_check(device_id)
             current = _device_fingerprint()
-            if current == last or current is None or not self._watching:
+            if current is None or not self._watching:
+                continue
+            if current == last and not (checking and self._lost_a_mic()):
                 continue
             last = current
             logging.info("Audio devices changed; rescanning microphones")
             self.rescan()
             self._events.emit("mic_devices_changed")
+
+    def _lost_a_mic(self) -> bool:
+        """Whether the sound system dropped a mic's passthrough: restarting it does."""
+        ours = {mic.loopback_module_id for mic in self._active_mics.values()} - {None}
+        modules = _pactl("list", "short", "modules") if ours else None
+        if modules is None:
+            return False
+        return not ours <= {line.split("\t")[0] for line in modules.splitlines()}
 
     def _find_device(self, device_id: str) -> dict | None:
         """Find a device dict by its ID."""
@@ -941,7 +968,9 @@ def _record_second(source: str) -> np.ndarray:
         with subprocess.Popen(
             command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
         ) as process:
-            pcm = process.stdout.read(_GAP_CHECK_SAMPLERATE * 2)
+            # A sound system gone quiet sends nothing, and never ends it.
+            with Watchdog(process, "parec", _GAP_CHECK_TIMEOUT_S):
+                pcm = process.stdout.read(_GAP_CHECK_SAMPLERATE * 2)
             process.terminate()
     except OSError as e:
         logging.warning(f"Cannot check {source} for gaps: {e}")
