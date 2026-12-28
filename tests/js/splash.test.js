@@ -16,6 +16,7 @@ import {
   dismissScoreCalls,
   scoreEndpoint,
   octopusInstances,
+  screensaverCalls,
   getVideoElement,
   getVideoFake,
   getBgMusicFake,
@@ -615,6 +616,32 @@ describe("preference updates", () => {
   });
 });
 
+describe("screensaver", () => {
+  const shown = () => document.getElementById("screensaver").style.visibility === "visible";
+  const setTimeoutTo = (value) =>
+    splash.applyPreferenceUpdate({ key: "screensaver_timeout", value });
+
+  it("comes on when idle, and goes when turned off while showing", () => {
+    setTimeoutTo("5");
+    vi.advanceTimersByTime(7000);
+    expect(shown()).toBe(true);
+    expect(screensaverCalls.start).toBe(1);
+
+    setTimeoutTo("0");
+    vi.advanceTimersByTime(5000);
+    expect(shown()).toBe(false);
+    expect(screensaverCalls).toEqual({ start: 1, stop: 1 });
+  });
+
+  it("goes as a song starts, and stays away while it plays", () => {
+    setTimeoutTo("5");
+    vi.advanceTimersByTime(7000);
+    setPlaying();
+    vi.advanceTimersByTime(20000);
+    expect(shown()).toBe(false);
+  });
+});
+
 describe("slave drift sync", () => {
   beforeEach(() => {
     state().isMaster = false;
@@ -698,6 +725,15 @@ describe("socket housekeeping", () => {
     ).toContain("Shown once");
     vi.advanceTimersByTime(3000 + 450);
     expect(document.getElementById("splash-notification").innerHTML).toBe("");
+  });
+});
+
+describe("notifications", () => {
+  it("keeps a :: that belongs to the song's title", () => {
+    socketStub.fire("notification", "Added: Artist :: Song::is-success");
+    const toast = document.querySelector("#splash-notification .notification");
+    expect(toast.textContent).toBe("Added: Artist :: Song");
+    expect(toast.classList.contains("is-success")).toBe(true);
   });
 });
 

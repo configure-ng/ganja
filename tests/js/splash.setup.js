@@ -372,6 +372,8 @@ beforeEach(() => {
   sn.className = "notification";
   sn.style.display = "none";
 
+  splashExports.applyPreferenceUpdate({ key: "screensaver_timeout", value: "0" });
+
   // A clean slate for the call records and the per-file timers: flush
   // anything a previous test scheduled (notification fades, the background
   // resume delay) now that the state says nothing may play.

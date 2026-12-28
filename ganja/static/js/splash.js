@@ -321,30 +321,24 @@ const flashNotification = (message, categoryClass, { dedupeKey } = {}) => {
 }
 
 const setupScreensaver = () => {
-  if (screensaverTimeoutSeconds > 0) {
-    setInterval(() => {
-      let screensaver = document.getElementById('screensaver');
-      let video = getVideoPlayer();
-      if (isMediaPlaying(video) || cursorVisible) {
-        idleTime = 0;
-      }
-      if (idleTime >= screensaverTimeoutSeconds) {
-        if (screensaver.style.visibility === 'hidden') {
-          screensaver.style.visibility = 'visible';
-          playBGVideo(false);
-          startScreensaver(); // depends on upstream screensaver.js import
-        }
-        if (idleTime > screensaverTimeoutSeconds + 36000) idleTime = screensaverTimeoutSeconds;
-      } else {
-        if (screensaver.style.visibility === 'visible') {
-          screensaver.style.visibility = 'hidden';
-          stopScreensaver(); // depends on upstream screensaver.js import
-          updateBackgroundMediaState(true);
-        }
-      }
-      idleTime++;
-    }, 1000)
-  }
+  setInterval(() => {
+    const screensaver = document.getElementById('screensaver');
+    if (isMediaPlaying(getVideoPlayer()) || cursorVisible) idleTime = 0;
+    // The timeout is read each time: it can be changed, or turned off with 0,
+    // while this screen is up.
+    const isDue = screensaverTimeoutSeconds > 0 && idleTime >= screensaverTimeoutSeconds;
+    const isShown = screensaver.style.visibility === 'visible';
+    if (isDue && !isShown) {
+      screensaver.style.visibility = 'visible';
+      playBGVideo(false);
+      startScreensaver(); // depends on upstream screensaver.js import
+    } else if (!isDue && isShown) {
+      screensaver.style.visibility = 'hidden';
+      stopScreensaver(); // depends on upstream screensaver.js import
+      updateBackgroundMediaState(true);
+    }
+    idleTime++;
+  }, 1000);
 }
 
 // Server-rendered once at page load, then kept current from now_playing updates
@@ -781,9 +775,8 @@ const setupSocketEvents = () => {
     if (video.paused) video.play();
   });
   socket.on("notification", (data) => {
-    const notification = data.split("::");
-    const message = notification[0];
-    const categoryClass = notification.length > 1 ? notification[1] : "is-primary";
+    // Split at the last "::": a song's title may hold one of its own.
+    const [, message, categoryClass] = data.match(/^(.*)::(.*)$/s);
     flashNotification(message, categoryClass);
   });
   socket.on("now_playing", handleNowPlayingUpdate);
