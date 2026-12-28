@@ -222,7 +222,7 @@ video {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 1.6vh 2.4vh;
+  gap: 1.6vh 4vh; /* A tag grows while its mic is sung into. */
   margin-top: 3.5vh;
 }
 /* In a duet, whose colour it is: in the key, and over the words where the
