@@ -13,9 +13,11 @@ times cannot be trusted directly — the audio calibrates the clock:
    residual spread (variable lead, sloppy captions) bails out — the
    prior must never degrade a song it cannot calibrate.
 3. Placed lines disagreeing with ``cue + offset`` by more than the snap
-   threshold are by construction the gross-error population (wrong
-   chorus instance, drifted interp) — they snap to ``cue + offset``,
-   keeping their word spacing.
+   threshold are mostly gross errors (wrong chorus instance, drifted
+   interp) — they snap to ``cue + offset``, keeping their word spacing.
+   A line heard clearly where it is stays: there it is the cue that is
+   wrong. Only a repeated line, such as a chorus, goes to a cue where it
+   is heard as well, since it may have been placed on the wrong repeat.
 4. Unplaced lines (interp/absent) gain even-paced words across their
    offset-corrected cue span, so lines audio fundamentally cannot place
    (lead vocal over chant) finally render.
@@ -31,8 +33,9 @@ from statistics import median
 import srt
 
 from ganja.lib.genius_lyrics import clean_srt_line
-from ganja.lib.joint_match import _tokenise_lines
-from ganja.lib.windowed_realign import analyze_pass1
+from ganja.lib.joint_match import _tokenise_lines, _transcribe_match_and_count_in_window
+from ganja.lib.token_align import _normalize_token
+from ganja.lib.windowed_realign import ANCHOR_MIN_RATIO, analyze_pass1
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +136,26 @@ def apply_srt_prior(
         logger.info("SRT prior bailed: anchor residual MAD %.2fs > %.2fs", mad, PRIOR_MAX_MAD_S)
         return line_objects, stats
 
+    line_tokens = [[norm for norm, _raw in toks] for toks in _tokenise_lines(align_lines)]
+    heard_tokens = [_normalize_token(w["word"]) for w in transcribe_words]
+    heard_starts = [w["start"] for w in transcribe_words]
+
+    def heard_ratio(lid: int, start: float, end: float) -> float:
+        """The share of a line's words transcribed between start and end."""
+        matched, _, _ = _transcribe_match_and_count_in_window(
+            line_tokens[lid], heard_tokens, heard_starts, start, end, margin_s, max_edit_ratio
+        )
+        return matched / len(line_tokens[lid])
+
+    anchor_ids = {a["lid"] for a in anchors}
+
+    def heard_in_place(obj: dict, delta: float) -> bool:
+        if obj["line_id"] in anchor_ids:  # heard clearly, and sung only once
+            return True
+        here = heard_ratio(obj["line_id"], obj["start"], obj["end"])
+        there = heard_ratio(obj["line_id"], obj["start"] + delta, obj["end"] + delta)
+        return here >= ANCHOR_MIN_RATIO and here > there
+
     snapped: list[int] = []
     filled: list[int] = []
     out: list[dict] = []
@@ -146,8 +169,9 @@ def apply_srt_prior(
         # negative word times floor-divide into garbage ASS timestamps.
         target = max(0.0, cue[0] + offset)
         if obj.get("words") and obj.get("start") is not None:
-            if abs(obj["start"] - target) > SNAP_DISAGREE_S:
-                out.append(_shift_line(obj, target - obj["start"], source))
+            delta = target - obj["start"]
+            if abs(delta) > SNAP_DISAGREE_S and not heard_in_place(obj, delta):
+                out.append(_shift_line(obj, delta, source))
                 snapped.append(lid)
             else:
                 out.append(obj)

@@ -1,5 +1,7 @@
 """Tests for the SRT timing prior (lib/srt_prior.py)."""
 
+import pytest
+
 from ganja.lib.srt_prior import apply_srt_prior, cue_spans_from_srt
 
 KNOBS = dict(margin_s=0.3, max_edit_ratio=0.75)
@@ -100,6 +102,57 @@ class TestSnapRepair:
         out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
         assert stats["n_snapped"] == 0
         assert out[4] is objs[4]
+
+    @pytest.mark.parametrize("source", ["lrclib", "captions"])
+    def test_first_line_sung_after_a_wrong_cue_stays(self, source):
+        """Country Roads: its first line, heard at 6.5 s, was moved to a cue
+        4 s early, into the silence before the singing."""
+        lines, objs, transcribe, cues = _anchor_song(lead_s=0.3)
+        lines.append("Almost heaven, West Virginia")
+        objs.append(_placed_obj(4, lines[4], 6.5))
+        transcribe = objs[4]["words"] + transcribe
+        cues[4] = (2.9, 9.9)
+        out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, source=source, **KNOBS)
+        assert stats["bailed"] is None
+        assert stats["n_snapped"] == 0
+        assert out[4] is objs[4]
+
+    def test_line_whose_cue_is_a_little_late_stays(self):
+        """A long line's words are heard within its cue's window as well."""
+        lines, objs, transcribe, cues = _anchor_song(lead_s=0.0)
+        lines.append("Dark and dusty, painted on the sky")
+        objs.append(_placed_obj(4, lines[4], 65.2))
+        words = lines[4].split()
+        transcribe += [_word(w, 67.4 + 0.2 * i, 67.5 + 0.2 * i) for i, w in enumerate(words)]
+        objs[4]["end"] = 72.6
+        cues[4] = (67.6, 73.0)
+        out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
+        assert stats["n_snapped"] == 0
+        assert out[4] is objs[4]
+
+    def test_repeated_line_heard_only_where_it_is_stays(self):
+        lines, objs, transcribe, cues = _anchor_song(lead_s=1.5)
+        for lid, start in ((4, 50.0), (5, 70.0)):
+            lines.append("country roads take me home")
+            objs.append(_placed_obj(lid, lines[lid], start))
+            transcribe += objs[lid]["words"]
+            cues[lid] = (start - 1.5, start + 0.5)
+        cues[5] = (65.0, 67.0)  # target 66.5, where nothing is sung
+        out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
+        assert stats["n_snapped"] == 0
+        assert out[5] is objs[5]
+
+    def test_chorus_heard_in_both_places_goes_where_its_cue_says(self):
+        lines, objs, transcribe, cues = _anchor_song(lead_s=1.5)
+        chorus = "country roads take me home"
+        lines += [chorus, chorus]
+        objs += [_placed_obj(4, chorus, 50.0), _placed_obj(5, chorus, 90.0)]
+        for start in (50.0, 70.0, 90.0):
+            transcribe += _placed_obj(4, chorus, start)["words"]
+        cues[4], cues[5] = (48.5, 50.5), (68.5, 70.5)
+        out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
+        assert stats["snapped_line_ids"] == [5]
+        assert out[5]["start"] == 70.0
 
     def test_line_without_cue_is_never_touched(self):
         lines, objs, transcribe, cues = _anchor_song(lead_s=1.5)
