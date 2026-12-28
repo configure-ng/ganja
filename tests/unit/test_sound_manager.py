@@ -2,6 +2,7 @@
 
 from array import array
 
+import numpy as np
 import pytest
 
 from ganja.lib import sound_manager as sm
@@ -473,3 +474,120 @@ def test_capture_is_a_no_op_without_mic_support(tmp_path, monkeypatch):
     manager.set_capture(lambda *args: None)
 
     assert _FakeThread.started == []
+
+
+def _second_of_mic(kind):
+    rng = np.random.default_rng(1)
+    t = np.arange(48000)
+    room = np.round(rng.normal(0, 6, 48000))
+    voice = np.round(3000 * np.sin(2 * np.pi * 220 * t / 48000) + room)
+    chopped = t % 256 < 105
+    return {
+        "room": room,
+        "voice": voice,
+        "muted": np.zeros(48000),
+        "hum": np.round(0.8 * np.sin(2 * np.pi * 60 * t / 48000)),
+        "gapped room": np.where(chopped, 0, room),
+        "gapped voice": np.where(chopped, 0, voice),
+        "gapped large buffer": np.where(t % 1024 < 105, 0, voice),
+    }[kind].astype(np.int16)
+
+
+@pytest.mark.parametrize(
+    "kind, gapped",
+    [
+        ("room", False),
+        ("voice", False),
+        ("muted", False),
+        ("hum", False),
+        ("gapped room", True),
+        ("gapped voice", True),
+        ("gapped large buffer", True),
+    ],
+)
+def test_buffer_gaps_are_told_from_quiet(kind, gapped):
+    assert sm._has_buffer_gaps(_second_of_mic(kind)) is gapped
+
+
+@pytest.fixture
+def gappy(capturing, monkeypatch):
+    """A saved, active pactl mic, with pauses skipped and its (de)activations logged."""
+    monkeypatch.setattr(sm.time, "sleep", lambda _: None)
+    capturing._watching = True
+    capturing.save_settings({"Yeti": {"enabled": True, "volume": 1.5}})
+    capturing.log = []
+
+    def connect(device_id, volume, **settings):
+        capturing.log.append(("on", volume))
+        capturing._active_mics[device_id] = sm._ActiveMic(
+            device_id=device_id, loopback_module_id="42", label="Yeti", capture_source="yeti"
+        )
+        return True
+
+    monkeypatch.setattr(capturing, "_activate_pactl", connect)
+    capturing.activate("62", 1.5)
+    return capturing
+
+
+def _run_gap_check(manager):
+    checks = [t for t in _FakeThread.started if t.target == manager._check_for_gaps]
+    assert len(checks) == 1
+    checks[0].target(*checks[0].args)
+
+
+def test_a_mic_with_gaps_is_reconnected_until_it_is_clean(gappy, monkeypatch):
+    heard = iter(["gapped voice", "gapped voice", "voice"])
+    monkeypatch.setattr(sm, "_record_second", lambda source: _second_of_mic(next(heard)))
+
+    _run_gap_check(gappy)
+
+    assert gappy.log == [("on", 1.5)] * 3
+    assert "62" in gappy._active_mics and not gappy._gap_checks
+
+
+def test_reconnecting_gives_up_on_a_mic_that_stays_gapped(gappy, monkeypatch):
+    """It is left on, with one warning, until the next song."""
+    monkeypatch.setattr(sm, "_record_second", lambda source: _second_of_mic("gapped voice"))
+    warnings = []
+    gappy._events.on("notification", lambda message, category: warnings.append(category))
+
+    _run_gap_check(gappy)
+    gappy._check_for_gaps("62")
+
+    assert len(gappy.log) == 1 + sm._MAX_RECONNECTS
+    assert "62" in gappy._active_mics
+    assert warnings == ["warning"]
+
+    gappy.set_capture(lambda *args: None)
+    assert gappy._reconnects == {}
+
+
+def test_mics_are_checked_for_gaps_while_running(gappy, monkeypatch):
+    _FakeThread.started = []
+    gappy._gap_checks.clear()
+    ticks = iter([0, 10, 31, 31])
+    monkeypatch.setattr(sm.time, "monotonic", lambda: next(ticks))
+    polls = iter([True, False])
+
+    def poll(_):
+        gappy._watching = next(polls)
+
+    monkeypatch.setattr(sm.time, "sleep", poll)
+    gappy._watch_hotplug()
+
+    assert [t.target for t in _FakeThread.started] == [gappy._check_for_gaps]
+
+
+def test_closing_ganja_mid_reconnect_leaves_the_mic_off(gappy, monkeypatch):
+    monkeypatch.setattr(sm, "_record_second", lambda source: _second_of_mic("gapped voice"))
+    deactivate = gappy.deactivate
+
+    def close(device_id):
+        deactivate(device_id)
+        gappy._watching = False
+
+    monkeypatch.setattr(gappy, "deactivate", close)
+
+    _run_gap_check(gappy)
+
+    assert gappy._active_mics == {} and len(gappy.log) == 1

@@ -22,6 +22,9 @@ from array import array
 from collections import deque
 from collections.abc import Callable
 
+import numpy as np
+from flask_babel import _
+
 from ganja.lib.events import EventSystem
 from ganja.lib.get_platform import is_linux, is_windows
 from ganja.lib.preference_manager import PreferenceManager
@@ -73,6 +76,21 @@ _CAPTURE_POLL_SECONDS = 0.02
 _CAPTURE_LATENCY_MS = 10
 # Undelivered capture chunks kept per mic before the oldest go (a few seconds).
 _CAPTURE_BACKLOG_CHUNKS = 400
+
+# A mic's connection now and then comes up losing part of every buffer, until it
+# is opened afresh: checked once it, or the song's own recording, has settled,
+# and every so often after.
+_GAP_CHECK_DELAY_S = 3.0
+_GAP_CHECK_INTERVAL_S = 30.0
+_GAP_CHECK_SAMPLERATE = 48000
+# Silences this long, this often, are gaps: at the largest usual buffer (1024)
+# there are some 47 in the second recorded.
+_MIN_GAP_SAMPLES = 16
+_MIN_GAPS = 30
+# In one song (or one wait between songs): each cuts the mic out for a second.
+_MAX_RECONNECTS = 3
+# Long enough closed for the sound system to stop the mic itself.
+_RECONNECT_PAUSE_S = 1.0
 
 # Windows virtual/alias device names that duplicate real devices
 _VIRTUAL_INPUT_DEVICE_NAMES = {
@@ -286,6 +304,8 @@ class SoundManager:
         self._capture_sink: Callable[[str, bytes, int], None] | None = None
         self._capture_generation = 0
         self._taps: dict[str, _Tap] = {}
+        self._gap_checks: set[str] = set()
+        self._reconnects: dict[str, int] = {}
 
         if enabled and not self.available:
             logging.warning(
@@ -461,6 +481,8 @@ class SoundManager:
         # A mic plugged in mid-song joins the scoring straight away.
         if activated and self._capture_sink is not None:
             self._tap(device_id)
+        if activated:
+            self._start_gap_check(device_id)
         return activated
 
     def _activate_pactl(
@@ -676,13 +698,61 @@ class SoundManager:
             return
         starting = self._capture_sink is None
         self._capture_sink = sink
+        self._reconnects.clear()
         for device_id in list(self._active_mics):
             if device_id not in self._taps:
                 self._tap(device_id)
+            self._start_gap_check(device_id)
         if starting:
             threading.Thread(
                 target=self._deliver_capture, args=(self._capture_generation,), daemon=True
             ).start()
+
+    def _start_gap_check(self, device_id: str) -> None:
+        """Check a pactl mic in the background, unless a check is under way."""
+        active = self._active_mics.get(device_id)
+        if active is None or active.loopback_module_id is None:
+            return
+        if device_id not in self._gap_checks:
+            self._gap_checks.add(device_id)
+            threading.Thread(target=self._check_for_gaps, args=(device_id,), daemon=True).start()
+
+    def _check_for_gaps(self, device_id: str) -> None:
+        """Reconnect a mic whose connection loses part of every buffer.
+
+        The chopped-up voice crackles in the speakers and has no pitch to follow.
+        """
+        try:
+            while True:
+                time.sleep(_GAP_CHECK_DELAY_S)
+                active = self._active_mics.get(device_id)
+                if not self._watching or active is None:
+                    return
+                if not _has_buffer_gaps(_record_second(active.capture_source)):
+                    return
+                reconnects = self._reconnects.get(device_id, 0)
+                self._reconnects[device_id] = reconnects + 1
+                if reconnects >= _MAX_RECONNECTS:
+                    if reconnects == _MAX_RECONNECTS:
+                        self._warn_of_gaps(active.label)
+                    return
+                logging.warning(f"Mic has gaps in its sound; reconnecting: {active.label}")
+                self._reconnect(active)
+        finally:
+            self._gap_checks.discard(device_id)
+
+    def _warn_of_gaps(self, label: str) -> None:
+        # MSG: Warning shown when a microphone's sound keeps breaking up. %s is its name.
+        message = _("%s is breaking up. Try a higher Latency under Microphones in Settings.")
+        self._events.emit("notification", message % label, "warning")
+
+    def _reconnect(self, active: _ActiveMic) -> None:
+        self.deactivate(active.device_id)
+        time.sleep(_RECONNECT_PAUSE_S)
+        saved = self.load_settings().get(active.label, {})
+        # Ganja may have closed, or the mic been switched off, during the pause.
+        if self._watching and saved.get("enabled", False):
+            self.activate(active.device_id, saved.get("volume", 1.0))
 
     def _tap(self, device_id: str) -> None:
         active = self._active_mics[device_id]
@@ -758,10 +828,15 @@ class SoundManager:
                     logging.info(f"Auto-activated saved mic: {label}")
 
     def _watch_hotplug(self) -> None:
-        """Rescan when a device is added or removed."""
+        """Rescan when a device is added or removed, and check the mics for gaps."""
         last = _device_fingerprint()
+        gaps_checked_at = time.monotonic()
         while self._watching:
             time.sleep(_HOTPLUG_POLL_SECONDS)
+            if time.monotonic() - gaps_checked_at >= _GAP_CHECK_INTERVAL_S:
+                gaps_checked_at = time.monotonic()
+                for device_id in list(self._active_mics):
+                    self._start_gap_check(device_id)
             current = _device_fingerprint()
             if current == last or current is None or not self._watching:
                 continue
@@ -848,6 +923,49 @@ def _read_capture(tap: _Tap) -> None:
     """Collect a parec recording, as it comes, until it is stopped."""
     while chunk := tap.process.stdout.read1(_CAPTURE_SAMPLERATE // 10):
         tap.chunks.append(chunk)
+
+
+def _record_second(source: str) -> np.ndarray:
+    """A second of a pactl source's sound, as int16 samples; empty if it cannot be had."""
+    command = [
+        "parec",
+        f"--device={source}",
+        "--raw",
+        "--format=s16le",
+        f"--rate={_GAP_CHECK_SAMPLERATE}",
+        "--channels=1",
+        # Large, so that listening in does not itself shrink the sound card's buffer.
+        "--latency-msec=100",
+    ]
+    try:
+        with subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        ) as process:
+            pcm = process.stdout.read(_GAP_CHECK_SAMPLERATE * 2)
+            process.terminate()
+    except OSError as e:
+        logging.warning(f"Cannot check {source} for gaps: {e}")
+        return np.empty(0, dtype=np.int16)
+    return np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype=np.int16)
+
+
+def _has_buffer_gaps(samples: np.ndarray) -> bool:
+    """Whether sound drops to pure silence once in every audio buffer.
+
+    Buffers are a power of two long. Mains hum on a quiet mic is as regular, and
+    a noise gate or a muted mic as silent, but none of them keeps that beat.
+    """
+    silent = np.concatenate(([False], samples == 0, [False]))
+    edges = np.flatnonzero(np.diff(silent))
+    starts, ends = edges[::2], edges[1::2]
+    gaps = starts[ends - starts >= _MIN_GAP_SAMPLES]
+    if len(gaps) < _MIN_GAPS:
+        return False
+    spacing = np.diff(gaps)
+    typical = float(np.median(spacing))
+    buffer = 2 ** round(np.log2(typical))
+    regular = np.mean(np.abs(spacing - typical) <= 0.1 * typical)
+    return abs(typical - buffer) <= 0.02 * buffer and bool(regular >= 0.8)
 
 
 def _set_sink_input_volume(sink_input: str | None, volume: float) -> None:
