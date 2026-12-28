@@ -72,6 +72,22 @@ class TestPickEntry:
 
         assert lyrics.pick_entry(results, "夜に駆ける - YOASOBI", 270)["duration"] == 268.0
 
+    def test_a_few_lines_in_another_script_give_way_to_an_entry_without(self):
+        """Most singers of "Bohemian Rhapsody" cannot read its "Bismillah" in Arabic."""
+        english = "".join(f"[00:{second}.00]Is this the real life?\n" for second in range(10, 30))
+        arabic = _entry("Song", "Queen", 262.0, english + "[01:00.00]\u0628\u0633\u0645")
+        latin = _entry("Song", "Queen", 263.0, english + "[01:00.00]Bismillah")
+        other_cut = _entry("Song", "Queen", 300.0, latin["syncedLyrics"])
+
+        assert lyrics.pick_entry([arabic, latin], "Queen - Song", 262) is latin
+        assert lyrics.pick_entry([arabic, other_cut], "Queen - Song", 262) is arabic
+
+    def test_a_song_sung_in_two_scripts_is_no_misfit(self):
+        both = _entry("Song", lrc="[00:01.00]Baby\n[00:02.00]\uc0ac\ub791\ud574")
+        english = _entry("Song", duration=263.0, lrc="[00:01.00]Baby\n[00:02.00]I love you")
+
+        assert lyrics.pick_entry([both, english], "Song - YOASOBI", 262) is both
+
     def test_a_different_song_is_no_match(self):
         assert lyrics.pick_entry([_entry("アイドル")], "夜に駆ける - YOASOBI", None) is None
 
