@@ -131,6 +131,8 @@ class TestChangePreferencesValidation:
             ("volume", "loud"),
             ("autoplay", "1"),
             ("limit_user_songs_by", "True"),
+            ("volume", "5"),
+            ("browse_results_per_page", "0"),
         ],
     )
     def test_a_bad_setting_is_refused(self, client, route_mocks, pref, val):

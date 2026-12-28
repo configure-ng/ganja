@@ -28,6 +28,12 @@
 				let startVal = $(this).attr("data-start-value");
 				let $this = $(this);
 
+				// A number typed past the ends of its range goes to the nearer end.
+				// An emptied one gets back what it held.
+				if (this.type === "number") {
+					val = val === "" ? startVal : Math.max(this.min, Math.min(this.max, val));
+					$this.val(val);
+				}
 				if (val == startVal) return;
 
 				let timeoutId = setTimeout(function() {

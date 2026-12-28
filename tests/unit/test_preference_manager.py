@@ -736,3 +736,23 @@ def test_reset_all_preserves_other_sections(temp_config_file):
 
     # Admin section should survive the reset
     assert prefs.get("db_path", section="ADMIN") == "/data/db.sqlite"
+
+
+@pytest.mark.parametrize(
+    "name, section", [("genius_token", "USERPREFERENCES"), ("secret_key", "SECRETS")]
+)
+def test_secrets_are_kept_out_of_the_log(tmp_path, caplog, name, section):
+    """A log gets pasted into bug reports."""
+    preferences = PreferenceManager(config_file_path=str(tmp_path / "config.ini"))
+
+    with caplog.at_level("DEBUG"):
+        preferences.set(name, "s3cret", section=section)
+
+    assert name in caplog.text and "s3cret" not in caplog.text
+
+
+def test_every_number_has_a_range_that_holds_its_default():
+    numbers = {k: v for k, v in PreferenceManager.DEFAULTS.items() if type(v) in (int, float)}
+
+    assert numbers.keys() == PreferenceManager.RANGES.keys()
+    assert all(low <= numbers[k] <= high for k, (low, high) in PreferenceManager.RANGES.items())

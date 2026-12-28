@@ -373,11 +373,20 @@ summary {
   gap: 12px;
 }
 .page-title h1 {
-  min-width: 0;
+  min-width: min-content;
   font-size: clamp(1.8rem, 1.5rem + 1.6vw, 2.5rem);
   font-weight: 750;
   letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+@media (max-width: 767px) {
+  .page-title {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .page-title > .button {
+    padding-inline: 8px;
+  }
 }
 .page-head .subtitle {
   margin-top: 2px;

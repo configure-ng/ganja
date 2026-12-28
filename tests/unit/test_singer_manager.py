@@ -452,15 +452,15 @@ class TestRename:
 class TestRosterMergeDelete:
     @pytest.fixture
     def add_play(self, db, singers):
-        """Record a completed play for a name, creating its singer row."""
+        """Record a play for a name, sung through unless told, creating its singer row."""
         session_id = db.execute("INSERT INTO sessions (uuid) VALUES ('s1')").lastrowid
 
-        def _add(name, title="A Song"):
+        def _add(name, title="A Song", completed=1):
             singer_id = singers.get_or_create(name)
             db.execute(
-                "INSERT INTO plays (session_id, song_title, performer, singer_id) "
-                "VALUES (?, ?, ?, ?)",
-                (session_id, title, name, singer_id),
+                "INSERT INTO plays (session_id, song_title, performer, singer_id, completed) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (session_id, title, name, singer_id, completed),
             )
             return singer_id
 
@@ -482,6 +482,7 @@ class TestRosterMergeDelete:
 
     def test_roster_reports_counts_and_merge_status(self, singers, add_play):
         add_play("Dvae")
+        add_play("Dvae", completed=0)  # skipped: on record, but counted nowhere
         singers.get_or_create("Dave")
         singers.merge("Dvae", "Dave")
         roster = {r["name"]: r for r in singers.get_roster()}

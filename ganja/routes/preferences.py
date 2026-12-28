@@ -29,14 +29,19 @@ class ChangePreferenceForm(Schema):
     def check_value(self, data, **kwargs):
         """A setting is read as the kind of value its default is, so it must be one.
 
-        A volume of "loud" would otherwise be stored and break playback.
+        A volume of "loud", or of 500, would otherwise be stored and break playback.
         """
         default = PreferenceManager.DEFAULTS.get(data["pref"])
         value = PreferenceManager.convert_value(data["val"])
         if isinstance(default, bool):
             valid = isinstance(value, bool)
         elif isinstance(default, (int, float)):
-            valid = isinstance(value, (int, float)) and not isinstance(value, bool)
+            low, high = PreferenceManager.RANGES[data["pref"]]
+            valid = (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and low <= value <= high
+            )
         else:
             valid = True
         if not valid:

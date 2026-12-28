@@ -69,6 +69,21 @@ class PreferenceManager:
         "suggestion_name_order": "artist_title",
     }
 
+    # What the numbers may be. Past these something breaks: a TV refuses to play at
+    # a volume over 1, and no page of songs can hold none of them.
+    RANGES = {
+        "splash_delay": (0, 99),
+        "volume": (0, 1),
+        "buffer_size": (0, 9999),
+        "screensaver_timeout": (0, 999),
+        "bg_music_volume": (0, 1),
+        "guide_vocals": (0, 1),
+        "limit_user_songs_by": (0, 99),
+        "avsync": (-10, 10),
+        "browse_results_per_page": (1, 9999),
+        "splash_scale": (0.5, 4),
+    }
+
     # Kept out of logs and never broadcast to the room's screens.
     SECRETS = frozenset({"genius_token"})
 
@@ -137,7 +152,8 @@ class PreferenceManager:
 
         Returns (success, message) tuple.
         """
-        shown = "<hidden>" if preference in self.SECRETS else val
+        secret = preference in self.SECRETS or section != "USERPREFERENCES"
+        shown = "<hidden>" if secret else val
         logging.debug(f"Changing preference [{section}] << {preference} >> to {shown}")
         try:
             # Read existing config to preserve other preferences

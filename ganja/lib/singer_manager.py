@@ -299,7 +299,7 @@ class SingerManager:
     # ------------------------------------------------------------------
 
     def get_roster(self) -> list[dict]:
-        """Every singer with play count, added date and merge status, for the admin page.
+        """Every singer with count of songs sung through, added date and merge status, for the admin page.
 
         Named columns, never SELECT *, so secret_hash never leaves the database.
         A tombstone carries the surviving name to show "merged into Dave".
@@ -313,7 +313,7 @@ class SingerManager:
                    -- Stored UTC, shown wall-clock, converted here in SQL.
                    datetime(s.created_at, 'localtime') AS added
             FROM singers s
-            LEFT JOIN plays p ON p.singer_id = s.id
+            LEFT JOIN plays p ON p.singer_id = s.id AND p.completed = 1
             LEFT JOIN singers surv ON surv.id = s.merged_into
             GROUP BY s.id
             ORDER BY s.name COLLATE NOCASE
