@@ -142,6 +142,22 @@ class TestSnapRepair:
         assert stats["n_snapped"] == 0
         assert out[5] is objs[5]
 
+    def test_first_word_starting_in_the_pause_before_its_line_leaves_the_others(self):
+        """Dust in the Wind: "Dust" aligned from the end of the line before, and
+        the whole line moved for it, its other words into silence."""
+        lines, objs, transcribe, cues = _anchor_song(lead_s=0.0)
+        for lid, start in ((4, 50.0), (5, 72.0)):
+            lines.append("dust in the wind")
+            objs.append(_placed_obj(lid, lines[lid], start))
+            transcribe += objs[lid]["words"]
+            cues[lid] = (start, start + 5.0)
+        early = objs[5]["words"][0]
+        objs[5]["words"] = [early | {"start": 69.4}, *objs[5]["words"][1:]]
+        objs[5]["start"] = 69.4
+        out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
+        assert stats["n_snapped"] == 0
+        assert out[5] is objs[5]
+
     def test_chorus_heard_in_both_places_goes_where_its_cue_says(self):
         lines, objs, transcribe, cues = _anchor_song(lead_s=1.5)
         chorus = "country roads take me home"
