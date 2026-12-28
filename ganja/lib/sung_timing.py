@@ -96,6 +96,10 @@ def _fit_word(
         # Ended in silence: it ended where the singing stopped.
         stopped = [b for _, b in stretches if b <= end]
         if stopped and stopped[-1] > start:
+            resumes = any(end < a <= end + _PAUSE_S for a, _ in stretches)
+            if resumes and end - stopped[-1] >= _STRAY_S:
+                # Too short to have a note, it leads into the singing after the pause.
+                return end - _PAUSE_S, end
             end = stopped[-1]
     # Singing resumes inside the word: what came before the pause was the word before.
     resumed = [a for a, _ in stretches if start < a < end]

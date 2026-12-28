@@ -71,6 +71,20 @@ def test_two_lines_put_on_the_same_singing_take_turns():
     assert _timings(yeah) == [("Ooh,", 6.6, 6.66), ("yeah", 6.66, 7.52)]
 
 
+def test_a_short_word_leading_into_the_singing_after_a_pause_stays_there():
+    """Free Bird's "But", sung just before its first note, was put on the end of
+    the line before, four seconds early."""
+    notes = [Note(96.0, 1.36, 50.0), Note(101.8, 1.6, 60.0)]
+    before = _line(("see", 96.55, 96.9))
+    line = _line(("But", 96.91, 101.67), ("if", 101.67, 102.15))
+
+    fit_to_singing([before, line], notes)
+
+    assert _timings(before) == [("see", 96.55, 97.36)]
+    assert _timings(line)[0] == ("But", 101.37, 101.67)
+    assert line["start"] == pytest.approx(101.37)
+
+
 def _silent(*silences):
     return lambda start, end: not any(a <= start and end <= b for a, b in silences)
 
