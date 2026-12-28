@@ -228,6 +228,7 @@ def browse():
         "admin": admin,
         # Whether songs can be made karaoke from here, and those that already are.
         "can_process": can_process,
+        "song_seconds": k.db.get_duration,
         "karaoke_paths": k.db.get_karaoke_paths() if can_process else set(),
         "current_url": current_url,
         "view": "favourites" if in_favourites else ("folders" if in_folders else ""),

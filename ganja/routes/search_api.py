@@ -8,6 +8,7 @@ from marshmallow import Schema, ValidationError, fields, validate, validates_sch
 from ganja.lib.auth import public
 from ganja.lib.current_app import get_karaoke_instance
 from ganja.lib.lrclib import search_lrclib
+from ganja.lib.lyrics import pick_entry
 from ganja.lib.youtube_dl import canonical_youtube_url, get_stream_url
 from ganja.routes.singers_api import clean_singer_name
 
@@ -40,6 +41,11 @@ class LyricsQuery(Schema):
         required=True,
         validate=validate.Length(min=1, max=200),
         metadata={"description": "Song title and artist to find lyrics for"},
+    )
+    seconds = fields.Integer(
+        load_default=None,
+        validate=validate.Range(min=1),
+        metadata={"description": "The video's length, to tell which match is closest"},
     )
 
 
@@ -97,8 +103,15 @@ def preview(query):
 @public
 @search_api_bp.arguments(LyricsQuery, location="query")
 def search_lyrics(query):
-    """Songs in the LRCLIB lyrics database matching a query."""
-    hits = search_lrclib(query["q"])[:_LYRICS_HITS]
+    """Songs in the LRCLIB lyrics database matching a query.
+
+    With the video's length, the one Ganja would choose by itself comes first,
+    marked closest. Without it the choice made once the video is here may differ.
+    """
+    hits = search_lrclib(query["q"])
+    closest = pick_entry(hits, query["q"], query["seconds"]) if query["seconds"] else None
+    if closest is not None:
+        hits = [closest] + [h for h in hits if h is not closest]
     return jsonify(
         [
             {
@@ -106,8 +119,9 @@ def search_lyrics(query):
                 "title": h["trackName"],
                 "artist": h["artistName"],
                 "duration": h.get("duration"),
+                "closest": h is closest,
             }
-            for h in hits
+            for h in hits[:_LYRICS_HITS]
         ]
     )
 

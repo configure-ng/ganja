@@ -8,6 +8,7 @@ from flask_smorest import Blueprint
 
 from ganja.lib.auth import public
 from ganja.lib.current_app import get_karaoke_instance, get_site_name
+from ganja.lib.lyrics import duration_seconds
 from ganja.lib.metadata_parser import regex_tidy
 from ganja.lib.youtube_dl import get_search_results
 
@@ -51,6 +52,7 @@ def search():
         library_matches=library_matches,
         # What the lyrics search starts from: the video title less its noise.
         song_name=regex_tidy,
+        duration_seconds=duration_seconds,
         # Downloads are offered made karaoke only with the AI add-on.
         karaoke_available=k.processing_manager.available,
     )

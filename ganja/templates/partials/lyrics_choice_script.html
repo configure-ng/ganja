@@ -3,6 +3,41 @@
 	(function () {
 		// Only the latest search's answer is shown.
 		let lyricsSearchId = 0;
+		// The length of the video the lyrics are for, null if unknown.
+		let videoSeconds = null;
+
+		function clock(seconds) {
+			seconds = Math.round(seconds);
+			return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+		}
+
+		function lyricsHit(hit) {
+			const $title = $("<strong>").text(hit.title);
+			if (hit.closest) {
+				// {# MSG: Tag on the lyrics database match which best fits the video. #}
+				$title.append(" ", $("<span class='tag is-warning'>").text({{ _("Closest match") | tojson }}));
+			}
+			return $("<button type='button' class='choice'>")
+				.data("hit", hit)
+				.append($("<span class='choice-text'>").append($title, $("<span class='hint'>").text(hit.artist)))
+				.append($("<span class='hint'>").text(hit.duration ? clock(hit.duration) : ""));
+		}
+
+		// The closest match is listed first, with the others folded away under it.
+		function listLyrics($hits, found) {
+			const others = found.filter(function (hit) { return !hit.closest; });
+			const closest = found.find(function (hit) { return hit.closest; });
+			if (!closest) {
+				$hits.append(others.map(lyricsHit));
+				return;
+			}
+			$hits.append(lyricsHit(closest));
+			if (!others.length) return;
+			$("<details>")
+				// {# MSG: Heading which unfolds the other matches in the lyrics database. #}
+				.append($("<summary>").text({{ _("More options") | tojson }}), others.map(lyricsHit))
+				.appendTo($hits);
+		}
 
 		function searchLyrics() {
 			const query = $("#lyrics-query").val().trim();
@@ -13,22 +48,11 @@
 			const say = function (text) {
 				$hits.append($("<p class='hint'>").text(text));
 			};
-			$.get("{{ url_for('search_api.search_lyrics') }}", { q: query }).done(function (found) {
+			$.get("{{ url_for('search_api.search_lyrics') }}", Object.assign({ q: query }, videoSeconds && { seconds: videoSeconds })).done(function (found) {
 				if (searchId !== lyricsSearchId) return;
 				// {# MSG: Shown when the lyrics database has no match for a search. #}
 				if (!found.length) say({{ _("No lyrics found. Try just the title and the artist.") | tojson }});
-				found.forEach(function (hit) {
-					const seconds = Math.round(hit.duration || 0);
-					const length = seconds ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "";
-					$("<button type='button' class='choice'>")
-						.data("hit", hit)
-						.append($("<span class='choice-text'>").append(
-							$("<strong>").text(hit.title),
-							$("<span class='hint'>").text(hit.artist)
-						))
-						.append($("<span class='hint'>").text(length))
-						.appendTo($hits);
-				});
+				listLyrics($hits, found);
 			}).fail(function () {
 				if (searchId !== lyricsSearchId) return;
 				// {# MSG: Shown when the lyrics database could not be searched. #}
@@ -65,9 +89,15 @@
 		// includes lyrics_choice.html. Resolves to the options /api/download and
 		// /api/processing/make_karaoke take (genius_id only where the page has
 		// Genius), and the song picked if one was. The dialog closes itself, and
-		// takes off the .lyrics handlers.
-		window.chooseLyrics = function ($modal, songName) {
+		// takes off the .lyrics handlers. seconds is the video's length, if known.
+		window.chooseLyrics = function ($modal, songName, seconds) {
 			const d = $.Deferred();
+			videoSeconds = seconds || null;
+			// {# MSG: Shown above the lyrics database's matches, to compare their lengths with. {length} is like 3:26. #}
+			const lengthText = {{ _("Your video is {length} long.") | tojson }};
+			$("#lyrics-length")
+				.toggleClass("is-hidden", !videoSeconds)
+				.text(videoSeconds ? lengthText.replace("{length}", clock(videoSeconds)) : "");
 			$("#lyrics-query").val(songName);
 			$modal.off(".lyrics");
 			$modal.on("click.lyrics", "#lyrics-auto", function () { d.resolve({}); });

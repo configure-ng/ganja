@@ -40,7 +40,7 @@
 				};
 				$("#karaoke-title").text($("#song-options-title").text());
 				$modal.on("click.karaokeclose", ".delete, .modal-background", close);
-				window.chooseLyrics($modal, $("#song-options-title").text()).done(function (lyrics) {
+				window.chooseLyrics($modal, $("#song-options-title").text(), Number($options.data("trigger").attr("data-seconds"))).done(function (lyrics) {
 					close();
 					// {# MSG: Notification when a song could not be made karaoke, or processed again. #}
 					const failed = {{ _("Could not process the song") | tojson }};

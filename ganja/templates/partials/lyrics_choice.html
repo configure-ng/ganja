@@ -1,6 +1,19 @@
 {# Where a song's lyrics come from, for a dialog to include. lyrics_choice_script.html works it. #}
 {# MSG: Heading of the choice of where the lyrics of a song being made karaoke come from. #}
 <h3 class="space-below">{% trans %}Where should the lyrics come from?{% endtrans %}</h3>
+<button id="lyrics-auto" class="choice">
+	<span class="icon"><i class="ph ph-magic-wand"></i></span>
+	<span class="choice-text">
+		{# MSG: Choice of letting Ganja find a song's lyrics by itself. #}
+		<strong>
+			{% trans %}Choose for me{% endtrans %}
+			{# MSG: Tag on the choice which suits most people. #}
+			<span class="tag is-warning">{% trans %}Recommended{% endtrans %}</span>
+		</strong>
+		{# MSG: Help text under the choice of letting Ganja find the lyrics. #}
+		<span class="hint">{% trans %}The best lyrics found, or written down from the singing if there are none.{% endtrans %}</span>
+	</span>
+</button>
 <button id="lyrics-captions" class="choice">
 	<span class="icon"><i class="ph ph-closed-captioning"></i></span>
 	<span class="choice-text">
@@ -10,17 +23,9 @@
 		<span class="hint">{% trans %}Made from the video's subtitles, or YouTube's automatic ones if it has none.{% endtrans %}</span>
 	</span>
 </button>
-<button id="lyrics-auto" class="choice">
-	<span class="icon"><i class="ph ph-magic-wand"></i></span>
-	<span class="choice-text">
-		{# MSG: Choice of letting Ganja find a song's lyrics by itself. #}
-		<strong>{% trans %}Choose for me{% endtrans %}</strong>
-		{# MSG: Help text under the choice of letting Ganja find the lyrics. #}
-		<span class="hint">{% trans %}The best lyrics found, or written down from the singing if there are none.{% endtrans %}</span>
-	</span>
-</button>
 {# MSG: Label of the search for a song's lyrics in an online lyrics database. #}
 <label class="label" for="lyrics-query">{% trans %}Lyrics database{% endtrans %}</label>
+<p id="lyrics-length" class="hint space-below"></p>
 <div class="search-box space-below">
 	<div class="control">
 		{# MSG: Placeholder of the lyrics database search box. #}

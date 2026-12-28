@@ -72,11 +72,17 @@
 			return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 		}
 
+		// A video's length in seconds, null if unknown.
+		function videoSeconds(chosen) {
+			const length = /^(\d+):(\d+)$/.exec(chosen.duration);
+			return length && length[1] * 60 + Number(length[2]);
+		}
+
 		// Seconds between a video's length and its lyrics' recording's, null if unknown.
 		function lengthGap(lyrics, chosen) {
-			const length = /^(\d+):(\d+)$/.exec(chosen.duration);
-			if (!length || !lyrics.duration) return null;
-			return Math.round(Math.abs(lyrics.duration - length[1] * 60 - length[2]));
+			const seconds = videoSeconds(chosen);
+			if (!seconds || !lyrics.duration) return null;
+			return Math.round(Math.abs(lyrics.duration - seconds));
 		}
 
 		function wantsKaraoke(song) {
@@ -184,7 +190,7 @@
 			const close = function () { $modal.removeClass("is-active").off(".lyrics .import"); };
 			$("#lyrics-modal-title").text(listedName(row.song));
 			$modal.on("click.import", ".delete, .modal-background", close);
-			window.chooseLyrics($modal, row.found.query).done(function (choice, hit) {
+			window.chooseLyrics($modal, row.found.query, videoSeconds(video(row))).done(function (choice, hit) {
 				close();
 				if (hit) row.picked = { lrclib_id: choice.lrclib_id, genius_id: choice.genius_id, match: hit };
 				else if (choice.lyrics_source) row.picked = { lyrics: choice.lyrics_source };

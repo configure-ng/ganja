@@ -326,4 +326,22 @@ class TestAsIsOrKaraoke:
 
         resp = api_client.get("/api/search_lyrics?q=song")
 
-        assert resp.get_json() == [{"id": 7, "title": "Song", "artist": "A", "duration": 200.0}]
+        assert resp.get_json() == [
+            {"id": 7, "title": "Song", "artist": "A", "duration": 200.0, "closest": False}
+        ]
+
+    @patch("ganja.routes.search_api.search_lrclib")
+    def test_the_lyrics_ganja_would_choose_come_first(self, mock_search, api_client):
+        # Past the ten listed, so it must be picked from every match.
+        lengths = [260.0 + i for i in range(12)] + [206.0]
+        mock_search.return_value = [
+            {"id": i, "trackName": "Dust in the Wind", "artistName": "Kansas", "duration": length}
+            for i, length in enumerate(lengths)
+        ]
+
+        hits = api_client.get(
+            "/api/search_lyrics?q=Kansas - Dust in the Wind&seconds=207"
+        ).get_json()
+
+        assert [h["id"] for h in hits] == [12, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+        assert [h["closest"] for h in hits] == [True] + [False] * 9

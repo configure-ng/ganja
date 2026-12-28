@@ -46,6 +46,7 @@
 			data-export-url="{{url_for('sharing.export_song')}}?song={{encoded}}"
 			data-delete-url="{{url_for('files.delete_file')}}?song={{encoded}}&referrer={{url_escape(current_url)}}"{% endif %}
 			{% if can_process %}
+			data-seconds="{{ song_seconds(song) or '' }}"
 			{# MSG: Row-options menu items, admin only: make a karaoke song again, or make a song played as is karaoke. #}
 			data-karaoke-label="{% if song in karaoke_paths %}{{ _('Reprocess') | forceescape }}{% else %}{{ _('Make karaoke') | forceescape }}{% endif %}"
 			{% endif %}

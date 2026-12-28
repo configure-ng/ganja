@@ -10,7 +10,7 @@
 			const $btn = $(this);
 			$(".direct-download").attr("disabled", true);
 			$btn.addClass("is-loading");
-			requestDownload(url, "", "", Boolean(this.dataset.queue), function (accepted) {
+			requestDownload(url, "", "", null, Boolean(this.dataset.queue), function (accepted) {
 				$btn.removeClass("is-loading");
 				if (accepted) {
 					// Clearing the box leaves both buttons disabled via the input handler,
@@ -97,7 +97,7 @@
 		// song's lyrics come from: asked each time, as they differ by song.
 		// Without the AI add-on a song can only be kept as is. Resolves to the
 		// download's options; rejects when the dialog is dismissed.
-		function chooseVersion(songName) {
+		function chooseVersion(songName, seconds) {
 			const d = $.Deferred();
 			if (!{{ karaoke_available | tojson }}) {
 				return d.resolve({ karaoke: false });
@@ -117,7 +117,7 @@
 			$modal.on("click.version", "#version-as-is", function () { close({ karaoke: false }); });
 			$modal.on("click.version", "#version-karaoke", function () {
 				showLyricsStep(true);
-				window.chooseLyrics($modal, songName).done(function (lyrics) {
+				window.chooseLyrics($modal, songName, seconds).done(function (lyrics) {
 					close(Object.assign({ karaoke: true }, lyrics));
 				});
 			});
@@ -129,9 +129,9 @@
 		// This POST only hands the song to the download worker, which runs yt-dlp
 		// afterwards, so no caller may report that the file has arrived. Completion
 		// comes back later on the song_downloaded socket event.
-		function requestDownload(songUrl, songTitle, songName, addToQueue, onSettled) {
+		function requestDownload(songUrl, songTitle, songName, seconds, addToQueue, onSettled) {
 			resolveSinger().done(function (name) {
-				chooseVersion(songName).done(function (version) {
+				chooseVersion(songName, seconds).done(function (version) {
 					$.ajax({
 						url: "{{ url_for('search_api.download') }}",
 						type: "POST",
@@ -207,6 +207,7 @@
 				item.getAttribute("value"),
 				item.getAttribute("data-ytTitle"),
 				item.getAttribute("data-song-name"),
+				Number(item.getAttribute("data-seconds")),
 				Boolean(this.dataset.queue),
 				function (accepted) {
 					if (!accepted) {
@@ -466,7 +467,7 @@
 		<ul id="search-results" class="search_result_items">
 			{% for result in search_results %}
 			{% set local_path = library_matches.get(result.video_id) %}
-			<li data-ytID="{{result.video_id}}" data-ytTitle="{{result.title}}" data-song-name="{{ song_name(result.title) }}" value="{{result.url}}" data-index="{{loop.index0}}">
+			<li data-ytID="{{result.video_id}}" data-ytTitle="{{result.title}}" data-song-name="{{ song_name(result.title) }}" data-seconds="{{ duration_seconds(result.duration) or '' }}" value="{{result.url}}" data-index="{{loop.index0}}">
 				<div class="img-wrapper" data-url="{{result.url}}">
 					<div class="img-frame">
 						<img src="https://img.youtube.com/vi/{{result.video_id}}/mqdefault.jpg" />
