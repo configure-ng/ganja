@@ -1841,15 +1841,8 @@ th.is-sorted {
   min-height: 58px;
   padding: 10px 0;
 }
-/* The button keeps the right edge however many lines the tags take. */
-.task:has(> .button) {
-  padding-right: 50px;
-}
-.task > .button {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  translate: 0 -50%;
+.task > .buttons {
+  margin-left: auto;
 }
 .task + .task {
   border-top: 1px solid var(--line);
@@ -1859,6 +1852,9 @@ th.is-sorted {
   min-width: 0;
   font-weight: 550;
   overflow-wrap: anywhere;
+}
+.task-error {
+  flex-basis: 100%;
 }
 #active-box {
   background: var(--raised);

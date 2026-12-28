@@ -109,7 +109,7 @@ class TestInit:
 
     def test_user_version(self, db):
         ver = db._conn.execute("PRAGMA user_version").fetchone()[0]
-        assert ver == 10
+        assert ver == 11
 
     def test_fresh_schema_has_the_new_v2_columns(self, db):
         assert _NEW_IN_V2 <= _song_columns(db._conn)
@@ -196,7 +196,7 @@ class TestSchemaV2Migration:
         db = KaraokeDatabase(legacy_db_path)
         ver = db._conn.execute("PRAGMA user_version").fetchone()[0]
         db.close()
-        assert ver == 10
+        assert ver == 11
 
     def test_existing_row_survives_with_nulls_in_the_new_columns(self, legacy_db_path):
         db = KaraokeDatabase(legacy_db_path)
@@ -345,7 +345,7 @@ class TestSchemaV3Migration:
         songs = {r[1] for r in db._conn.execute("PRAGMA table_info(songs)").fetchall()}
         version = db._conn.execute("PRAGMA user_version").fetchone()[0]
         db.close()
-        assert {"lyrics", "chart", "processing_status"} <= songs and version == 10
+        assert {"lyrics", "chart", "processing_status"} <= songs and version == 11
 
     def test_merged_into_references_a_singer(self, v2_db_path):
         db = KaraokeDatabase(v2_db_path)
@@ -846,3 +846,21 @@ def test_charts_made_the_old_way_are_made_again(tmp_path):
 
     assert db.get_chart("/made.mp4")["status"] is None
     assert db.get_chart("/none.mp4")["status"] == "missing"
+
+
+def test_songs_left_as_done_without_lyrics_are_processed_again(tmp_path):
+    path = str(tmp_path / "v10.db")
+    db = KaraokeDatabase(path)
+    songs = ("/silent.mp4", "/sung.mp4")
+    db.insert_songs([{"file_path": p, "youtube_id": None, "format": "mp4"} for p in songs])
+    for song in songs:
+        db.set_processing_status(song, "ready")
+    db.set_lyrics("/sung.mp4", '{"lines": []}')
+    db._conn.execute("ALTER TABLE songs DROP COLUMN processing_problem")
+    db._conn.execute("PRAGMA user_version = 10")
+    db.close()
+
+    db = KaraokeDatabase(path)
+
+    assert [db.get_processing_status(song) for song in songs] == [None, "ready"]
+    assert db.get_processing_problem("/sung.mp4") is None

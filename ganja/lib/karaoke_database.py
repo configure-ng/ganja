@@ -7,7 +7,7 @@ import threading
 from ganja.lib.get_platform import get_data_directory
 
 # Bump when the schema changes and add a branch to _migrate().
-_SCHEMA_VERSION = 10
+_SCHEMA_VERSION = 11
 
 # Columns added since 1.20.0: (the version that added it, table, column, type).
 _MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
@@ -37,6 +37,7 @@ _MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
     (7, "songs", "karaoke", "INTEGER NOT NULL DEFAULT 0"),
     (8, "plays", "score", "INTEGER"),
     (8, "plays", "score_details", "TEXT"),
+    (11, "songs", "processing_problem", "TEXT"),
 )
 
 _SCHEMA = """
@@ -94,6 +95,8 @@ CREATE TABLE IF NOT EXISTS songs (
     -- separated out and it plays without them), 'instrumental' (it had no
     -- lead vocals), 'failed' or 'cancelled'; NULL until processed.
     processing_status TEXT,
+    -- What stopped it, if anything did (processing_problem.py).
+    processing_problem TEXT,
     -- 1 for a song picked to be made karaoke: only these get lyrics, a note
     -- chart and the pipeline, and play on a plain background. 0 plays as is.
     karaoke INTEGER NOT NULL DEFAULT 0,
@@ -308,6 +311,13 @@ class KaraokeDatabase:
                 # slides as notes: made again, in the background.
                 self._conn.execute(
                     "UPDATE songs SET chart_status = NULL WHERE chart_status = 'found'"
+                )
+            if from_version < 11 and "processing_status" in self._columns("songs"):
+                # Songs once left as done with no lyrics are processed again,
+                # to get them or to say why not.
+                self._conn.execute(
+                    "UPDATE songs SET processing_status = NULL"
+                    " WHERE processing_status = 'ready' AND lyrics IS NULL"
                 )
 
     def _columns(self, table: str) -> set[str]:
@@ -606,11 +616,24 @@ class KaraokeDatabase:
             ).fetchone()
         return row[0] if row else None
 
-    def set_processing_status(self, file_path: str, status: str | None) -> None:
+    def set_processing_status(
+        self, file_path: str, status: str | None, problem: str | None = None
+    ) -> None:
+        """Store where the pipeline is with a song, and what stopped it if anything did."""
         with self._lock, self._conn:
             self._conn.execute(
-                "UPDATE songs SET processing_status = ? WHERE file_path = ?", (status, file_path)
+                "UPDATE songs SET processing_status = ?, processing_problem = ?"
+                " WHERE file_path = ?",
+                (status, problem, file_path),
             )
+
+    def get_processing_problem(self, file_path: str) -> str | None:
+        """What stopped a song from being made karaoke; None if nothing did."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT processing_problem FROM songs WHERE file_path = ?", (file_path,)
+            ).fetchone()
+        return row[0] if row else None
 
     def set_duration(self, file_path: str, seconds: float) -> None:
         """Store a duration in whole seconds, only if the row has none yet.

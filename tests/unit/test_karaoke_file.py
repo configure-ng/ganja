@@ -1,6 +1,7 @@
 """Tests for karaoke files: a real MP4 written and read back, and kept in step with the library."""
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -275,6 +276,19 @@ def test_a_file_from_another_player_brings_its_lyrics(tmp_path, song):
     assert (first["t"], first["text"]) == (1.5, "Hello big world")
     assert first["words"][0] == [1.5, 1.9, "Hello"]
     assert other.db.get_chart(song)["status"] is None  # made here, from its vocals
+
+
+def test_a_file_without_lyrics_is_not_done_yet(tmp_path, song):
+    _packed(song)
+    contents = karaoke_file.read(song)
+    contents.lyrics = None
+    karaoke_file.retag(song, contents, song + ".part")
+    os.replace(song + ".part", song)
+    other = _Library(tmp_path, song)
+
+    other.files.adopt([song])
+
+    assert other.db.get_processing_status(song) is None
 
 
 def test_an_ordinary_video_is_not_adopted(tmp_path, song):

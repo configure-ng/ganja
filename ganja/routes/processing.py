@@ -55,7 +55,12 @@ def status():
     )
     progress["downloading"] = k.download_manager.karaoke_downloads()
     progress["incomplete"] = [
-        {"song": song, "title": k.song_manager.display_name_from_path(song), "missing": missing}
+        {
+            "song": song,
+            "title": k.song_manager.display_name_from_path(song),
+            "missing": missing,
+            "error": k.processing_manager.explanation(song),
+        }
         for song, missing in k.incomplete_songs().items()
     ]
     progress["genius"] = bool(k.preferences.get_or_default("genius_token"))

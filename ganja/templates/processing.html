@@ -128,11 +128,13 @@
 			.done(loadStatus);
 	}
 
-	function songRow(title, tags, buttons) {
+	// The error, if any, says in a line of its own why the song failed.
+	function songRow(title, tags, buttons, error) {
 		var $row = $("<div class='task'>");
 		$row.append($("<span class='task-title'>").text(title));
 		tags.forEach(function (t) { $row.append(t); });
-		buttons.forEach(function (b) { $row.append(b); });
+		if (buttons.length) $row.append($("<div class='buttons'>").append(buttons));
+		if (error) $row.append($("<p class='hint task-error'>").text(error));
 		return $row;
 	}
 
@@ -189,7 +191,7 @@
 		$("#incomplete-box").toggleClass("is-hidden", !s.incomplete.length);
 		s.incomplete.forEach(function (i) {
 			var tags = i.missing.map(function (part) { return $("<span class='tag is-warning'>").text(missingText[part]); });
-			$incomplete.append(songRow(i.title, tags, [redoMissingButton(i.song)]));
+			$incomplete.append(songRow(i.title, tags, [redoMissingButton(i.song), redoButton(i.song)], i.error));
 		});
 
 		var $recent = $("#recent").empty();
@@ -198,9 +200,7 @@
 			var tags = [statusTag(r.status)];
 			if (r.lyrics === "failed") tags.push($("<span class='tag is-warning'>").text(processingText.lyricsFailed));
 			if (r.chart === "failed") tags.push($("<span class='tag is-warning'>").text(processingText.chartFailed));
-			var $row = songRow(r.title, tags, [redoButton(r.song)]).prepend(doneAt(r.finished));
-			if (r.error) $row.attr("title", r.error);
-			$recent.append($row);
+			$recent.append(songRow(r.title, tags, [redoButton(r.song)], r.error).prepend(doneAt(r.finished)));
 		});
 
 		var $log = $("#processing-log");

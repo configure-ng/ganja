@@ -154,7 +154,9 @@ class KaraokeFiles:
 
     def _adopt(self, song: str, contents: Contents) -> None:
         self._db.set_karaoke(song)
-        self._db.set_processing_status(song, contents.status)
+        # One with no lyrics is not done: they are made here, from its vocals.
+        done = contents.lyrics or contents.status != READY
+        self._db.set_processing_status(song, contents.status if done else None)
         if contents.original_url:
             self._db.set_original(song, contents.original_url, contents.lyrics_offset)
         if contents.lyrics:

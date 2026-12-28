@@ -133,7 +133,12 @@ def test_a_karaoke_song_with_no_vocals_keeps_its_audio_and_one_as_is_its_video()
     k = MagicMock()
     k.db.is_karaoke.return_value = True
     k.processing_manager.karaoke_track.return_value = None
+    k.lyrics_manager.state.return_value = {"status": "found", "mode": "on"}
     assert Karaoke._karaoke_version(k, "/songs/a.mp4").tracks is None
+
+    # With no words to show, a plain background would leave only the title.
+    k.lyrics_manager.state.return_value = {"status": "found", "mode": "off"}
+    assert Karaoke._karaoke_version(k, "/songs/a.mp4") is None
 
     k.db.is_karaoke.return_value = False
     assert Karaoke._karaoke_version(k, "/songs/a.mp4") is None

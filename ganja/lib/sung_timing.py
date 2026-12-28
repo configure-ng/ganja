@@ -46,6 +46,23 @@ def unheard_singing(words: list[dict], notes: list[Note]) -> list[tuple[float, f
     return passages
 
 
+def share_with_lyrics(lines: list[dict], notes: list[Note]) -> float:
+    """How much of the singing the lines of stored lyrics (lyrics.py) are up for,
+    0 to 1. A line with no end of its own is up until the next."""
+    sung = sung_stretches(notes)
+    if not sung:
+        return 1.0 if lines else 0.0
+    ends = [line["t"] for line in lines[1:]] + [float("inf")]
+    covered, shown_until = 0.0, 0.0
+    for line, following in zip(lines, ends):
+        if not line["text"]:
+            continue
+        start, end = max(line["t"], shown_until), line.get("end", following)
+        covered += sum(max(0.0, min(end, b) - max(start, a)) for a, b in sung)
+        shown_until = max(shown_until, end)
+    return covered / sum(b - a for a, b in sung)
+
+
 def backing_vocals(lines: list[dict]) -> list[tuple[float, float]]:
     """When the backing alone sings, as (start, end): the words of stored lyrics
     (lyrics.py) in parentheses, but for where a word of the lead sounds as well."""

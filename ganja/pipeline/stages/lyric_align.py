@@ -44,7 +44,7 @@ from ganja.pipeline.config import DEREVERB_MODEL, PipelineConfig
 from ganja.pipeline.context import Phase, PipelineCancelled, StageContext
 from ganja.pipeline.stages.audio import run_ffmpeg
 from ganja.pipeline.stages.lyric_source import LyricSheet
-from ganja.pipeline.stages.results import sung_notes
+from ganja.pipeline.stages.results import LyricsMismatch, sung_notes
 from ganja.pipeline.workers.calls import Workers, model_call
 from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
 
@@ -55,10 +55,6 @@ _LISTEN_AGAIN = 3
 _LONG_PAUSE_S = 10.0
 # With fewer of the lines placed than this, the lyrics do not match what is heard.
 _LEAST_PLACED = 0.5
-
-
-class LyricsMismatch(Exception):
-    """Too few of the lyrics were found in the vocals to go by their timing."""
 
 
 def regroup_words(words: list[dict], tokens: list[str]) -> list[dict]:

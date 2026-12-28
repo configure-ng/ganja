@@ -25,7 +25,6 @@ from ganja.pipeline.stages import audio, lyric_align, results
 from ganja.pipeline.stages.audio import SeparateStage
 from ganja.pipeline.stages.lyric_align import (
     LyricAlignStage,
-    LyricsMismatch,
     regroup_words,
 )
 from ganja.pipeline.stages.lyric_source import (
@@ -37,6 +36,7 @@ from ganja.pipeline.stages.lyric_source import (
 )
 from ganja.pipeline.stages.results import (
     FitToSingingStage,
+    LyricsMismatch,
     NoteChartStage,
     SaveLyricsStage,
     lyrics_json,
@@ -354,9 +354,10 @@ def test_saved_lyrics_play_in_video_time_and_show_by_default(db, tmp_path):
         line_objects=LINE_OBJECTS,
         lyric_method="lrclib+joint",
         language="en",
+        vocals_wav="vocals.wav",
     )
 
-    SaveLyricsStage(db).run(ctx)
+    SaveLyricsStage(db, _Workers()).run(ctx)
 
     row = db.get_lyrics(SONG)
     assert row["offset"] == 0.0 and row["mode"] == "on"
@@ -367,6 +368,21 @@ def test_saved_lyrics_play_in_video_time_and_show_by_default(db, tmp_path):
 
 def _notes(vocals):
     return {"notes": [[0.0, 1.0, 60.0], [1.3, 0.5, 64.0]], "free": []}
+
+
+def test_timed_lyrics_up_for_little_of_the_singing_are_not_kept(db, tmp_path):
+    _store_lrclib(db)
+    before = db.get_lyrics(SONG)
+    ctx = _ctx(tmp_path)
+    ctx.artifacts.update(
+        sheet=None, line_objects=LINE_OBJECTS, lyric_method="transcribe", vocals_wav="v.wav"
+    )
+    sung_throughout = {"notes": [[10.0, 60.0, 60]], "free": []}
+
+    with pytest.raises(LyricsMismatch):
+        SaveLyricsStage(db, _Workers(stem={"notes": sung_throughout})).run(ctx)
+
+    assert db.get_lyrics(SONG) == before
 
 
 def test_the_chart_is_made_from_the_separated_vocals(db, tmp_path):
@@ -997,7 +1013,11 @@ def test_a_duets_singers_reach_the_lyrics_and_the_chart(db, tmp_path):
     source.run(ctx)
 
     ctx = _align(tmp_path, workers, ctx.artifacts["sheet"])
-    for stage in (FitToSingingStage(workers), SaveLyricsStage(db), NoteChartStage(db, workers)):
+    for stage in (
+        FitToSingingStage(workers),
+        SaveLyricsStage(db, workers),
+        NoteChartStage(db, workers),
+    ):
         stage.run(ctx)
 
     # The lower voice is the first singer, whichever the lyrics named first.

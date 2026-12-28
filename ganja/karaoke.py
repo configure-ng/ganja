@@ -1068,10 +1068,14 @@ class Karaoke:
             self.chart_manager.retry_failed(song_path)
 
     def _karaoke_version(self, song_path: str) -> KaraokeVersion | None:
-        """How a song plays if it was picked to be made karaoke; None as is."""
+        """How a song plays if it was picked to be made karaoke; None as is, as
+        one with neither a karaoke track nor lyrics to put in place of its video."""
         if not self.db.is_karaoke(song_path):
             return None
         track = self.processing_manager.karaoke_track(song_path)
+        lyrics = self.lyrics_manager.state(song_path)
+        if track is None and (not lyrics or lyrics["status"] != "found" or lyrics["mode"] == "off"):
+            return None
         tracks = None
         if track is not None:
             guide = None

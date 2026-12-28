@@ -1,5 +1,6 @@
 """Tests for ProcessingManager: making karaoke tracks a song at a time, in the background."""
 
+import json
 import logging
 import time
 
@@ -10,11 +11,17 @@ from ganja.lib.events import EventSystem
 from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.karaoke_file import KARAOKE_FILE, VOCALS_FILE
 from ganja.lib.processing_manager import Part, ProcessingLog, ProcessingManager
+from ganja.lib.processing_problem import Problem
 from ganja.pipeline.context import PipelineCancelled
+from ganja.pipeline.workers.protocol import WorkerDied
 
 SONG = "/songs/Fukai Mori - Do As Infinity---abcdefghijk.mp4"
 OTHER = "/songs/Yoru ni Kakeru - YOASOBI---bcdefghijkl.mp4"
 KARAOKE = "/songs/Fukai Mori (Karaoke)---cdefghijklm.mp4"
+
+
+# The notes sung, as the stem worker sends them: [start, length, pitch].
+SUNG = [[1.0, 1.0, 60], [2.0, 8.0, 62]]
 
 
 class _Stage:
@@ -38,7 +45,9 @@ class _Stage:
 
 
 class _Room:
-    def __init__(self, tmp_path, has_vocals=True, fail=None, available=True, charts=True):
+    def __init__(
+        self, tmp_path, has_vocals=True, fail=None, available=True, charts=True, words=True
+    ):
         self.db = KaraokeDatabase(str(tmp_path / "ganja.db"))
         self.db.insert_songs(
             [{"file_path": p, "youtube_id": None, "format": "mp4"} for p in (SONG, OTHER, KARAOKE)]
@@ -83,6 +92,8 @@ class _Room:
                 raise ValueError("no words")
             if fail == "cancel_lyrics":
                 raise PipelineCancelled()
+            if words:
+                _timed(self, str(ctx.song_path))
 
         self.manager._separate = _Stage(self.runs, "separate", separate)
         self.manager._lyric_stages = [_Stage(self.runs, "lyrics", lyrics)]
@@ -101,6 +112,13 @@ class _Room:
             f(*args)
 
 
+def _timed(room, song=SONG, start=1.0, end=9.0):
+    """Give a song lyrics timed by word, up from start to end."""
+    line = {"t": start, "text": "la", "end": end, "words": [[start, end, "la"]]}
+    room.db.set_lyrics(song, json.dumps({"lines": [line]}))
+    room.db.set_lyrics_display(song, "on", 0.0)
+
+
 class _Workers:
     whisper = None
 
@@ -112,7 +130,7 @@ class _Workers:
         self.warmed += 1
 
     def call(self, op, on_started=None, **params):
-        return []
+        return {"notes": SUNG, "free": []}
 
     def stop(self):
         pass
@@ -189,7 +207,7 @@ def test_only_songs_processed_whole_teach_how_long_it_takes(tmp_path):
     room.work()
     assert room.db.get_metadata("processing_step_rates") is None
 
-    room.manager._lyric_stages[0].effect = None
+    room.manager._lyric_stages[0].effect = lambda ctx: _timed(room)
     room.manager.reprocess(SONG)
     room.work()
     assert room.db.get_metadata("processing_step_rates")
@@ -224,15 +242,88 @@ def test_a_karaoke_title_is_not_separated(room):
     assert room.runs == [] and room.manager.status(KARAOKE) == "instrumental"
 
 
-def test_failed_lyrics_still_leave_a_track_and_a_chart(tmp_path):
+def test_lyrics_that_fail_leave_the_song_its_published_ones_and_a_chart(tmp_path):
     room = _Room(tmp_path, fail="lyrics")
+    room.db.set_lyrics(SONG, '{"lines": [{"t": 1.0, "text": "la"}]}')  # as looked up
 
     room.manager.request(SONG)
     room.work()
 
-    assert room.manager.status(SONG) == "ready"
-    assert room.runs[-1][0] == "chart"
+    assert room.manager.status(SONG) == "ready" and room.db.get_lyrics(SONG)["mode"] == "on"
+    assert [r[0] for r in room.runs] == ["separate", "lyrics", "chart"]
     assert room.manager.progress()["recent"][0]["lyrics"] == "failed"
+
+
+def test_a_song_with_no_words_to_show_fails_and_says_why(tmp_path):
+    """It must never count as done and then play with only its title on screen."""
+    room = _Room(tmp_path, words=False)
+    room.db.set_karaoke(SONG)
+    told = []
+    room.events.on("notification", lambda message, category: told.append((category, message)))
+
+    room.manager.request(SONG)
+    room.work()
+
+    # What is heard is written down when the lyrics are no use, before giving up.
+    assert [r[2] for r in room.runs if r[0] == "lyrics"] == [None, {"source": "transcribe"}]
+    assert room.manager.status(SONG) == "failed" and room.manager.karaoke_track(SONG) is None
+    why = Problem.NO_WORDS.explain()
+    assert room.manager.explanation(SONG) == why
+    recent = room.manager.progress()["recent"][0]
+    assert (recent["status"], recent["error"]) == ("failed", why)
+    assert [category for category, _ in told] == ["danger"] and why in told[0][1]
+
+
+def test_lyrics_up_for_little_of_the_singing_fail_the_song_and_are_hidden(tmp_path):
+    room = _Room(tmp_path, words=False)
+    _timed(room, start=1.0, end=2.0)  # of nine seconds sung
+
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.explanation(SONG) == Problem.WRONG_LYRICS.explain()
+    assert room.db.get_lyrics(SONG)["mode"] == "off"
+
+
+def test_what_is_heard_replaces_lyrics_that_do_not_fit(tmp_path):
+    room = _Room(tmp_path, words=False)
+    room.manager._lyric_stages[0].effect = lambda ctx: _timed(
+        room, end=9.0 if ctx.lyrics_choice else 2.0
+    )
+
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.status(SONG) == "ready" and room.manager.explanation(SONG) is None
+
+
+def test_speech_recognition_that_keeps_crashing_is_named(tmp_path):
+    room = _Room(tmp_path)
+
+    def crash(ctx):
+        raise WorkerDied("the graphics card")
+
+    room.manager._lyric_stages[0].effect = crash
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.explanation(SONG) == Problem.TIMING.explain()
+
+
+def test_a_song_that_failed_for_its_lyrics_keeps_its_vocals_for_the_next_try(tmp_path):
+    room = _Room(tmp_path, words=False)
+    room.db.set_karaoke(SONG)
+    room.manager.request(SONG)
+    room.work()
+    assert room.manager.incomplete() == {SONG: [Part.LYRICS]}
+    assert room.manager._stems(SONG)
+
+    room.manager._lyric_stages[0].effect = lambda ctx: _timed(room)
+    room.manager.redo_missing(SONG)
+    room.work()
+
+    assert room.manager.status(SONG) == "ready" and room.manager.karaoke_track(SONG)
+    assert room.manager.incomplete() == {} and room.manager.explanation(SONG) is None
 
 
 def test_a_failed_separation_fails_the_song(tmp_path):
@@ -242,7 +333,7 @@ def test_a_failed_separation_fails_the_song(tmp_path):
     room.work()
 
     recent = room.manager.progress()["recent"][0]
-    assert recent["status"] == "failed" and recent["error"] == "out of memory"
+    assert recent["status"] == "failed" and recent["error"] == Problem.TRACK.explain()
     assert not room.manager.owns(SONG)
 
 
@@ -255,13 +346,17 @@ def test_a_cancelled_run_is_recorded(tmp_path):
     assert room.manager.status(SONG) == "cancelled"
 
 
-def test_a_run_cancelled_after_separating_still_plays_as_a_karaoke_track(tmp_path):
+@pytest.mark.parametrize("had_lyrics, status", [(True, "ready"), (False, "cancelled")])
+def test_a_run_cancelled_after_separating_is_ready_only_with_lyrics(tmp_path, had_lyrics, status):
     room = _Room(tmp_path, fail="cancel_lyrics")
+    if had_lyrics:
+        _timed(room)
 
     room.manager.request(SONG)
     room.work()
 
-    assert room.manager.status(SONG) == "ready" and room.manager.karaoke_track(SONG)
+    assert room.manager.status(SONG) == status
+    assert bool(room.manager.karaoke_track(SONG)) == had_lyrics
     assert [r[0] for r in room.runs] == ["separate", "lyrics"]
 
 
@@ -384,10 +479,6 @@ def test_a_failed_song_is_tried_once_more_a_run(tmp_path):
     assert [r[0] for r in room.runs].count("separate") == 2
 
 
-def _timed(room, song=SONG):
-    room.db.set_lyrics(song, '{"lines": [{"t": 1, "text": "la", "words": [[1, 2, "la"]]}]}')
-
-
 def test_only_a_missing_chart_is_made_again(tmp_path):
     room = _Room(tmp_path, fail="chart")
     room.db.set_karaoke(SONG)
@@ -407,6 +498,7 @@ def test_only_a_missing_chart_is_made_again(tmp_path):
 def test_missing_lyrics_are_timed_again_while_the_song_can_be_sung(tmp_path):
     room = _Room(tmp_path, fail="lyrics")
     room.db.set_karaoke(SONG)
+    room.db.set_lyrics(SONG, '{"lines": [{"t": 1.0, "text": "la"}]}')  # as looked up
     told = []
     room.events.on("notification", lambda message, category: told.append(category))
     room.manager.request(SONG)
@@ -472,6 +564,7 @@ def test_a_run_cut_short_by_closing_ganja_is_done_again(room):
         gevent.sleep(0)  # the vocals are kept beside the lyrics' timing
         assert room.manager.karaoke_track(SONG)
         assert room.db.get_processing_status(SONG) == "unfinished"
+        _timed(room)
 
     room.manager._lyric_stages[0].effect = close
     room.manager.request(SONG)
@@ -570,9 +663,12 @@ def test_a_song_is_ready_to_sing_once_processed(tmp_path):
     assert not room.manager.is_ready_to_sing(SONG)
 
     during = []
-    room.manager._lyric_stages[0].effect = lambda ctx: during.append(
-        room.manager.is_ready_to_sing(SONG)
-    )
+
+    def lyrics(ctx):
+        during.append(room.manager.is_ready_to_sing(SONG))
+        _timed(room)
+
+    room.manager._lyric_stages[0].effect = lyrics
     room.work()
     assert during == [False]
     assert room.manager.is_ready_to_sing(SONG)

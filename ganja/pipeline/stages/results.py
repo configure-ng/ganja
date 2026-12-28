@@ -22,6 +22,7 @@ from ganja.lib.sung_timing import (
     fit_to_singing,
     lead_melody,
     move_silent_lines,
+    share_with_lyrics,
 )
 from ganja.pipeline.config import BUNDLED_MODELS, LEAD_MODEL
 from ganja.pipeline.context import Background, Phase, StageContext
@@ -33,6 +34,13 @@ from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
 # Quieter than this share of a song's loud singing is silence: a soft last line is
 # some 30 times weaker than the loudest, what separation leaves in a pause 1000.
 _SILENCE = 0.01
+# Lyrics up for less of the singing than this are not the song's, or are mistimed.
+# Measured: lyrics timed well are up for over 0.99 of it, ones timed wrongly 0.07.
+_LEAST_SUNG = 0.5
+
+
+class LyricsMismatch(Exception):
+    """The lyrics do not match the singing well enough to sing from."""
 
 
 def start_notes(workers: Workers, ctx: StageContext) -> Background:
@@ -128,6 +136,29 @@ class FitToSingingStage:
         logging.info("Lyrics: fitted to the singing")
 
 
+def share_sung(workers: Workers, ctx: StageContext, lines: list[dict]) -> float:
+    """How much of the singing these lines are up for; all of it if the singing
+    could not be tracked, when there is nothing to judge them by."""
+    try:
+        notes = sung_notes(workers, ctx, phase=None)
+    except (WorkerError, WorkerDied) as e:
+        logging.warning(f"Lyrics: not checked against the singing, its pitch failed: {e}")
+        return 1.0 if lines else 0.0
+    return share_with_lyrics(lines, notes)
+
+
+def can_sing_from(workers: Workers, ctx: StageContext, db: KaraokeDatabase) -> bool:
+    """Whether the lyrics the song now has are up for enough of its singing."""
+    row = db.get_lyrics(str(ctx.song_path))
+    if row is None or not row["lyrics"]:
+        return False
+    lines = [
+        line | {key: line[key] + row["offset"] for key in ("t", "end") if key in line}
+        for line in json.loads(row["lyrics"])["lines"]
+    ]
+    return share_sung(workers, ctx, lines) >= _LEAST_SUNG
+
+
 def show_untimed_lyrics(db: KaraokeDatabase, ctx: StageContext) -> None:
     """Once timing a song's lyrics to its vocals has failed, show the best
     there is: those it has, or the captions with a time for each line."""
@@ -153,10 +184,13 @@ def show_untimed_lyrics(db: KaraokeDatabase, ctx: StageContext) -> None:
 
 
 class SaveLyricsStage:
+    """Keep the timed lyrics, unless they leave most of the singing without words."""
+
     name = "save_lyrics"
 
-    def __init__(self, db: KaraokeDatabase) -> None:
+    def __init__(self, db: KaraokeDatabase, workers: Workers) -> None:
         self._db = db
+        self._workers = workers
 
     def run(self, ctx: StageContext) -> None:
         sheet = ctx.artifacts.get("sheet")
@@ -170,6 +204,10 @@ class SaveLyricsStage:
         if stored is None:
             logging.info("Lyrics: no line could be timed, keeping what the song had")
             return
+        share = share_sung(self._workers, ctx, json.loads(stored)["lines"])
+        logging.info(f"Lyrics: up for {share:.0%} of the singing")
+        if share < _LEAST_SUNG:
+            raise LyricsMismatch(f"the timed lines cover only {share:.0%} of the singing")
         song = str(ctx.song_path)
         self._db.set_lyrics(song, stored, 0.0)
         # The vocals are gone from the music: shown by default, they are what

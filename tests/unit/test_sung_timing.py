@@ -8,6 +8,7 @@ from ganja.lib.sung_timing import (
     fit_to_singing,
     lead_melody,
     move_silent_lines,
+    share_with_lyrics,
     sung_stretches,
 )
 
@@ -39,6 +40,21 @@ def _timings(line):
 
 def test_notes_close_together_are_one_sung_stretch():
     assert sung_stretches(NOTES) == [(1.16, pytest.approx(2.76)), (4.96, pytest.approx(7.52))]
+
+
+def test_the_share_of_the_singing_with_lyrics_up():
+    notes = [Note(0.0, 10.0, 60), Note(20.0, 10.0, 60)]
+    timed = [{"t": 0.0, "end": 5.0, "text": "a"}, {"t": 4.0, "end": 5.0, "text": "b"}]
+    untimed = [{"t": 0.0, "text": "a"}, {"t": 10.0, "text": ""}, {"t": 25.0, "text": "b"}]
+
+    assert share_with_lyrics(timed, notes) == 0.25
+    assert share_with_lyrics(untimed, notes) == 0.75
+    assert share_with_lyrics([], notes) == 0.0
+
+
+def test_lyrics_with_no_notes_to_judge_them_by_are_taken():
+    assert share_with_lyrics([{"t": 0.0, "text": "spoken"}], []) == 1.0
+    assert share_with_lyrics([], []) == 0.0
 
 
 def test_a_word_timed_across_a_pause_starts_where_the_singing_resumes():

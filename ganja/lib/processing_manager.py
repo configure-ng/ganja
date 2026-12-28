@@ -35,6 +35,7 @@ from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.karaoke_file import Stems, find_stems
 from ganja.lib.lyrics import NO_VOCALS_TITLE, in_thread, next_in_line
 from ganja.lib.processing_estimate import ProcessingEstimate, Step, StepRates
+from ganja.lib.processing_problem import Problem
 from ganja.pipeline.config import PipelineConfig
 from ganja.pipeline.context import (
     Background,
@@ -50,11 +51,13 @@ from ganja.pipeline.stages.results import (
     FitToSingingStage,
     NoteChartStage,
     SaveLyricsStage,
+    can_sing_from,
     show_untimed_lyrics,
     start_notes,
 )
 from ganja.pipeline.workers.calls import Workers
 from ganja.pipeline.workers.calls import available as addon_available
+from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
 
 # tqdm's progress bars, as the workers' logs carry them: "Separating  42%|####".
 _PROGRESS = re.compile(r"(\d{1,3})%\|")
@@ -178,7 +181,7 @@ class ProcessingManager:
             ),
             LyricAlignStage(workers, self._config, run=self._in_thread),
             FitToSingingStage(workers),
-            SaveLyricsStage(db),
+            SaveLyricsStage(db, workers),
         ]
         self._chart = NoteChartStage(db, workers)
         self._rates = StepRates(db)
@@ -308,7 +311,7 @@ class ProcessingManager:
             # In the order that making the first makes those after it.
             missing = []
             if status == FAILED:
-                missing.append(Part.TRACK)
+                missing.append(Part.LYRICS if self._stems(song) else Part.TRACK)
             if status == READY and not timed:
                 missing.append(Part.LYRICS)
             if status == READY and chart == "failed" and self._make_charts():
@@ -316,6 +319,11 @@ class ProcessingManager:
             if missing:
                 songs[song] = missing
         return songs
+
+    def explanation(self, song_path: str) -> str | None:
+        """Why a song could not be made karaoke and what to do; None if it was."""
+        problem = self._db.get_processing_problem(song_path)
+        return Problem(problem).explain() if problem else None
 
     def choose_lyrics(self, song_path: str, lyrics_choice: dict) -> None:
         """Pick where a song's lyrics come from, before it is requested."""
@@ -343,9 +351,14 @@ class ProcessingManager:
         return False
 
     def _stopped_status(self, song_path: str) -> str:
-        """The status of a song whose processing was cancelled: once its vocals
-        are separated out it plays as a karaoke track, whatever was stopped after."""
-        return READY if self._stems(song_path) else CANCELLED
+        """The status of a song whose processing was cancelled: one made before
+        still plays as a karaoke track, with the lyrics it had."""
+        return READY if self._can_be_sung(song_path) else CANCELLED
+
+    def _can_be_sung(self, song_path: str) -> bool:
+        """Whether a song has its karaoke track and lyrics that are shown."""
+        row = self._db.get_lyrics(song_path)
+        return bool(row and row["lyrics"] and row["mode"] != "off" and self._stems(song_path))
 
     def karaoke_track(self, song_path: str) -> Stems | None:
         """The music and vocals a song plays with, if they were separated."""
@@ -389,7 +402,12 @@ class ProcessingManager:
             "available": self.available,
             "active": active,
             "queued": [{"song": s, "title": self._display_name(s)} for s in self._pending],
-            "recent": list(self._recent),
+            "recent": [
+                r
+                | {"error": r["problem"].explain() if r["problem"] else None}
+                | {"problem": r["problem"] and r["problem"].value}
+                for r in self._recent
+            ],
             "log": list(self.log.lines),
         }
 
@@ -440,7 +458,7 @@ class ProcessingManager:
 
     def _process(self, song_path: str, lyrics_choice: dict | None) -> None:
         name = self._display_name(song_path)
-        record = {"song": song_path, "title": name, "lyrics": None, "chart": None, "error": None}
+        record = {"song": song_path, "title": name, "lyrics": None, "chart": None, "problem": None}
         only = self._only.pop(song_path, None)
         song_seconds = self._get_duration(song_path)
         steps = self._steps(song_path, only)
@@ -453,26 +471,37 @@ class ProcessingManager:
         logging.info(f"Processing: {name}")
         try:
             record.update(self._run(song_path, lyrics_choice, only))
-            if FAILED not in (record["lyrics"], record["chart"]):
+            if FAILED not in (record["status"], record["lyrics"], record["chart"]):
                 estimate.finish()
                 self._rates.learn(estimate.took, song_seconds)
         except PipelineCancelled:
             logging.info(f"Processing: cancelled {name}")
             record["status"] = self._stopped_status(song_path)
-        except Exception as e:  # one bad song must not stop the rest
+        except Exception:  # one bad song must not stop the rest
             logging.exception(f"Processing: failed for {name}")
-            # Its vocals separated, it plays as a karaoke track whatever failed after.
-            record.update(status=READY if self._stems(song_path) else FAILED, error=str(e))
+            # One made before still plays as a karaoke track, with the lyrics it had.
+            if self._can_be_sung(song_path):
+                record["status"] = READY
+            else:
+                problem = Problem.TIMING if self._stems(song_path) else Problem.TRACK
+                record.update(status=FAILED, problem=problem)
         finally:
             self._active = None
-        self._db.set_processing_status(song_path, record["status"])
+        problem = record["problem"]
+        self._db.set_processing_status(song_path, record["status"], problem and problem.value)
         record["finished"] = time.time()
         self._recent.appendleft(record)
         logging.info(f"Processing: {name} {record['status']}")
         self._changed()
         if song_path == self._get_now_playing():
             self._notify()
-        if song_path in self.incomplete():
+        if record["status"] == FAILED:
+            # MSG: Shown when a song could not be made karaoke: its title, then why.
+            message = _("Could not make karaoke of %(title)s: %(reason)s")
+            self._events.emit(
+                "notification", message % {"title": name, "reason": problem.explain()}, "danger"
+            )
+        elif song_path in self.incomplete():
             self._events.emit(
                 "notification",
                 # MSG: Shown when a song was made karaoke, but its lyrics or notes, say, failed.
@@ -521,13 +550,14 @@ class ProcessingManager:
             )
             self._separate.run(ctx)
             if not ctx.artifacts["has_vocals"]:
-                return {"status": INSTRUMENTAL}
+                return {"status": INSTRUMENTAL, "problem": Problem.NO_SINGER}
             keeping = Background(lambda: self._keep_track(ctx, song_path, only))
             notes = start_notes(self._workers, ctx)
             try:
-                lyrics = chart = None
+                lyrics = chart = problem = None
                 if only is not Part.CHART:
                     lyrics = self._time_lyrics(ctx, song_path)
+                    problem = self._lyrics_problem(ctx, song_path)
                 if self._make_charts():
                     chart = self._make_chart(ctx, song_path)
                 keeping.result()
@@ -535,7 +565,12 @@ class ProcessingManager:
                 # Both read files in the folder about to go.
                 keeping.wait()
                 notes.wait()
-        return {"status": READY, "lyrics": lyrics, "chart": chart}
+        return {
+            "status": FAILED if problem else READY,
+            "lyrics": lyrics,
+            "chart": chart,
+            "problem": problem,
+        }
 
     def _keep_track(self, ctx: StageContext, song_path: str, only: Part | None) -> None:
         """Keep the separated audio: the song is playable as a karaoke track
@@ -547,18 +582,38 @@ class ProcessingManager:
             self._notify()
 
     def _time_lyrics(self, ctx: StageContext, song_path: str) -> str | None:
-        """How the lyrics were timed, 'failed', or None if there were none to time."""
+        """How the lyrics were timed, 'failed', or None if there were none to
+        time. Lyrics that cannot be sung from give way to what is heard."""
         with ctx.cancel.activity(Phase.LYRICS):
             while self._is_looking_up(song_path) and not ctx.cancel.cancelled:
                 sleep(_LOOKUP_POLL_S)
         lyrics = self._run_optional(ctx, self._lyric_stages, "Lyrics")
         if not ctx.artifacts.get("lyrics_saved"):
             show_untimed_lyrics(self._db, ctx)
+        heard = ctx.artifacts.get("lyric_method") == "transcribe"
+        if not heard and not can_sing_from(self._workers, ctx, self._db):
+            logging.info("Lyrics: writing down what is heard instead")
+            ctx.lyrics_choice = {"source": "transcribe"}
+            ctx.artifacts.pop("failure", None)
+            lyrics = self._run_optional(ctx, self._lyric_stages, "Lyrics")
         if lyrics is None and ctx.artifacts.get("lyrics_saved"):
             lyrics = ctx.artifacts["lyric_method"]
         if song_path == self._get_now_playing():
             self._notify()
         return lyrics
+
+    def _lyrics_problem(self, ctx: StageContext, song_path: str) -> Problem | None:
+        """Why the song cannot be sung from its lyrics; None if it can. It then
+        plays with its own video, so lyrics that are wrong are not shown over it."""
+        if can_sing_from(self._workers, ctx, self._db):
+            return None
+        row = self._db.get_lyrics(song_path)
+        if row is None:  # deleted or renamed meanwhile
+            raise PipelineCancelled()
+        self._db.set_lyrics_display(song_path, "off", row["offset"])
+        if isinstance(ctx.artifacts.get("failure"), (WorkerError, WorkerDied)):
+            return Problem.TIMING
+        return Problem.WRONG_LYRICS if row["lyrics"] else Problem.NO_WORDS
 
     def _make_chart(self, ctx: StageContext, song_path: str) -> str | None:
         """What became of the chart: 'found', 'missing' or 'failed'."""
@@ -569,16 +624,17 @@ class ProcessingManager:
 
     @staticmethod
     def _run_optional(ctx: StageContext, stages: list, label: str) -> str | None:
-        """Run stages a karaoke track does without if they fail; 'failed' if
-        they did, else None. A cancel still stops the song."""
+        """Run stages whose failure does not end the run; 'failed' if they did,
+        else None, and why as the ``failure``. A cancel still stops the song."""
         try:
             for stage in stages:
                 ctx.cancel.check()
                 stage.run(ctx)
         except PipelineCancelled:
             raise
-        except Exception:  # the track plays without them
+        except Exception as e:
             logging.exception(f"{label}: failed")
+            ctx.artifacts["failure"] = e
             return "failed"
         return None
 
