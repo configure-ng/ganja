@@ -404,7 +404,7 @@ def test_only_a_missing_chart_is_made_again(tmp_path):
     assert [r[0] for r in room.runs] == ["separate", "chart"]
 
 
-def test_only_missing_lyrics_are_timed_again(tmp_path):
+def test_missing_lyrics_are_timed_again_while_the_song_can_be_sung(tmp_path):
     room = _Room(tmp_path, fail="lyrics")
     room.db.set_karaoke(SONG)
     told = []
@@ -415,9 +415,10 @@ def test_only_missing_lyrics_are_timed_again(tmp_path):
 
     room.runs.clear()
     room.manager.redo_missing(SONG)
+    assert room.manager.is_ready_to_sing(SONG) and room.manager.karaoke_track(SONG)
     room.work()
 
-    assert [r[0] for r in room.runs] == ["separate", "lyrics"]
+    assert [r[0] for r in room.runs] == ["separate", "lyrics", "chart"]
 
 
 def test_a_song_not_separated_is_missing_all_of_it(tmp_path):
