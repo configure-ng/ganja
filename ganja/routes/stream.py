@@ -23,6 +23,8 @@ _ = flask_babel.gettext
 
 stream_bp = Blueprint("stream", __name__)
 
+_CHUNK_BYTES = 25 * 1024 * 1024
+
 
 # Serves HLS playlist file - explicit .m3u8 extension
 @stream_bp.route("/stream/<id>.m3u8")
@@ -113,7 +115,6 @@ def stream_progressive_mp4(id):
 
     def generate():
         position = 0  # Initialize the position variable
-        chunk_size = 10240 * 1000 * 25  # Read file in up to 25MB chunks
         with open(file_path, "rb") as file:
             # None means transcoding finished or never started: stop and flush
             # the rest of the file. Snapshotting avoids a None.poll() race when
@@ -121,15 +122,15 @@ def stream_progressive_mp4(id):
             process = k.playback_controller.ffmpeg_process
             while process is not None and process.poll() is None:
                 file.seek(position)  # Move to the last read position
-                chunk = file.read(chunk_size)
+                chunk = file.read(_CHUNK_BYTES)
                 if chunk is not None and len(chunk) > 0:
                     yield chunk
                     position += len(chunk)  # Update the position with the size of the chunk
                 time.sleep(1)  # Wait a bit before checking the file size again
                 process = k.playback_controller.ffmpeg_process
-            chunk = file.read(chunk_size)  # Read the last chunk
-            yield chunk
-            position += len(chunk)  # Update the position with the size of the chunk
+            # What is left can be most of the song: ffmpeg outruns a slow player.
+            while chunk := file.read(_CHUNK_BYTES):
+                yield chunk
 
     return Response(generate(), mimetype="video/mp4")
 

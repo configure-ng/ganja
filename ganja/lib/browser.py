@@ -18,6 +18,8 @@ from ganja.lib.get_platform import (
 if TYPE_CHECKING:
     from ganja.karaoke import Karaoke
 
+_CLOSE_TIMEOUT_S = 5
+
 
 class Browser:
     def __init__(
@@ -181,7 +183,11 @@ class Browser:
             else:
                 self.browser_process.terminate()
 
-            self.browser_process.wait()
+            try:
+                self.browser_process.wait(timeout=_CLOSE_TIMEOUT_S)
+            except subprocess.TimeoutExpired:  # Ganja must not stay open for it
+                logging.warning("The browser did not close, killing it")
+                self.browser_process.kill()
             self.browser_process = None
         else:
             logging.warning("Browser opened via system default cannot be closed by Ganja.")
