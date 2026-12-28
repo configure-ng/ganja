@@ -317,6 +317,27 @@ def test_pactl_source_names_ignore_our_own_sources(monkeypatch):
     assert sm._pactl_source_names() == ("alsa_input.usb-Yeti",)
 
 
+@pytest.mark.parametrize(
+    "server, expected",
+    [
+        (
+            "Server Name: PulseAudio (on PipeWire 1.6.12)",
+            [
+                "latency_msec=1",
+                "source_output_properties=node.latency=320/48000",
+                "sink_input_properties=node.latency=320/48000",
+            ],
+        ),
+        ("Server Name: pulseaudio", ["latency_msec=20"]),
+    ],
+)
+def test_loopback_latency_sizes_the_buffer_on_pipewire(server, expected, monkeypatch):
+    """PipeWire: the setting is the buffer, without the same delay again on top."""
+    monkeypatch.setattr(sm, "_pactl", lambda *args: server)
+
+    assert sm._loopback_latency_args(20) == expected
+
+
 def test_pactl_volume_sets_the_loopback_not_the_system_mic(tmp_path, monkeypatch):
     """The mic slider changes what Ganja plays, not the mic level other apps record."""
     monkeypatch.setattr(sm, "_HAS_PACTL", True)

@@ -103,6 +103,25 @@ def _is_real_source(name: str) -> bool:
     return not name.endswith((".monitor", ".echo-cancel"))
 
 
+def _loopback_latency_args(latency_ms: int) -> list[str]:
+    """Arguments of module-loopback that set the mic's delay.
+
+    PipeWire gives the whole sound card the smallest buffer any stream asks for,
+    a third of what a loopback's latency_msec is, and a very small one makes
+    everything crackle. The buffer is what needs the latency setting, so ask for
+    it by itself, and for next to none of the delay the loopback adds on top.
+    PulseAudio has no such buffer to ask for: there latency_msec is all there is.
+    """
+    if "on PipeWire" not in (_pactl("info") or ""):
+        return [f"latency_msec={latency_ms}"]
+    buffer = f"node.latency={latency_ms * 48 // 3}/48000"
+    return [
+        "latency_msec=1",
+        f"source_output_properties={buffer}",
+        f"sink_input_properties={buffer}",
+    ]
+
+
 def _pactl_list_sources() -> list[dict]:
     """List PulseAudio/PipeWire input sources via a single pactl call.
 
@@ -467,7 +486,10 @@ class SoundManager:
                 source_name = f"{source_name}.echo-cancel"
 
         output = _pactl(
-            "load-module", "module-loopback", f"source={source_name}", f"latency_msec={latency_ms}"
+            "load-module",
+            "module-loopback",
+            f"source={source_name}",
+            *_loopback_latency_args(latency_ms),
         )
         if output is None:
             logging.error(f"Failed to load loopback module for {dev['label']}")
