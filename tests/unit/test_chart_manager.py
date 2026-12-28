@@ -12,7 +12,7 @@ from ganja.lib.lyrics import Aligned
 SONG = "/songs/夜に駆ける - YOASOBI---abc.mp4"
 
 
-NOTES = [Note(0.0, 1.0, 60), Note(1.3, 0.5, 64)]
+SUNG = {"notes": [[0.0, 1.0, 60], [1.3, 0.5, 64], [4.0, 1.0, 62]], "free": [[3.0, 9.0]]}
 
 
 class _Room:
@@ -41,7 +41,7 @@ class _Room:
 
         def make_notes(audio):
             self.made.append(audio.rsplit("/", 1)[-1])
-            return NOTES if makes else None
+            return SUNG if makes else None
 
         self.manager = ChartManager(
             db=self.db,
@@ -74,7 +74,10 @@ def test_a_chart_is_made_from_the_original_the_lyrics_found(room):
     assert room.downloaded == ["https://y/original"] and room.made == ["original.webm"]
     assert room.located == []
     assert room.manager.status(SONG) == "found"
-    assert room.manager.notes(SONG) == [[0.0, 1.0, 60], [1.3, 0.5, 64]]
+    assert room.manager.notes(SONG) == {
+        "notes": [[0.0, 1.0, 60], [1.3, 0.5, 64]],
+        "free": [[3.0, 9.0]],
+    }
 
 
 def test_the_chart_scores_in_video_time(room):
@@ -82,6 +85,7 @@ def test_the_chart_scores_in_video_time(room):
 
     melody = room.manager.melody(SONG)
     assert melody.offset == 7.5 and [n.pitch for n in melody.notes] == [60, 64]
+    assert melody.free == [[3.0, 9.0]]
 
 
 def test_without_an_original_one_is_searched_for(tmp_path):

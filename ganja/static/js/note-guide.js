@@ -53,6 +53,8 @@ const GUIDE_LAG_MAX_S = 1.0;
 const GUIDE_FRAME_REACH_S = 0.05;
 // The marker at the line's tip fades in and out over about this long.
 const GUIDE_HEAD_FADE_S = 0.12;
+// The size of a free section's label, as a share of the lane's height.
+const GUIDE_LABEL_SHARE = 0.2;
 // Sparks given off while a bar is being hit.
 const GUIDE_SPARK_LIFE_S = 0.55;
 const GUIDE_SPARK_EVERY_S = 0.06;
@@ -106,6 +108,13 @@ const guideRange = (notes) => {
   const at = (share) => pitches[Math.min(pitches.length - 1, Math.floor(share * pitches.length))];
   return { low: at(0.03) - GUIDE_MARGIN, high: at(0.97) + GUIDE_MARGIN };
 };
+
+// The free sections (nobody leads, so there is no melody to show) in view, as
+// [start, end], cut to what is between `from` and `to`.
+const guideFreeInView = (free, from, to) =>
+  free
+    .filter(([start, end]) => end > from && start < to)
+    .map(([start, end]) => [Math.max(start, from), Math.min(end, to)]);
 
 // How far through a lyrics line the singing is, 0-1, from the notes sung in
 // it so far; null when the chart has no notes in the line to go by.
@@ -210,8 +219,11 @@ const NoteGuide = (() => {
   let getTime = () => 0;
   let song = null;
   let fetched = false;
-  let rawNotes = null; // [start, length, pitch] in the recording's time
+  // The chart in the recording's time: notes as [start, length, pitch] and free
+  // sections as [start, end].
+  let chart = null;
   let notes = []; // in video time, transposed: what is drawn
+  let free = []; // in video time
   let offset = 0;
   let semitones = 0;
   let enabled = true;
@@ -243,7 +255,8 @@ const NoteGuide = (() => {
   };
 
   const place = () => {
-    notes = (rawNotes || []).map(([start, length, pitch]) => [
+    free = (chart ? chart.free : []).map(([start, end]) => [start + offset, end + offset]);
+    notes = (chart ? chart.notes : []).map(([start, length, pitch]) => [
       start + offset,
       length,
       pitch + semitones,
@@ -256,7 +269,7 @@ const NoteGuide = (() => {
       const response = await fetch(GanjaConfig.notesUrl);
       const data = response.ok ? await response.json() : null;
       if (forSong === song) {
-        rawNotes = data;
+        chart = data;
         place();
       }
     } catch (e) {
@@ -269,7 +282,7 @@ const NoteGuide = (() => {
     const playing = np.now_playing_url || null;
     if (playing !== song) {
       song = playing;
-      rawNotes = null;
+      chart = null;
       fetched = false;
       reset();
       place();
@@ -337,13 +350,14 @@ const NoteGuide = (() => {
   };
 
   const visible = (time) =>
-    Boolean(enabled && song && (notes.length > 0 || time - lastSung < GUIDE_IDLE_S));
+    Boolean(enabled && song && (notes.length > 0 || free.length > 0 || time - lastSung < GUIDE_IDLE_S));
 
   // Canvas colours from the lane's CSS variables, with alpha added in code.
   const readColors = () => {
     const style = getComputedStyle(canvas);
     const get = (name) => rgb(style.getPropertyValue(name).trim());
     return {
+      font: style.getPropertyValue("--font-display").trim(),
       bar: get("--note-bar"),
       hit: get("--note-hit"),
       now: get("--note-now"),
@@ -414,6 +428,7 @@ const NoteGuide = (() => {
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, nowX, height);
 
+    drawFreeSections(ctx, { from, to, x, height, pad });
     drawBars(ctx, { time, tip, from, to, x, y, span, width, barHeight });
     drawNowLine(ctx, nowX, height);
     drawTrails(ctx, { tip, from, x, y, barHeight, dt, nowMs });
@@ -434,6 +449,28 @@ const NoteGuide = (() => {
       ctx.moveTo(0, Math.round(y(pitch + tuning)) + 0.5);
       ctx.lineTo(width, Math.round(y(pitch + tuning)) + 0.5);
       ctx.stroke();
+    }
+  };
+
+  // A free section: a panel across the lane, its label kept in the middle of
+  // what shows of it.
+  const drawFreeSections = (ctx, { from, to, x, height, pad }) => {
+    for (const [start, end] of guideFreeInView(free, from, to)) {
+      const [left, right] = [x(start), x(end)];
+      ctx.save();
+      roundRect(ctx, left, pad, right - left, height - 2 * pad, height * 0.08);
+      ctx.fillStyle = rgba(colors.bar, 0.1);
+      ctx.fill();
+      ctx.strokeStyle = rgba(colors.bar, 0.35);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.clip();
+      ctx.font = `700 ${Math.round(height * GUIDE_LABEL_SHARE)}px ${colors.font}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = rgba(colors.bar, 0.95);
+      ctx.fillText(GanjaConfig.translations.freeSection, (left + right) / 2, height / 2);
+      ctx.restore();
     }
   };
 
@@ -681,6 +718,7 @@ if (typeof module !== "undefined" && module.exports) {
     guideFold,
     guideRange,
     guideLineProgress,
+    guideFreeInView,
     guideShift,
     guideNearestNote,
     guideLines,

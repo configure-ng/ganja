@@ -462,3 +462,16 @@ def test_a_slowed_down_song_is_scored_by_its_own_time(monkeypatch):
         song.keeper.feed("mic", chunk, MIC_RATE)
 
     assert song.keeper.result("PB1")["mics"][0]["score"] >= 90
+
+
+def test_singing_in_a_free_section_is_not_tracked_or_judged(monkeypatch):
+    half = len(MELODY_NOTES) // 4  # in seconds: a note each half second
+    lead = Melody([n for n in CHART.notes if n.start < half], 0.0, free=[[half, 1000.0]])
+    song = _Song(monkeypatch, melody=lead)
+
+    sung_wrong = iter(p + (6 if i * 0.5 >= half else 0) for i, p in enumerate(MELODY_NOTES))
+    score = song.play(mic=_sing(lambda chord: next(sung_wrong)))
+
+    assert score["mics"][0]["score"] >= 90
+    frames = [frame for message in song.pitches for frame in message["frames"]]
+    assert all(note is None for at, note in frames if at >= half)

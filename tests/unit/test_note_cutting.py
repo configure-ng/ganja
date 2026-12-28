@@ -113,6 +113,34 @@ def test_one_sure_voice_is_no_harmony():
     assert not voices.any()
 
 
+def _choir(seconds, likelihood):
+    """Voices the tracker hears no better than this, between clear lead singing."""
+    curve = _curve((20.0, 60), (seconds, 60), (20.0, 60))
+    choir = slice(2000, 2000 + round(seconds / HOP_S))
+    curve.confidence[choir] = 0.2
+    curve.voices = np.zeros((len(curve.midi), len(note_cutting._PITCHES)))
+    curve.voices[choir, 60 - 36] = likelihood
+    return curve
+
+
+def test_a_choir_nobody_leads_is_a_free_section():
+    ((start, end),) = note_cutting.free_sections(_choir(20.0, 0.2))
+
+    assert start == pytest.approx(20, abs=2.5) and end == pytest.approx(40, abs=2.5)
+
+
+@pytest.mark.parametrize("seconds, likelihood", [(20.0, 0.5), (3.0, 0.2)])
+def test_a_harmony_moving_together_or_soon_over_is_charted(seconds, likelihood):
+    assert note_cutting.free_sections(_choir(seconds, likelihood)) == []
+
+
+def test_a_lone_singer_the_tracker_fails_on_is_no_free_section():
+    curve = _choir(20.0, 0.2)
+    curve.voices[:] = 0.0
+
+    assert note_cutting.free_sections(curve) == []
+
+
 def test_notes_never_overlap():
     rng = np.random.default_rng(3)
     song = [(rng.uniform(0.12, 0.6), int(rng.choice(SCALE))) for _ in range(60)]

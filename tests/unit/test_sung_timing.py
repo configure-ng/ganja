@@ -3,7 +3,7 @@
 import pytest
 
 from ganja.lib.chart import Note
-from ganja.lib.sung_timing import fit_to_singing, sung_stretches
+from ganja.lib.sung_timing import backing_vocals, fit_to_singing, sung_stretches
 
 # The opening of Suki Sa: "好きさ" is sung at 1.16-2.76 s and "しびれるほど" at
 # 4.96-7.52 s, as the chart's notes have it.
@@ -80,3 +80,21 @@ def test_a_word_left_behind_in_an_instrumental_break_rejoins_its_line():
 
     assert line["start"] == 130.13
     assert line["words"][0]["end"] <= 130.9
+
+
+def test_words_in_parentheses_are_the_backings():
+    words = [[1.0, 2.0, "Galileo"], [2.0, 3.0, "Galileo,"], [3.0, 4.0, "let"], [4.0, 5.0, "go"]]
+    line = {"t": 1.0, "text": "(Galileo) Galileo, (let go)", "words": words}
+
+    assert backing_vocals([line]) == [(1.0, 2.0), (3.0, 4.0), (4.0, 5.0)]
+
+
+def test_backing_under_the_lead_is_the_leads():
+    lead = {"t": 1.5, "text": "Mama", "words": [[1.5, 2.0, "Mama"]]}
+    backing = {"t": 1.0, "text": "(ooh)", "words": [[1.0, 3.0, "ooh"]]}
+
+    assert backing_vocals([lead, backing]) == [(1.0, 1.5), (2.0, 3.0)]
+
+
+def test_lines_without_word_timings_have_no_known_backing():
+    assert backing_vocals([{"t": 1.0, "text": "(ooh)"}]) == []

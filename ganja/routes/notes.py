@@ -21,8 +21,9 @@ def _playing() -> str | None:
 @notes_bp.route("/api/notes")
 @public
 def get_notes():
-    """The playing song's chart as [start, length, MIDI note] rows, in the time
-    of the recording it was made from (add the lyrics offset); null if none."""
+    """The playing song's chart, in the time of the recording it was made from
+    (add the lyrics offset): its "notes" as [start, length, MIDI note] rows and
+    "free" sections, where no voice leads, as [start, end] rows; null if none."""
     return jsonify(get_karaoke_instance().chart_manager.notes(_playing()))
 
 

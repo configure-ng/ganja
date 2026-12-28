@@ -109,7 +109,7 @@ class TestInit:
 
     def test_user_version(self, db):
         ver = db._conn.execute("PRAGMA user_version").fetchone()[0]
-        assert ver == 8
+        assert ver == 9
 
     def test_fresh_schema_has_the_new_v2_columns(self, db):
         assert _NEW_IN_V2 <= _song_columns(db._conn)
@@ -196,7 +196,7 @@ class TestSchemaV2Migration:
         db = KaraokeDatabase(legacy_db_path)
         ver = db._conn.execute("PRAGMA user_version").fetchone()[0]
         db.close()
-        assert ver == 8
+        assert ver == 9
 
     def test_existing_row_survives_with_nulls_in_the_new_columns(self, legacy_db_path):
         db = KaraokeDatabase(legacy_db_path)
@@ -345,7 +345,7 @@ class TestSchemaV3Migration:
         songs = {r[1] for r in db._conn.execute("PRAGMA table_info(songs)").fetchall()}
         version = db._conn.execute("PRAGMA user_version").fetchone()[0]
         db.close()
-        assert {"lyrics", "chart", "processing_status"} <= songs and version == 8
+        assert {"lyrics", "chart", "processing_status"} <= songs and version == 9
 
     def test_merged_into_references_a_singer(self, v2_db_path):
         db = KaraokeDatabase(v2_db_path)

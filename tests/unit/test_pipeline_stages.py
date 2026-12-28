@@ -73,7 +73,7 @@ class _Worker:
 
 class _Workers:
     def __init__(self, stem=None, whisper=None):
-        self.stem = _Worker({"notes": []} | (stem or {}))
+        self.stem = _Worker({"notes": {"notes": [], "free": []}} | (stem or {}))
         self.whisper = _Worker(whisper or {})
 
 
@@ -354,7 +354,7 @@ def test_saved_lyrics_play_in_video_time_and_show_by_default(db, tmp_path):
 
 
 def _notes(vocals):
-    return [[0.0, 1.0, 60.0], [1.3, 0.5, 64.0]]
+    return {"notes": [[0.0, 1.0, 60.0], [1.3, 0.5, 64.0]], "free": []}
 
 
 def test_the_chart_is_made_from_the_separated_vocals(db, tmp_path):
@@ -379,6 +379,24 @@ def test_the_chart_is_shifted_by_an_offset_left_on_the_lyrics(db, tmp_path):
 
     notes = chart.from_json(db.get_chart(SONG)["chart"])
     assert notes[0].start == pytest.approx(-2.0)
+
+
+def test_the_chart_leaves_out_free_sections_and_backing_vocals(db, tmp_path):
+    sung = {
+        "notes": [[0.0, 1.0, 60.0], [1.3, 0.5, 64.0], [3.0, 1.0, 62.0], [6.0, 1.0, 65.0]],
+        "free": [[5.5, 20.0]],
+    }
+    words = [[0.0, 1.0, "Mama"], [1.2, 1.9, "ooh"], [3.0, 4.0, "mia"]]
+    lyrics = {"lines": [{"t": 0.0, "text": "Mama (ooh) mia", "words": words}]}
+    db.set_lyrics(SONG, json.dumps(lyrics), 0.0)
+    ctx = _ctx(tmp_path)
+    ctx.artifacts["vocals_wav"] = ctx.tmp_dir / "vocals.wav"
+
+    NoteChartStage(db, _Workers(stem={"notes": sung})).run(ctx)
+
+    stored = json.loads(db.get_chart(SONG)["chart"])
+    assert [pitch for _, _, pitch in stored["notes"]] == [60.0, 62.0]
+    assert stored["free"] == [[5.5, 20.0]]
 
 
 def _sung_lines():
@@ -514,7 +532,7 @@ def test_japanese_lyrics_are_timed_without_asking_the_language(tmp_path):
 
 
 # Sung throughout the first 12 seconds and the last 2, as [start, length, pitch].
-SUNG = [[1.0, 12.0, 60.0], [30.0, 2.0, 60.0]]
+SUNG = {"notes": [[1.0, 12.0, 60.0], [30.0, 2.0, 60.0]], "free": []}
 GARBLED = _words(('!"""""', 0.0, 29.9), ("again", 30.0, 31.0))
 HEARD = _words(("hello", 1.0, 6.0), ("world", 6.0, 13.0), ("again", 30.0, 31.0))
 
@@ -804,7 +822,7 @@ def test_kept_vocals_that_cannot_be_read_are_separated_again(tmp_path, monkeypat
 
 
 def test_notes_tracked_in_the_background_are_used_for_lyrics_and_chart(tmp_path):
-    workers = _Workers(stem={"notes": [[1.0, 0.5, 60.0]]})
+    workers = _Workers(stem={"notes": {"notes": [[1.0, 0.5, 60.0]], "free": []}})
     ctx = _ctx(tmp_path)
     ctx.artifacts["vocals_wav"] = Path("v.wav")
     start_notes(workers, ctx)

@@ -37,6 +37,16 @@ describe("finding notes", () => {
   });
 });
 
+describe("free sections", () => {
+  const { guideFreeInView } = loadGuide();
+
+  it("shows what is in view of each", () => {
+    expect(guideFreeInView([[20, 30], [50, 60]], 15, 21)).toEqual([[20, 21]]);
+    expect(guideFreeInView([[20, 30], [50, 60]], 22, 28)).toEqual([[22, 28]]);
+    expect(guideFreeInView([[20, 30], [50, 60]], 31, 37)).toEqual([]);
+  });
+});
+
 describe("placing a sung note", () => {
   const { guideFold, guideRange } = loadGuide();
 
@@ -157,7 +167,7 @@ describe("the guide", () => {
   });
 
   beforeEach(async () => {
-    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => NOTES }));
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ notes: NOTES, free: [[20, 30]] }) }));
     ({ NoteGuide } = loadGuide());
     NoteGuide.update(playing());
     await vi.waitFor(() => expect(NoteGuide.lineProgress(12, 15, 12.6)).not.toBeNull());
@@ -205,7 +215,7 @@ describe("the guide", () => {
 describe("a chart made again", () => {
   it("is fetched again once it is found", async () => {
     const { NoteGuide } = loadGuide();
-    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => NOTES }));
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ notes: NOTES, free: [[20, 30]] }) }));
     const playing = (chart) => ({ now_playing_url: "/stream/1", now_playing_chart: chart });
 
     NoteGuide.update(playing("found"));

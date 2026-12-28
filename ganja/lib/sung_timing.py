@@ -41,6 +41,48 @@ def unheard_singing(words: list[dict], notes: list[Note]) -> list[tuple[float, f
     return passages
 
 
+def backing_vocals(lines: list[dict]) -> list[tuple[float, float]]:
+    """When the backing alone sings, as (start, end): the words of stored lyrics
+    (lyrics.py) in parentheses, but for where a word of the lead sounds as well."""
+    backing, lead = [], []
+    for line in lines:
+        words = line.get("words") or []
+        in_parentheses = _letters_in_parentheses(line["text"])
+        if sum(_letter_count(word) for _, _, word in words) != len(in_parentheses):
+            continue  # The timed words do not spell the line, so which is which is unknown.
+        at = 0
+        for start, end, word in words:
+            count = _letter_count(word)
+            marked = in_parentheses[at : at + count]
+            at += count
+            (backing if marked and all(marked) else lead).append((start, end))
+    for start, end in lead:
+        backing = [
+            piece
+            for a, b in backing
+            for piece in ((a, min(b, start)), (max(a, end), b))
+            if piece[0] < piece[1]
+        ]
+    return backing
+
+
+def _letter_count(text: str) -> int:
+    return sum(c.isalnum() for c in text)
+
+
+def _letters_in_parentheses(text: str) -> list[bool]:
+    """For each letter of a line, whether it is in parentheses."""
+    depth, marks = 0, []
+    for c in text:
+        if c in "(\uff08":
+            depth += 1
+        elif c in ")\uff09":
+            depth = max(0, depth - 1)
+        elif c.isalnum():
+            marks.append(depth > 0)
+    return marks
+
+
 def _containing(stretches: list[tuple[float, float]], t: float) -> tuple[float, float] | None:
     return next(((a, b) for a, b in stretches if a <= t <= b), None)
 

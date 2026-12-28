@@ -24,6 +24,7 @@ from ganja.lib.note_cutting import (
     SAMPLERATE,
     SungCurve,
     cut_notes,
+    free_sections,
     hear_voices,
     loud_enough,
     measure_attack,
@@ -292,10 +293,12 @@ def estimate_tuning(midi: np.ndarray, confidence: np.ndarray, vocals: np.ndarray
     return float(librosa.estimate_tuning(y=vocals, sr=SAMPLERATE, n_fft=8192))
 
 
-def sung_notes(vocals: np.ndarray, device, cancel: threading.Event) -> list[Note]:
-    """The notes the vocals sing."""
+def sung_notes(
+    vocals: np.ndarray, device, cancel: threading.Event
+) -> tuple[list[Note], list[tuple[float, float]]]:
+    """The notes the vocals sing, and the sections where no voice leads."""
     if not np.any(vocals):
-        return []
+        return [], []
     frames = frame_count(vocals)
     level = measure_level(vocals, frames)
     likelihoods = track_pitch(vocals, loud_enough(level), device, cancel)
@@ -309,14 +312,18 @@ def sung_notes(vocals: np.ndarray, device, cancel: threading.Event) -> list[Note
         tuning=tuning,
         voices=hear_voices(likelihoods, _BIN_NOTES, confidence, tuning),
     )
-    return cut_notes(curve)
+    return cut_notes(curve), free_sections(curve)
 
 
-def _notes(state: _State, vocals_path: str, cancel: threading.Event) -> list[list[float]]:
-    """A note chart's [start, length, pitch] rows, from separated vocals."""
-    notes = sung_notes(load_mono(vocals_path), state.device, cancel)
+def _notes(state: _State, vocals_path: str, cancel: threading.Event) -> dict:
+    """What separated vocals sing: "notes" as [start, length, pitch] rows, and
+    the "free" sections as [start, end] rows."""
+    notes, free = sung_notes(load_mono(vocals_path), state.device, cancel)
     _free(state.device)
-    return [[round(n.start, 3), round(n.length, 3), round(n.pitch, 2)] for n in notes]
+    return {
+        "notes": [[round(n.start, 3), round(n.length, 3), round(n.pitch, 2)] for n in notes],
+        "free": [[round(start, 2), round(end, 2)] for start, end in free],
+    }
 
 
 def _handle(state: _State, job: dict, cancel: threading.Event):

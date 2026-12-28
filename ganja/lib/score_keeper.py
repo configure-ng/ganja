@@ -15,7 +15,7 @@ import time
 import zipfile
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from gevent import spawn
@@ -164,6 +164,8 @@ class Melody:
 
     notes: list[Note]
     offset: float
+    # Where no voice leads, as [start, end]: what is sung there is not judged.
+    free: list[list[float]] = field(default_factory=list)
 
 
 class ScoreKeeper:
@@ -189,6 +191,7 @@ class ScoreKeeper:
         self._playback_id: str | None = None
         self._backing: _Backing | None = None
         self._melody: MelodyIndex | None = None
+        self._free: list[tuple[float, float]] = []
         self._mics: dict[str, _MicTrack] = {}
         self._clock = _SongClock()
         self._last_report = 0.0
@@ -205,6 +208,7 @@ class ScoreKeeper:
         self._playback_id = playback.playback_id
         self._backing = None
         self._melody = None
+        self._free = []
         self._mics = {}
         self._clock = _SongClock()
         self._last_report = 0.0
@@ -214,6 +218,7 @@ class ScoreKeeper:
             return
         melody = self._get_melody(playback.file_path) if playback.file_path else None
         if melody and melody.notes:
+            self._free = [(a + melody.offset, b + melody.offset) for a, b in melody.free]
             self._melody = MelodyIndex(melody.notes, melody.offset, playback.semitones)
         elif playback.file_path:
             self._spawn(
@@ -266,7 +271,8 @@ class ScoreKeeper:
             level = float(np.sqrt(np.mean(frame * frame)))
             track.positions.append(at)
             track.levels.append(level)
-            track.notes.append(_follow(track, frame, rate, at, level, gate))
+            free = any(start <= at < end for start, end in self._free)
+            track.notes.append(None if free else _follow(track, frame, rate, at, level, gate))
             track.spans.append(_FRAME_HOP_S * self._clock.tempo)
         track.pending = buffered[n_frames * hop :]
         if self._on_pitch is not None and n_frames:

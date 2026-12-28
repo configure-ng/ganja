@@ -33,11 +33,11 @@ _DOWNLOAD_ATTEMPTS = 3
 _DOWNLOAD_RETRY_WAIT_S = 5
 
 
-def note_maker(stem_worker: Worker) -> Callable[[str], list[chart.Note] | None]:
-    """Hear a recording's notes with the stem worker: its vocals separated
-    out, then pitch-tracked and cut into notes; None if it failed."""
+def note_maker(stem_worker: Worker) -> Callable[[str], dict | None]:
+    """Hear a recording's "notes" and "free" sections with the stem worker: its
+    vocals separated out, then pitch-tracked and cut; None if it failed."""
 
-    def make(audio_path: str) -> list[chart.Note] | None:
+    def make(audio_path: str) -> dict | None:
         try:
             with tempfile.TemporaryDirectory(prefix="ganja-chart-") as tmp:
                 wav = Path(tmp) / "original.wav"
@@ -45,8 +45,7 @@ def note_maker(stem_worker: Worker) -> Callable[[str], list[chart.Note] | None]:
                 cancel = CancelToken()
                 to_wav(Path(audio_path), wav, cancel)
                 stems = model_call(cancel, None, stem_worker, "separate", wav=str(wav), out_dir=tmp)
-                rows = model_call(cancel, None, stem_worker, "notes", vocals=stems["vocals"])
-                return chart.from_rows(rows)
+                return model_call(cancel, None, stem_worker, "notes", vocals=stems["vocals"])
         except (WorkerDied, WorkerError, RuntimeError) as e:
             logging.warning(f"Chart: making failed: {e}")
             return None
@@ -77,7 +76,7 @@ class ChartManager:
         self,
         db: KaraokeDatabase,
         events: EventSystem,
-        make_notes: Callable[[str], list[chart.Note] | None],
+        make_notes: Callable[[str], dict | None],
         get_now_playing: Callable[[], str | None],
         get_query: Callable[[str, dict], str],
         get_duration: Callable[[str], float | None],
@@ -194,14 +193,16 @@ class ChartManager:
             if audio is None:
                 self._db.set_chart(song_path, None, "failed")
                 return
-            notes = self._make_notes(audio)
-        if notes is None:
+            sung = self._make_notes(audio)
+        if sung is None:
             self._db.set_chart(song_path, None, "failed")
             return
-        if not notes:
+        if not sung["notes"]:
             self._db.set_chart(song_path, None, "missing")
             return
-        self._db.set_chart(song_path, chart.to_json(notes, "generated", original=url), "found")
+        notes = chart.outside(chart.from_rows(sung["notes"]), sung["free"])
+        stored = chart.to_json(notes, "generated", original=url, free=sung["free"])
+        self._db.set_chart(song_path, stored, "found")
         logging.info(f"Chart: {len(notes)} notes for {os.path.basename(song_path)}")
 
     def _changed(self, song_path: str) -> None:
@@ -226,15 +227,18 @@ class ChartManager:
         row = self._db.get_chart(song_path) if song_path else None
         if not row or not row["chart"]:
             return None
-        return Melody(chart.from_json(row["chart"]), row["offset"])
+        free = json.loads(row["chart"]).get("free", [])
+        return Melody(chart.from_json(row["chart"]), row["offset"], free)
 
-    def notes(self, song_path: str | None) -> list[list] | None:
-        """A song's chart for the TV, as [start, length, pitch] rows in the
-        recording's time (the TV adds the song's offset, as for lyrics)."""
+    def notes(self, song_path: str | None) -> dict | None:
+        """A song's chart for the TV: "notes" as [start, length, pitch] rows and
+        "free" sections as [start, end] rows, in the recording's time (the TV
+        adds the song's offset, as for lyrics)."""
         row = self._db.get_chart(song_path) if song_path else None
         if not row or not row["chart"]:
             return None
-        return json.loads(row["chart"])["notes"]
+        stored = json.loads(row["chart"])
+        return {"notes": stored["notes"], "free": stored.get("free", [])}
 
     def retry(self, song_path: str) -> None:
         row = self._db.get_chart(song_path)

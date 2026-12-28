@@ -180,14 +180,16 @@ def test_vocals_become_the_notes_sung(monkeypatch, audio):
 
     monkeypatch.setattr(stem_worker, "track_pitch", track)
 
-    rows = stem_worker._handle(
+    sung = stem_worker._handle(
         SimpleNamespace(device=SimpleNamespace(type="cpu")),
         {"op": "notes", "vocals": "v.wav"},
         None,
     )
+    rows = sung["notes"]
 
     assert [pitch for _, _, pitch in rows] == [69.0, 72.0]
     assert rows[1][0] == pytest.approx(2.5, abs=0.05)
+    assert sung["free"] == []
 
 
 def test_harmonies_the_tracker_jumps_about_in_have_notes(monkeypatch, audio):
@@ -202,7 +204,7 @@ def test_harmonies_the_tracker_jumps_about_in_have_notes(monkeypatch, audio):
 
     monkeypatch.setattr(stem_worker, "track_pitch", track)
 
-    notes = stem_worker.sung_notes(audio["v.wav"], None, threading.Event())
+    notes, _ = stem_worker.sung_notes(audio["v.wav"], None, threading.Event())
 
     assert sum(n.length for n in notes) > 1.8
     # One voice is followed, not each in turn.
@@ -212,7 +214,7 @@ def test_harmonies_the_tracker_jumps_about_in_have_notes(monkeypatch, audio):
 def test_silent_vocals_have_no_notes():
     silence = np.zeros(16000, np.float32)
 
-    assert stem_worker.sung_notes(silence, None, threading.Event()) == []
+    assert stem_worker.sung_notes(silence, None, threading.Event()) == ([], [])
 
 
 # --- The Whisper worker ---

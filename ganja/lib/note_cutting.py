@@ -71,6 +71,20 @@ _CHORD_UNSURE_SHARE = 0.3
 _CHORD_LIKELIHOOD = 0.12
 # A voice is heard at a note from bins this near it, in semitones.
 _VOICE_REACH = 0.6
+# How plainly a lead can be heard over this many frames, 0-1: by the tracker's
+# confidence, and in harmonies by the likelihood of the clearest voice. Choirs
+# trading lines, as in Bohemian Rhapsody's opera, measure 0.2-0.4, harmonies
+# moving together 0.4 up, a lone singer 0.6 up.
+_LEAD_FRAMES = 801
+# No lead can be followed where it falls below the first, and on either side
+# while it stays below the second.
+_NO_LEAD = 0.27
+_FAINT_LEAD = 0.45
+# Only harmonies have no lead: a lone singer the tracker fails on still has one.
+_CHOIR_SHARE = 0.4
+# Stretches without a lead this close are one, and shorter ones are charted.
+_FREE_JOIN_S = 8.0
+_FREE_MIN_S = 6.0
 # A clear attack, as measure_attack hears it: songs' syllables measured about this.
 _CLEAR_ATTACK = 0.37
 # Stronger ones count for more, up to this many times.
@@ -88,7 +102,7 @@ class SungCurve:
     level: np.ndarray  # loudness in dB, 0 being the song's loud singing
     attack: np.ndarray  # how sharply the sound changes: syllables starting
     tuning: float = 0.0  # how far the recording sits from A = 440 Hz, in semitones
-    # In harmonies, how clearly each of _PITCHES is heard, 0-1; elsewhere zeros.
+    # In harmonies, how likely each of _PITCHES is sung, 0-1; elsewhere zeros.
     voices: np.ndarray | None = None
 
 
@@ -142,9 +156,9 @@ def hear_voices(
     voices = np.stack(
         [_average(likelihoods[:, bins], _CHORD_FRAMES).max(axis=1) for bins in near], axis=1
     )
-    clearest = voices.max(axis=1)
-    harmony = tracked & (share >= _CHORD_UNSURE_SHARE) & (clearest >= _CHORD_LIKELIHOOD)
-    return np.where(harmony, 1 / np.maximum(clearest, 1e-9), 0.0)[:, None] * voices
+    likely = voices.max(axis=1) >= _CHORD_LIKELIHOOD
+    voices[~(tracked & (share >= _CHORD_UNSURE_SHARE) & likely)] = 0.0
+    return voices
 
 
 def _average(rows: np.ndarray, width: int) -> np.ndarray:
@@ -186,6 +200,34 @@ def cut_notes(curve: SungCurve) -> list[Note]:
 def loud_enough(level: np.ndarray) -> np.ndarray:
     """Which frames may be sung at all, whatever their pitch."""
     return level > _QUIET_DB
+
+
+def free_sections(curve: SungCurve) -> list[tuple[float, float]]:
+    """Where voices sing but none leads, as (start, end): there is no one melody to chart."""
+    harmony = _in_harmony(curve)
+    if not harmony.any():
+        return []
+    loud = loud_enough(curve.level)
+    clarity = np.where(harmony, curve.voices.max(axis=1), curve.confidence)
+    around = np.maximum(_average(loud, _LEAD_FRAMES), 1e-9)
+    lead = _average(clarity * loud, _LEAD_FRAMES) / around
+    choir = _average(harmony & loud, _LEAD_FRAMES) / around >= _CHOIR_SHARE
+    faint = [
+        (start, end)
+        for start, end in _runs(loud & (lead < _FAINT_LEAD), int(_FREE_JOIN_S / HOP_S))
+        if (loud & choir & (lead < _NO_LEAD))[start:end].any()
+    ]
+    return [(a * HOP_S, b * HOP_S) for a, b in faint if (b - a) * HOP_S >= _FREE_MIN_S]
+
+
+def _runs(frames: np.ndarray, gap: int) -> list[tuple[int, int]]:
+    """The (first, end) frames of each run of True, joined over gaps of up to `gap`."""
+    at = np.flatnonzero(frames)
+    if len(at) == 0:
+        return []
+    breaks = np.flatnonzero(np.diff(at) > gap + 1)
+    firsts, lasts = np.r_[at[0], at[breaks + 1]], np.r_[at[breaks], at[-1]]
+    return [(int(a), int(b) + 1) for a, b in zip(firsts, lasts)]
 
 
 def _sung_frames(curve: SungCurve) -> np.ndarray:
@@ -241,7 +283,8 @@ def _best_notes(
     harmony = _in_harmony(curve)
     if harmony.any():
         # Any voice of a harmony will do; new notes costing, the search keeps to one.
-        off[harmony] = _MAX_OFF * (1 - curve.voices[harmony])
+        heard = curve.voices[harmony]
+        off[harmony] = _MAX_OFF * (1 - heard / heard.max(axis=1, keepdims=True))
     off += _out_of_key(curve, sung)
     voiced = sung[:, None]
     held_cost = np.where(voiced, off, _UNSUNG)

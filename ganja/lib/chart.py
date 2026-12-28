@@ -5,6 +5,10 @@ none, so one is made from a song's vocals: separated out of the song itself
 (processing_manager.py) or, for a karaoke track, out of its original
 recording (chart_manager.py), then pitch-tracked by the stem worker and cut into notes
 (note_cutting.py). Charts are drawn shifted by the same offset as the lyrics.
+
+As on karaoke machines, a chart is the lead's melody alone: backing vocals, which
+lyrics put in parentheses, have no notes, and where many sing and none leads is a
+free section, shown as one and not scored.
 """
 
 import json
@@ -53,6 +57,15 @@ def from_json(text: str | None) -> list[Note]:
 def from_rows(rows: list[list[float]]) -> list[Note]:
     """Notes from [start, length, pitch] rows, as stored and as the stem worker sends them."""
     return [Note(float(t), float(d), float(p)) for t, d, p in rows]
+
+
+def outside(notes: list[Note], spans: list[tuple[float, float]]) -> list[Note]:
+    """The notes that are not mostly within the (start, end) spans."""
+
+    def within(note: Note) -> float:
+        return sum(max(0.0, min(note.end, end) - max(note.start, start)) for start, end in spans)
+
+    return [note for note in notes if within(note) <= note.length / 2]
 
 
 def fold_octave(sung: float, target: float) -> float:

@@ -12,7 +12,7 @@ import logging
 from ganja.lib import chart
 from ganja.lib.karaoke_database import KaraokeDatabase
 from ganja.lib.lyrics import build_lyrics
-from ganja.lib.sung_timing import fit_to_singing
+from ganja.lib.sung_timing import backing_vocals, fit_to_singing
 from ganja.pipeline.context import Background, Phase, StageContext
 from ganja.pipeline.stages.lyric_source import lrclib_lines
 from ganja.pipeline.workers.calls import Workers, model_call
@@ -33,15 +33,16 @@ def sung_notes(
     if "notes" not in ctx.artifacts:
         job = ctx.artifacts.pop("notes_job", None)
         if job is None:
-            rows = _track_notes(workers, ctx, phase)
+            sung = _track_notes(workers, ctx, phase)
         else:
             with ctx.cancel.activity(phase):
-                rows = job.result()
-        ctx.artifacts["notes"] = chart.from_rows(rows)
+                sung = job.result()
+        ctx.artifacts["notes"] = chart.from_rows(sung["notes"])
+        ctx.artifacts["free_sections"] = sung["free"]
     return ctx.artifacts["notes"]
 
 
-def _track_notes(workers: Workers, ctx: StageContext, phase: Phase | None) -> list[list[float]]:
+def _track_notes(workers: Workers, ctx: StageContext, phase: Phase | None) -> dict:
     vocals = str(ctx.artifacts["vocals_wav"])
     return model_call(ctx.cancel, phase, workers.stem, "notes", vocals=vocals)
 
@@ -146,7 +147,7 @@ class SaveLyricsStage:
 
 
 class NoteChartStage:
-    """The note chart, from the separated vocals' pitch."""
+    """The note chart, from the separated vocals' pitch: the lead's notes alone."""
 
     name = "chart"
 
@@ -166,6 +167,9 @@ class NoteChartStage:
         row = self._db.get_chart(song)
         shift = row["offset"] if row else 0.0
         notes = [chart.Note(n.start - shift, n.length, n.pitch) for n in notes]
-        self._db.set_chart(song, chart.to_json(notes, "generated"), "found")
+        free = [[start - shift, end - shift] for start, end in ctx.artifacts["free_sections"]]
+        lyrics = json.loads(self._db.get_lyrics(song)["lyrics"] or "{}") if row else {}
+        notes = chart.outside(notes, free + backing_vocals(lyrics.get("lines", [])))
+        self._db.set_chart(song, chart.to_json(notes, "generated", free=free), "found")
         ctx.artifacts["chart"] = "found"
         logging.info(f"Chart: {len(notes)} notes")
