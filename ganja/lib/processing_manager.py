@@ -14,6 +14,7 @@ when left idle so their memory is handed back.
 """
 
 import enum
+import json
 import logging
 import os
 import re
@@ -360,9 +361,12 @@ class ProcessingManager:
         return READY if self._can_be_sung(song_path) else CANCELLED
 
     def _can_be_sung(self, song_path: str) -> bool:
-        """Whether a song has its karaoke track and lyrics that are shown."""
+        """Whether a song has its karaoke track and lyrics that fit. Ones not
+        timed here are hidden if they do not; timed ones were hidden by someone."""
         row = self._db.get_lyrics(song_path)
-        return bool(row and row["lyrics"] and row["mode"] != "off" and self._stems(song_path))
+        if not row or not row["lyrics"] or not self._stems(song_path):
+            return False
+        return row["mode"] != "off" or "method" in json.loads(row["lyrics"]).get("source", {})
 
     def karaoke_track(self, song_path: str) -> Stems | None:
         """The music and vocals a song plays with, if they were separated."""

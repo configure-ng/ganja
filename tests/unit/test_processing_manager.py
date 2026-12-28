@@ -645,6 +645,19 @@ def test_a_processed_song_cancelled_while_waiting_again_keeps_its_karaoke_track(
     assert room.manager.karaoke_track(SONG)
 
 
+def test_a_song_with_its_lyrics_turned_off_keeps_its_karaoke_track_when_cancelled(room):
+    room.manager.request(SONG)
+    room.work()
+    timed = json.loads(room.db.get_lyrics(SONG)["lyrics"]) | {"source": {"method": "transcribe"}}
+    room.db.set_lyrics(SONG, json.dumps(timed))
+    room.db.set_lyrics_display(SONG, "off", 0.0)
+    room.manager.redo(SONG, Part.CHART)
+
+    room.manager.cancel(SONG)
+
+    assert room.manager.karaoke_track(SONG)
+
+
 def test_picking_lyrics_takes_a_waiting_song_back_to_its_lookup(room):
     room.manager.request(SONG)
     room.manager.choose_lyrics(SONG, {"source": "captions"})
