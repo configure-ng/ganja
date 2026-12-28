@@ -310,7 +310,7 @@ def sung_notes(
         level=level,
         attack=measure_attack(vocals, frames),
         tuning=tuning,
-        voices=hear_voices(likelihoods, _BIN_NOTES, confidence, tuning),
+        voices=hear_voices(vocals, likelihoods, _BIN_NOTES, confidence, tuning),
     )
     return cut_notes(curve), free_sections(curve)
 

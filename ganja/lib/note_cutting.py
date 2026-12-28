@@ -85,6 +85,10 @@ _CHOIR_SHARE = 0.4
 # Stretches without a lead this close are one, and shorter ones are charted.
 _FREE_JOIN_S = 8.0
 _FREE_MIN_S = 6.0
+# Chords make the tracker hear a note far below them that nobody sings. The
+# fundamental of a voice is no more than this (dB) under the loudest partial:
+# sung notes measured 37 at most, one heard in a chord 82.
+_PHANTOM_DB = 50.0
 # A clear attack, as measure_attack hears it: songs' syllables measured about this.
 _CLEAR_ATTACK = 0.37
 # Stronger ones count for more, up to this many times.
@@ -146,7 +150,11 @@ def measure_attack(vocals: np.ndarray, frames: int) -> np.ndarray:
 
 
 def hear_voices(
-    likelihoods: np.ndarray, bin_notes: np.ndarray, confidence: np.ndarray, tuning: float
+    vocals: np.ndarray,
+    likelihoods: np.ndarray,
+    bin_notes: np.ndarray,
+    confidence: np.ndarray,
+    tuning: float,
 ) -> np.ndarray:
     """SungCurve.voices, from the tracker's likelihood of each of bin_notes a frame."""
     tracked = likelihoods.any(axis=1)
@@ -156,9 +164,28 @@ def hear_voices(
     voices = np.stack(
         [_average(likelihoods[:, bins], _CHORD_FRAMES).max(axis=1) for bins in near], axis=1
     )
+    voices[~_sounding(vocals, len(voices), _PITCHES + tuning)] = 0.0
     likely = voices.max(axis=1) >= _CHORD_LIKELIHOOD
     voices[~(tracked & (share >= _CHORD_UNSURE_SHARE) & likely)] = 0.0
     return voices
+
+
+def _sounding(vocals: np.ndarray, frames: int, pitches: np.ndarray) -> np.ndarray:
+    """Whether the fundamental of each pitch is there to be heard, frame by frame."""
+    window = 2048
+    freqs = np.fft.rfftfreq(window, 1 / SAMPLERATE)
+    centres = 440 * 2 ** ((pitches - 69) / 12)
+    reach = np.maximum(freqs[1], centres * (2 ** (_VOICE_REACH / 12) - 1))
+    near = [np.abs(freqs - centre) <= width for centre, width in zip(centres, reach)]
+    hann = np.hanning(window)
+    framed = _framed(vocals, frames, window)
+    sounding = np.zeros((frames, len(pitches)), dtype=bool)
+    for i in range(0, frames, 1024):
+        spectra = np.abs(np.fft.rfft(framed[i : i + 1024] * hann, axis=1))
+        fundamentals = np.stack([spectra[:, bins].max(axis=1) for bins in near], axis=1)
+        quietest = spectra.max(axis=1, keepdims=True) * 10 ** (-_PHANTOM_DB / 20)
+        sounding[i : i + 1024] = fundamentals > quietest
+    return sounding
 
 
 def _average(rows: np.ndarray, width: int) -> np.ndarray:

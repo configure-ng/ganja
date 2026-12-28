@@ -99,16 +99,32 @@ def test_breath_and_noise_are_no_harmony(likelihood):
     bins = np.arange(30.0, 90.0, 0.2)
     likelihoods = np.full((100, len(bins)), likelihood)
 
-    voices = note_cutting.hear_voices(likelihoods, bins, np.full(100, likelihood), 0.0)
+    voices = note_cutting.hear_voices(
+        _tone(262, 1.0), likelihoods, bins, np.full(100, likelihood), 0.0
+    )
 
     assert not voices.any()
+
+
+def test_a_note_heard_far_below_a_chord_is_nobodys():
+    """Under Bohemian Rhapsody's "all", the tracker heard an octave below the choir."""
+    bins = np.arange(30.0, 90.0, 0.2)
+    peaks = [0.4 * np.exp(-0.5 * ((bins - note) / 0.3) ** 2) for note in (48, 60)]
+    chord = _tone(261.6, 1.0) + _tone(392.0, 1.0)
+
+    voices = note_cutting.hear_voices(
+        chord, np.tile(sum(peaks), (100, 1)), bins, np.full(100, 0.4), 0.0
+    )
+
+    heard = voices[50] > 0.1
+    assert heard[60 - 36] and not heard[48 - 36]
 
 
 def test_one_sure_voice_is_no_harmony():
     bins = np.arange(30.0, 90.0, 0.2)
     likelihoods = np.tile(0.9 * np.exp(-0.5 * ((bins - 60) / 0.3) ** 2), (100, 1))
 
-    voices = note_cutting.hear_voices(likelihoods, bins, np.full(100, 0.9), 0.0)
+    voices = note_cutting.hear_voices(_tone(262, 1.0), likelihoods, bins, np.full(100, 0.9), 0.0)
 
     assert not voices.any()
 

@@ -226,8 +226,8 @@ def test_harmonies_the_tracker_jumps_about_in_have_notes(monkeypatch, audio):
     """Bohemian Rhapsody's choirs: three voices at once, the tracker hearing now
     one, now another, sure of none, were charted as if nobody sang."""
     pytest.importorskip("librosa", reason="librosa is only in the AI add-on")
-    audio["v.wav"] = _sine(440)[:32000]
     chord = [62.0, 65.0, 69.0]
+    audio["v.wav"] = sum(_sine(440 * 2 ** ((note - 69) / 12)) for note in chord)[:32000]
 
     def track(vocals, wanted, device, cancel):
         turns = np.random.default_rng(1).integers(0, 3, len(wanted))
