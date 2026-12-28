@@ -129,10 +129,12 @@ def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
     words = [w for line in line_objects for w in line.get("words") or []]
     for word in words:
         word["start"], word["end"] = _fit_word(word["start"], word["end"], stretches)
-    for word, after in zip(words, words[1:]):
+    for word, after, later in zip(words, words[1:], words[2:] + [None]):
         # Both moved onto the same singing, which was the first's.
         if after["start"] == word["start"] < word["end"]:
             after["start"] = word["end"]
+            if later is not None and word["start"] < later["start"] < word["end"]:
+                after["start"] = later["start"]
             after["end"] = max(after["start"], after["end"])
     for word, after in zip(words, words[1:] + [None]):
         held = _containing(stretches, word["end"])

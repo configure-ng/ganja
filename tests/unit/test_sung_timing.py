@@ -66,6 +66,16 @@ def test_two_lines_put_on_the_same_singing_take_turns():
     assert _timings(yeah) == [("Ooh,", 6.6, 6.66), ("yeah", 6.66, 7.52)]
 
 
+def test_a_word_sung_in_turn_does_not_pass_the_one_after_it():
+    """As heard: the "Ooh" before was held into the "yeah"."""
+    ooh = _line(("Ooh", 4.96, 6.7))
+    yeah = _line(("Ooh,", 3.0, 5.2), ("yeah", 6.66, 7.5))
+
+    fit_to_singing([ooh, yeah], NOTES)
+
+    assert [start for _, start, _ in _timings(yeah)] == [6.66, 6.66]
+
+
 def test_a_word_ending_in_a_pause_ends_where_the_singing_stopped():
     line = _line(("好きさ", 1.2, 4.0))
 
