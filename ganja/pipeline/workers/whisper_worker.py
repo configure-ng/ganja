@@ -29,6 +29,7 @@ from ganja.pipeline.config import (
     TranscribeKwargs,
     WhisperConfig,
 )
+from ganja.pipeline.workers.graphics_card import pick_device
 from ganja.pipeline.workers.protocol import (
     STAND_IN,
     Cancelled,
@@ -78,7 +79,7 @@ class _State:
         import torch
 
         self.config = config
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.device = pick_device(torch)
         logging.info(f"Loading Whisper {config.model} for {self.device}")
         # Moved to the graphics card by its first job: the separator may be on it now.
         self.model = stable_whisper.load_model(config.model, device="cpu", download_root=model_dir)
@@ -89,6 +90,8 @@ class _State:
             with _half_precision(self.model), cancel_between_chunks(self.model.encoder, cancel):
                 return fn()
         finally:
+            # Off the card between jobs: a 6 GB one has no room for the separator beside it.
+            self.model.to("cpu")
             _end_job()
 
     def refine(self, audio: str, result, cancel: threading.Event):

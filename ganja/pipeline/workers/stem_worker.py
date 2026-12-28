@@ -31,6 +31,7 @@ from ganja.lib.note_cutting import (
     measure_level,
 )
 from ganja.pipeline.config import SEPARATION_MODEL
+from ganja.pipeline.workers.graphics_card import pick_device
 from ganja.pipeline.workers.protocol import Cancelled, serve
 
 # A singing voice, a low bass to a high soprano, as MIDI notes.
@@ -77,14 +78,13 @@ class _State:
 
 
 def _device(torch):
-    if not torch.cuda.is_available():
-        return torch.device("cpu")
+    device = pick_device(torch)
     # For testing that a song fits a smaller card than this one.
     cap = os.environ.get("GANJA_CHART_MAX_VRAM_GB")
-    if cap:
-        total = torch.cuda.get_device_properties(0).total_memory
+    if cap and device.type == "cuda":
+        total = torch.cuda.get_device_properties(device).total_memory
         torch.cuda.set_per_process_memory_fraction(min(1.0, float(cap) * 2**30 / total))
-    return torch.device("cuda")
+    return device
 
 
 def _free(device) -> None:

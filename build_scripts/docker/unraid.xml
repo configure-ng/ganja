@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!-- Fills in Unraid's Add Container form: see "Unraid" in docs/README.md. -->
+<Container version="2">
+  <Name>Ganja</Name>
+  <Repository>ghcr.io/configure-ng/ganja:nvidia</Repository>
+  <Registry>https://github.com/configure-ng/ganja/pkgs/container/ganja</Registry>
+  <Network>host</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Project>https://github.com/configure-ng/ganja</Project>
+  <Overview>Karaoke from YouTube, with karaoke tracks made from ordinary songs on an NVIDIA card. Needs the Nvidia Driver plugin.</Overview>
+  <Category>MediaApp:Music</Category>
+  <WebUI>http://[IP]:5555/</WebUI>
+  <Icon>https://raw.githubusercontent.com/configure-ng/ganja/master/ganja/static/icons/logo.png</Icon>
+  <ExtraParams>--runtime=nvidia --restart=unless-stopped</ExtraParams>
+  <Config Name="Songs" Target="/app/ganja-songs" Default="/mnt/user/ganja-songs" Mode="rw" Description="Where songs are saved" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/ganja-songs</Config>
+  <Config Name="Settings" Target="/home/ganja/.ganja" Default="/mnt/user/appdata/ganja" Mode="rw" Description="Settings, the library and the AI models (about 4 GB)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/ganja</Config>
+  <Config Name="Graphics card" Target="NVIDIA_VISIBLE_DEVICES" Default="all" Description="all, or one card's id from the Nvidia Driver plugin's page" Type="Variable" Display="always" Required="false" Mask="false">all</Config>
+  <Config Name="User" Target="PUID" Default="99" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="Group" Target="PGID" Default="100" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>

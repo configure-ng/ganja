@@ -143,6 +143,7 @@ When master is ready, open the [Release workflow](https://github.com/configure-n
 
 1. It builds the Windows installer and the Omarchy package, installs each on a clean machine and checks that Ganja starts. If any of that fails, nothing is published.
 2. It commits the new version and its changelog to master, tags it, and publishes the release with both packages. The notes are the `feat`, `fix`, `perf` and `docs` commits since the last release.
+3. It builds, checks and publishes the Docker images, which takes a few minutes more.
 
 Run it from a branch other than master to try the packages without publishing them; they are attached to the run.
 

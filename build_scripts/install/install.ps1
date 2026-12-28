@@ -37,6 +37,37 @@ function Resolve-GanjaExe {
     return ""
 }
 
+function Get-ToolPython {
+    # The Python that Ganja is installed into, if it is.
+    try {
+        $python = Join-Path (uv tool dir 2>$null | Out-String).Trim() "ganja\Scripts\python.exe"
+        if (Test-Path $python) { return $python }
+    } catch { }
+    return ""
+}
+
+function Get-RadeonTarget {
+    # The chip name AMD's PyTorch for Windows goes by, if this computer has a
+    # card that it covers; "" leaves the choice of PyTorch to uv. Whole names:
+    # laptop cards sell under nearly the same ones with other chips.
+    # https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/compatibility/compatibility-matrix.html
+    if ([System.Environment]::OSVersion.Version.Build -lt 22000) { return "" } # Windows 11
+    $cards = @(Get-CimInstance Win32_VideoController | ForEach-Object { "$($_.Name)" -replace "\(TM\)", "" })
+    if ($cards -match "NVIDIA") { return "" }
+    $targets = [ordered]@{
+        "RX 9070( XT| GRE)?|AI PRO R9700S?|AI PRO R9600D?" = "gfx1201"
+        "RX 9060( XT( LP)?)?|RX 9050"                      = "gfx1200"
+        "RX 7900 (XTX|XT|GRE)|PRO W7900D?|PRO W7800"       = "gfx1100"
+        "RX 7800 XT|RX 7700( XT)?|PRO W7700|PRO V710"      = "gfx1101"
+        "RX 7600"                                          = "gfx1102"
+        "PRO W6800|PRO V620"                               = "gfx1030"
+    }
+    foreach ($names in $targets.Keys) {
+        if ($cards -match "^AMD Radeon ($names)$") { return $targets[$names] }
+    }
+    return ""
+}
+
 # 1. Check for Winget
 if (!(Get-Command winget -ErrorAction SilentlyContinue)) {
     Write-Error "Winget not found. Please ensure you are on a modern version of Windows 10 or 11."
@@ -70,19 +101,20 @@ if (!$NoConfirm) {
 $withAI = $AI
 if (!$AI -and !$NoAI) {
     $hasAI = $false
-    try {
-        $toolPython = Join-Path (uv tool dir 2>$null | Out-String).Trim() "ganja\Scripts\python.exe"
-        if (Test-Path $toolPython) {
+    $toolPython = Get-ToolPython
+    if ($toolPython) {
+        try {
             & $toolPython -c "import torch" 2>$null
             $hasAI = ($LASTEXITCODE -eq 0)
-        }
-    } catch { }
+        } catch { }
+    }
     if ($hasAI) {
         $withAI = $true
     } elseif (!$NoConfirm) {
         Write-Host "The AI add-on makes karaoke tracks of ordinary songs (the singer taken out, the"
         Write-Host "lyrics timed word by word) and draws each song's melody as notes to sing along to."
-        Write-Host "It downloads 3-6 GB (PyTorch and its models) and works best with an NVIDIA graphics card."
+        Write-Host "It downloads 3-6 GB (PyTorch and its models) and works best with an NVIDIA or"
+        Write-Host "recent Radeon graphics card."
         $answer = Read-Host "Do you want to install the AI add-on? (y/n)"
         $withAI = $answer -match "^[Yy]$"
     }
@@ -143,25 +175,57 @@ $source = if ($Local) { "." } else { $PackageSource }
 # months after it comes out, and fugashi does not build without MeCab.
 $extraArgs = @("--python", "3.13")
 if ($Constraints) { $extraArgs += @("--constraints", $Constraints) }
+$radeon = ""
+$uvVersion = @()
 if ($withAI) {
     Write-Host "Including the AI add-on..." -ForegroundColor Yellow
     $source = if ($Local) { ".[ai]" } else { $PackageSource -replace "^ganja @", "ganja[ai] @" }
-    # "auto" picks the CUDA build of PyTorch for an NVIDIA card, else the CPU one.
     # The vocal separator pins an old beartype that fails on new Pythons.
     $overrides = Join-Path $env:TEMP "ganja-overrides.txt"
     Set-Content -Path $overrides -Value "beartype>=0.22" -Encoding ASCII
-    $extraArgs += @("--torch-backend", "auto", "--overrides", $overrides)
+    $extraArgs += @("--overrides", $overrides)
+    $radeon = Get-RadeonTarget
+    if ($radeon) {
+        Write-Host "Using AMD's PyTorch for this Radeon card ($radeon)..." -ForegroundColor Yellow
+        # uv 0.14 refuses AMD's rocm-sdk-core for having a command called amdclang++.
+        $uvVersion = @("tool", "run", "uv@0.13.17")
+        # AMD's index also carries common libraries, which come from PyPI when
+        # newer there. The ROCm packages are pinned because others hold their
+        # names on PyPI: a "newer" one there is not AMD's.
+        $extraArgs += @("--index", "https://stable.repo.amd.com/rocm/whl-next/", "--index-strategy", "unsafe-best-match")
+        foreach ($package in @(
+            "torch[device-$radeon]==2.15.0+rocm10.2.0",
+            "torchvision[device-$radeon]==0.29.2+rocm10.2.0",
+            "torchaudio==2.11.1+rocm10.2.0",
+            "rocm==10.2.0",
+            "rocm-sdk-device-$radeon==10.2.0",
+            "rocm-bootstrap==0.3.0"
+        )) { $extraArgs += @("--with", $package) }
+    } else {
+        # "auto" picks the CUDA build of PyTorch for an NVIDIA card, else the CPU one.
+        $extraArgs += @("--torch-backend", "auto")
+    }
 }
 if ($wasInstalled) {
     # Reinstall rather than "uv tool upgrade": the archive URL never changes, so
     # only a refetch picks up new commits, and it also replaces a PyPI install.
     Write-Host "Upgrading ganja via uv..." -ForegroundColor Yellow
-    uv tool install --force --reinstall @extraArgs $source
+    uv @uvVersion tool install --force --reinstall @extraArgs $source
 } else {
     Write-Host "Installing ganja via uv..." -ForegroundColor Yellow
-    uv tool install @extraArgs $source
+    uv @uvVersion tool install @extraArgs $source
 }
 if ($LASTEXITCODE -ne 0) { throw "Failed to install/upgrade ganja via uv tool" }
+
+if ($radeon) {
+    & (Get-ToolPython) -c "import sys, torch; sys.exit(0 if torch.cuda.is_available() else 3)"
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "The AI add-on will use the Radeon card." -ForegroundColor Green
+    } else {
+        Write-Host "The AI add-on cannot reach the Radeon card and will use the CPU, which is slow." -ForegroundColor Yellow
+        Write-Host "Update AMD Software: Adrenalin Edition to 26.11.2 or newer, then restart Ganja." -ForegroundColor Yellow
+    }
+}
 
 # 7. Locate the installed executable
 $ganjaExe = Resolve-GanjaExe

@@ -31,6 +31,8 @@ jobs:
     if: github.ref == 'refs/heads/master'
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
@@ -46,11 +48,13 @@ jobs:
         path: packages
 
     - name: Commit and tag the new version
+      id: version
       env:
         BUMP: ${{ inputs.bump }}
       run: |
         version=$(python3 build_scripts/release/bump_version.py "$BUMP")
         echo "VERSION=$version" >> "$GITHUB_ENV"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git commit -m "chore: release $version" pyproject.toml uv.lock ganja/version.py ganja/CHANGELOG.md
@@ -67,3 +71,14 @@ jobs:
         cat build_scripts/release/install_notes.md dist/release-notes.md > notes.md
         gh release create "$VERSION" --title "Ganja $VERSION" --notes-file notes.md --latest \
           packages/windows/Ganja-setup.exe packages/omarchy/ganja.pkg.tar.zst
+
+  # After the release, for it not to wait on them: they take minutes, and every
+  # change to master has had them built and started already.
+  docker:
+    needs: publish
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      version: ${{ needs.publish.outputs.version }}

@@ -304,6 +304,11 @@ def serve(
     results = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
     os.dup2(2, 1)
     sys.stdout = sys.stderr
+    # Move the jobs off stdin too: on Windows a library that looks at stdin as
+    # it loads (PyTorch's do) hangs for as long as a thread waits to read it.
+    incoming = os.fdopen(os.dup(0), encoding="utf-8")
+    with open(os.devnull, encoding="utf-8") as nothing:
+        os.dup2(nothing.fileno(), 0)
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
 
     def reply(message: dict) -> None:
@@ -313,7 +318,7 @@ def serve(
     cancel = threading.Event()
 
     def read_stdin() -> None:
-        for line in sys.stdin:
+        for line in incoming:
             message = json.loads(line)
             if message.get("op") == "cancel":
                 cancel.set()

@@ -13,6 +13,7 @@ import pytest
 
 from ganja.pipeline.config import DEREVERB_MODEL, SEPARATION_MODEL, WhisperConfig
 from ganja.pipeline.workers import calls, stem_worker, whisper_worker
+from ganja.pipeline.workers.graphics_card import pick_device
 from ganja.pipeline.workers.protocol import Cancelled
 
 
@@ -25,6 +26,35 @@ def _wav(path, samples, rate=16000):
 
 def _sine(hz, seconds=2.0, level=0.5, rate=16000):
     return level * np.sin(2 * np.pi * hz * np.arange(int(rate * seconds)) / rate)
+
+
+# --- What the models run on ---
+
+
+def _torch(*compute_units):
+    """PyTorch, seeing graphics cards of these sizes."""
+    torch = MagicMock()
+    torch.device = str
+    torch.cuda.is_available.return_value = bool(compute_units)
+    torch.cuda.device_count.return_value = len(compute_units)
+    torch.cuda.get_device_properties.side_effect = [
+        SimpleNamespace(multi_processor_count=n) for n in compute_units
+    ]
+    return torch
+
+
+def test_a_graphics_card_goes_before_the_processors_own_graphics():
+    torch = _torch(2, 28)
+
+    assert pick_device(torch) == "cuda"
+    torch.cuda.set_device.assert_called_once_with(1)
+
+
+def test_without_a_graphics_card_the_models_run_on_the_processor():
+    torch = _torch()
+
+    assert pick_device(torch) == "cpu"
+    torch.cuda.set_device.assert_not_called()
 
 
 # --- The stem worker ---

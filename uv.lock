@@ -1298,7 +1298,7 @@ wheels = [
 
 [[package]]
 name = "ganja"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "babel" },
@@ -1415,7 +1415,7 @@ requires-dist = [
     { name = "torch", marker = "sys_platform != 'linux' and extra == 'rocm'" },
     { name = "torch", marker = "sys_platform == 'win32' and extra == 'cuda'", index = "https://download.pytorch.org/whl/cu130", conflict = { package = "ganja", extra = "cuda" } },
     { name = "torch", marker = "sys_platform != 'win32' and extra == 'cuda'" },
-    { name = "torch", marker = "extra == 'ai'", specifier = ">=2.6" },
+    { name = "torch", marker = "extra == 'ai'", specifier = ">=2.6,<2.16" },
     { name = "torchaudio", marker = "sys_platform == 'linux' and extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.2", conflict = { package = "ganja", extra = "rocm" } },
     { name = "torchaudio", marker = "sys_platform != 'linux' and extra == 'rocm'" },
     { name = "torchaudio", marker = "sys_platform == 'win32' and extra == 'cuda'", index = "https://download.pytorch.org/whl/cu130", conflict = { package = "ganja", extra = "cuda" } },
