@@ -105,10 +105,12 @@ def lead_melody(lead: list[Note], everyone: list[Note], lines: list[dict]) -> li
         return any(start <= middle <= end for start, end in unled) and not led(note.start, note.end)
 
     notes = sorted([*lead, *filter(fills, everyone)], key=lambda n: n.start)
-    return [
+    cut = [
         replace(note, length=min(note.length, after.start - note.start))
         for note, after in zip(notes, notes[1:])
-    ] + notes[-1:]
+    ]
+    # Two that begin all but together leave nothing of the first to sing.
+    return [note for note in cut if note.length > _TOUCH_S / 2] + notes[-1:]
 
 
 def _lead_and_backing(

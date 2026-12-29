@@ -217,3 +217,10 @@ def test_a_lead_note_bordering_on_unled_words_does_not_claim_them():
     everyone = [Note(1.0, 1.5, 67)]
 
     assert lead_melody(lead, everyone, [line]) == [Note(1.0, 1.4375, 67), *lead]
+
+
+def test_notes_beginning_together_leave_none_without_length():
+    line = {"t": 2.0, "text": "sing", "words": [[2.0, 3.5, "sing"]]}
+    everyone = [Note(2.0, 1.4, 67)]
+
+    assert lead_melody([Note(2.0, 0.09, 60)], everyone, [line]) == everyone
