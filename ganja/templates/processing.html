@@ -155,8 +155,7 @@
 		return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 	}
 
-	function renderActive(active, server) {
-		var waiting = server && server.state && server.state !== "ok";
+	function renderActive(active, waiting) {
 		$("#active-box").toggleClass("is-hidden", !active);
 		if (!active) return;
 		$("#active-title").text(active.title);
@@ -172,7 +171,7 @@
 	function renderStatus(s) {
 		$("#unavailable").toggleClass("is-hidden", s.available);
 		$("#library-box").toggleClass("is-hidden", !s.available);
-		renderActive(s.active, s.server);
+		renderActive(s.active, !s.available || (s.server && s.server.state && s.server.state !== "ok"));
 		$("#server").toggleClass("is-hidden", !s.server || !s.server.state)
 			.toggleClass("is-warning", Boolean(s.server) && s.server.state !== "ok")
 			.text(s.server ? s.server.explanation || "" : "");

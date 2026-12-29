@@ -409,6 +409,7 @@ class Karaoke:
             address=lambda: self.preferences.get_or_default("song_server_address"),
             key=lambda: self.preferences.get_or_default("song_server_key"),
             on_change=lambda: self.events.emit("processing_update"),
+            is_needed=lambda: not self.workers.has_addon,
         )
         # The AI add-on's models, in worker processes the karaoke pipeline and
         # the note charts share. Bound late: the processing manager keeps the log.

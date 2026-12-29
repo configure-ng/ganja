@@ -110,7 +110,8 @@ class ServerState(enum.Enum):
 
 
 class ServerUnset(Exception):
-    """The song server was taken out of the settings while a job waited for it."""
+    """The song server was taken out of the settings while a job waited for it,
+    and this computer can do the job."""
 
 
 class _Refused(Exception):
@@ -155,12 +156,15 @@ class SongServer:
         address: Callable[[], str],
         key: Callable[[], str],
         on_change: Callable[[], None] = lambda: None,
+        is_needed: Callable[[], bool] = lambda: False,
         clock: Callable[[], float] = time.monotonic,
         wait: Callable[[float], None] = sleep,
     ) -> None:
+        """is_needed: whether this computer has no add-on to do without a server."""
         self._address = address
         self._key = key
         self._on_change = on_change
+        self._is_needed = is_needed
         self._clock = clock
         self._wait = wait
         self._http = requests.Session()
@@ -177,10 +181,16 @@ class SongServer:
         return bool(self._address().strip())
 
     @property
+    def takes_jobs(self) -> bool:
+        """Whether jobs are the server's. Taken out of the settings where they can
+        be done nowhere else, they wait for one to be set again."""
+        return self.is_set or self._is_needed()
+
+    @property
     def is_away(self) -> bool:
         """Whether jobs are held up, and not just by a restart."""
         return (
-            self.is_set
+            self.takes_jobs
             and self._away_since is not None
             and self._clock() - self._away_since >= _GRACE_S
         )
@@ -202,13 +212,16 @@ class SongServer:
             state = ServerState.OK
         except _Refused as e:
             state = e.state
-        except (requests.RequestException, WorkerError):
+        except (requests.RequestException, WorkerError, ValueError):  # no address at all, too
             state = ServerState.AWAY
         self._found(state)
         return state
 
     def warm(self) -> None:
-        """Have the server load its models ahead of the first job."""
+        """Have the server load its models ahead of the first job. One found away long
+        ago is found again here, before its song is taken for one that has to wait."""
+        if self.check() is not ServerState.OK:
+            return
         try:
             self._request("POST", "/warm").close()
         except (_Refused, requests.RequestException, WorkerError) as e:  # the job will say so
@@ -256,7 +269,7 @@ class SongServer:
                 self._wait(1)
                 if is_cancelled():
                     raise WorkerCancelled()
-                if not self.is_set:
+                if not self.takes_jobs:
                     raise ServerUnset()
             if self.check() is ServerState.OK:
                 return

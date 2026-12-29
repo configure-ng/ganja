@@ -279,6 +279,22 @@ def test_a_server_taken_out_of_the_settings_leaves_the_job_to_this_computer(hous
     assert len(house.local.jobs) == 1 and house.served.jobs == []
 
 
+def test_without_the_add_on_a_job_waits_for_a_server_to_be_set_again(house):
+    house.server._is_needed = lambda: True
+    address, house.address = house.address, ""
+    waited = []
+
+    def set_again():
+        waited.append(1)
+        if len(waited) == 20:
+            house.address = address
+
+    house.while_waiting = set_again
+
+    assert house.notes() == "done"
+    assert house.local.jobs == [] and len(house.served.jobs) == 1
+
+
 def test_without_a_server_jobs_run_here(house):
     house.address = " "
 
@@ -308,6 +324,28 @@ def test_the_server_says_why_it_takes_no_jobs(house, monkeypatch):
 
     house.preferences.set("make_songs_for_others", False)
     assert house.server.check() is ServerState.OFF
+
+
+@pytest.mark.parametrize("address", ["[abc", "a..b", "x" * 80, "my server"])
+def test_what_is_no_address_does_not_answer(house, address):
+    house.address = address
+
+    assert house.server.check() is ServerState.AWAY
+
+
+def test_a_server_back_by_the_next_song_is_not_away_for_it(house):
+    now = 0
+    house.server._clock = lambda: now
+    house.preferences.set("make_songs_for_others", False)
+    house.server.check()
+    now = 3600
+    assert house.server.is_away
+
+    house.preferences.set("make_songs_for_others", True)
+    with patch.object(house.host, "warm"):
+        house.server.warm()
+
+    assert not house.server.is_away
 
 
 def test_something_else_at_the_address_is_not_a_song_server(house):

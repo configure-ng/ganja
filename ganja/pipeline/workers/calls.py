@@ -59,7 +59,7 @@ class SharedWorker:
         self._leave_card = False
 
     def call(self, op: str, on_started: Callable[[int], None] | None = None, **params):
-        if self._server.is_set:
+        if self._server.takes_jobs:
             try:
                 return self._call_server(op, on_started, params)
             except ServerUnset:
@@ -86,7 +86,7 @@ class SharedWorker:
 
     def leave_card(self) -> None:
         """Keep the next job off the graphics card, wherever it runs."""
-        if self._server.is_set:
+        if self._server.takes_jobs:
             self._leave_card = True
         else:
             self.local.leave_card()
