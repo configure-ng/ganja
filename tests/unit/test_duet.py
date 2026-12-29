@@ -70,6 +70,32 @@ def test_a_group_of_three_is_left_as_it_is():
     assert duet.read_names(["(A) one", "(B) two", "(C) three", "(Both) four"] * 2, "") is None
 
 
+def test_names_in_capitals_on_lines_of_their_own():
+    lines = ["Before", "ANA", "One, two", "HEY YOU", "BEN", "Three", "BACKGROUND", "Four"]
+    lines += ["BOTH", "Five", "", "ANA:", "Six", "BEN", "Seven", "BOTH", "Eight"]
+
+    texts, parts, names = duet.read_names(lines, "Somebody Else")
+
+    assert names == ["ANA", "BEN"]
+    assert {text: part[0][1] if part else None for text, part in zip(texts, parts) if text} == {
+        "Before": None,
+        "One, two": 1,
+        "HEY YOU": 1,
+        "Three": 2,
+        "Four": None,
+        "Five": 3,
+        "Six": 1,
+        "Seven": 2,
+        "Eight": 3,
+    }
+
+
+def test_shouts_in_capitals_are_no_names():
+    lines = ["Come on", "HEY", "HO", "Come on", "HEY", "HO"]
+
+    assert duet.read_names(lines, "The Lumineers") is None
+
+
 def test_genius_headings_name_the_singers():
     sections = [
         "Verse 1: Sandy",

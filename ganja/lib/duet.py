@@ -1,8 +1,8 @@
 """Who sings what in a duet, for a colour each on the TV, going by the lyrics.
 
 Some LRCLIB lyrics name the singer where they change, as in "(Danny) I got
-chills (Both) they're multiplying"; Genius does over each section, as in
-"[Verse 1: Sandy]". The names are taken out of the words and kept beside them.
+chills (Both) they're multiplying", or in capitals on a line of its own; Genius does
+over each section, as in "[Verse 1: Sandy]". The names are taken out of the words and kept beside them.
 A song whose lyrics name nobody is left as it is: telling the voices apart by
 their sound took solo songs for duets.
 
@@ -39,6 +39,9 @@ _JOINED = re.compile(r"\s*(?:[&＆+＋/／,、・()*]|\band\b|\bwith\b)\s*", re.
 # when this share of the lines starts with one.
 _MIN_NAMED = 2
 _MIN_NAMED_SHARE = 0.25
+# On lines of their own: a longer one is sung, and these are neither of the two.
+_LONGEST_HEADING = 24
+_BACKING = {"background", "backing", "backing vocals", "chorus", "ensemble"}
 
 
 # The two people a song is queued for, as in "Ana & Ben" (as lyrics-display.js reads it).
@@ -88,14 +91,9 @@ def read_names(lines: list[str], credits: str) -> tuple[list[str], list[Parts], 
     starts = Counter(name.casefold() for name in written)
     names = {name for name, count in starts.items() if count >= _MIN_NAMED}
     if sum(starts[name] for name in names) < _MIN_NAMED_SHARE * sum(map(bool, lines)):
-        return None
-    singers = _number(names)
+        return _read_headings(lines, credits)
+    singers = _number_known(names, credits)
     if singers is None:
-        return None
-    alone = [name for name, singer in singers.items() if singer != BOTH]
-    if not names & _BOTH and not all(
-        name in _BY_VOICE or _is_credited(name, credits.casefold()) for name in alone
-    ):
         return None
 
     texts, parts, singing = [], [], None
@@ -117,6 +115,29 @@ def read_names(lines: list[str], credits: str) -> tuple[list[str], list[Parts], 
     return texts, parts, _as_written(singers, written)
 
 
+def _read_headings(
+    lines: list[str], credits: str
+) -> tuple[list[str], list[Parts], list[str]] | None:
+    """As read_names, for names in capitals on lines of their own: "PHANTOM"."""
+    headings = [
+        line.strip(" :") if line.isupper() and len(line) <= _LONGEST_HEADING else ""
+        for line in lines
+    ]
+    counts = Counter(heading.casefold() for heading in headings if heading)
+    names = {name for name, count in counts.items() if count >= _MIN_NAMED} - _BACKING
+    singers = _number_known(names, credits)
+    if singers is None:
+        return None
+    texts, parts, singing = [], [], None
+    for line, heading in zip(lines, headings):
+        if heading.casefold() in singers.keys() | _BACKING:
+            singing = singers.get(heading.casefold())
+            line = ""
+        texts.append(line)
+        parts.append([[0, singing]] if singing and line else [])
+    return texts, parts, _as_written(singers, headings)
+
+
 def _name_at_start(line: str) -> str | None:
     mark = _BRACKETED.match(line) or _WITH_COLON.match(line)
     return mark[1] if mark and mark.end() < len(line) else None
@@ -133,6 +154,16 @@ def _number(names: Iterable[str]) -> dict[str, int] | None:
     if len(alone) != 2:
         return None
     return {name: BOTH for name in names} | {alone[0]: FIRST, alone[1]: SECOND}
+
+
+def _number_known(names: set[str], credits: str) -> dict[str, int] | None:
+    """As _number, but None too if the names may be no singers'."""
+    singers = _number(names)
+    if singers is None or names & _BOTH:
+        return singers
+    alone = [name for name, singer in singers.items() if singer != BOTH]
+    known = all(name in _BY_VOICE or _is_credited(name, credits.casefold()) for name in alone)
+    return singers if known else None
 
 
 def _as_written(singers: dict[str, int], written: list[str]) -> list[str]:
