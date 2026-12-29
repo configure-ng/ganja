@@ -102,12 +102,42 @@ def test_a_held_note_heard_at_either_octave_stays_whole():
     assert _pitches(_octave_up_for(0.25, 0.7)) == [69]
 
 
-@pytest.mark.parametrize("seconds", [0.15, 0.4])
-def test_a_quick_leap_of_an_octave_is_a_note(seconds):
-    curve = _octave_up_for(seconds, 0.1)
-    curve.attack[90] = curve.attack[90 + round(seconds / HOP_S)] = 1.0
+@pytest.mark.parametrize(
+    "frames, attack_after, pitches",
+    [(20, 0.1, [69]), (20, 1.0, [69, 69]), (50, 0.1, [69, 81, 69])],
+    ids=["a hop", "a hop before a new syllable", "a lasting leap"],
+)
+def test_a_hop_of_an_octave_and_back_is_not_a_note(frames, attack_after, pitches):
+    """Two singing an octave apart: the tracker may hop to the other for a moment."""
+    back = 90 + frames
+    curve = _curve((0.9, 69), (frames * HOP_S, 81), (1.0, 69))
+    curve.attack[back] = attack_after
 
-    assert _pitches(curve) == [69, 81, 69]
+    joined = note_cutting._join_held([(0, 90, 33), (90, back, 45), (back, back + 100, 33)], curve)
+
+    assert [pitch + 36 for _, _, pitch in joined] == pitches
+
+
+def test_a_quick_turn_within_a_held_note_is_kept():
+    curve = _curve((0.8, 60), (0.25, 62), (0.8, 60), (0.3, None))
+    curve.attack[[80, 105]] = 0.3
+
+    assert _pitches(curve) == [60, 62, 60]
+
+
+@pytest.mark.parametrize(
+    "attack, dip, pitches",
+    [(0.05, 0, [60]), (0.05, 12, [60, 60]), (1.0, 0, [60, 60])],
+    ids=["held on", "a pause", "a new syllable"],
+)
+def test_notes_on_one_pitch_are_one_unless_sung_anew(attack, dip, pitches):
+    curve = _curve((1.6, 60))
+    curve.attack[80] = attack
+    curve.level[77:80] -= dip
+
+    joined = note_cutting._join_held([(0, 79, 24), (80, 160, 24)], curve)
+
+    assert [60] * len(joined) == pitches
 
 
 def test_reverb_after_a_note_is_not_sung():

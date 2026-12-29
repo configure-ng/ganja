@@ -64,6 +64,8 @@ _TAIL_FRAMES = 214
 # A voice whose octave sounds louder than its note is heard at either. Both are
 # taken for sung where one is at least this share as likely as the other.
 _EITHER_OCTAVE = 0.7
+# Per frame, for a note at the less likely of the two.
+_LESS_LIKELY_OCTAVE = 0.4
 # Voices singing in harmony make the tracker jump from one to another, sure of
 # none. Its likelihoods averaged over this many frames show them all.
 _CHORD_FRAMES = 17
@@ -96,6 +98,15 @@ _PHANTOM_DB = 50.0
 _CLEAR_ATTACK = 0.37
 # Stronger ones count for more, up to this many times.
 _STRONGEST_ATTACK = 1.8
+# Notes on one pitch are one held note when they are this near each other and the
+# next has no clearer attack than this (1 being a clear one) and no deeper dip (dB)
+# before it: a new syllable has one or the other.
+_HELD_GAP_FRAMES = 6
+_HELD_ATTACK = 0.4
+_HELD_DIP_DB = 4.0
+# A hop to the octave and back this short within a held note is another voice, or
+# the tracker's mistake.
+_OCTAVE_HOP_FRAMES = 30
 # Bars start a touch before the attack peaks, where the consonant begins.
 _LEAD_S = 0.02
 
@@ -227,20 +238,63 @@ def cut_notes(curve: SungCurve) -> list[Note]:
     if not sung.any():
         return []
     pitches = _PITCHES + curve.tuning
-    notes = []
+    found = []
     for start, end, pitch in _best_notes(curve, sung, pitches):
         voiced = np.nonzero(sung[start:end])[0]
         if len(voiced) == 0:
             continue
         end = start + int(voiced[-1]) + 1
-        if end - start < _MIN_NOTE_FRAMES:
-            continue
+        if end - start >= _MIN_NOTE_FRAMES:
+            found.append((start, end, pitch))
+    notes = []
+    for start, end, pitch in _join_held(found, curve):
         begin_s = max(0.0, start * HOP_S - _LEAD_S)
         notes.append(Note(begin_s, end * HOP_S - begin_s, float(pitches[pitch])))
     # The early start must not reach back into the note before.
     for note, after in zip(notes, notes[1:]):
         note.length = min(note.length, after.start - note.start)
     return notes
+
+
+def _join_held(notes: list[tuple[int, int, int]], curve: SungCurve) -> list[tuple[int, int, int]]:
+    """The notes, as _best_notes gives them, with each held one in one piece."""
+    strength = _attack_strength(curve.attack)
+
+    def touching(note: tuple[int, int, int], after: tuple[int, int, int]) -> bool:
+        return after[0] - note[1] <= _HELD_GAP_FRAMES
+
+    def held_on(note: tuple[int, int, int], after: tuple[int, int, int]) -> bool:
+        around = slice(max(0, after[0] - _HELD_GAP_FRAMES), after[0] + _HELD_GAP_FRAMES)
+        dip = np.median(curve.level[note[0] : note[1]]) - curve.level[around].min()
+        return (
+            note[2] == after[2]
+            and touching(note, after)
+            and strength[around].max() < _HELD_ATTACK
+            and dip < _HELD_DIP_DB
+        )
+
+    def hops(note: tuple[int, int, int], hop: tuple[int, int, int]) -> bool:
+        return (
+            abs(hop[2] - note[2]) == 12
+            and hop[1] - hop[0] <= _OCTAVE_HOP_FRAMES
+            and touching(note, hop)
+        )
+
+    joined: list[tuple[int, int, int]] = []
+    for note in notes:
+        if (
+            len(joined) > 1
+            and joined[-2][2] == note[2]
+            and hops(joined[-2], joined[-1])
+            and touching(joined[-1], note)
+        ):
+            _, hop_end, _ = joined.pop()
+            joined[-1] = (joined[-1][0], hop_end, note[2])
+        if joined and held_on(joined[-1], note):
+            joined[-1] = (joined[-1][0], note[1], note[2])
+        else:
+            joined.append(note)
+    return joined
 
 
 def loud_enough(level: np.ndarray) -> np.ndarray:
@@ -329,7 +383,7 @@ def _best_notes(
     if curve.other_octave is not None:
         # Either octave will do; new notes costing, the search stays on the one held.
         octave_off = np.abs(curve.other_octave[:, None] - pitches[None])
-        off = np.fmin(off, octave_off)
+        off = np.fmin(off, octave_off + _LESS_LIKELY_OCTAVE)
     harmony = _in_harmony(curve)
     if harmony.any():
         # Any voice of a harmony will do; new notes costing, the search keeps to one.
