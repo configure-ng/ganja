@@ -339,6 +339,9 @@ class SoundManager:
         self._taps: dict[str, _Tap] = {}
         self._gap_checks: set[str] = set()
         self._reconnects: dict[str, int] = {}
+        # Held to start, change or stop the mics' echoes: one left over by two at
+        # once would play on, at full volume, for good.
+        self._echo_lock = threading.Lock()
 
         if enabled and not self.available:
             logging.warning(
@@ -439,29 +442,34 @@ class SoundManager:
         settings["_echo"] = max(0.0, min(1.0, level))
         self.save_settings(settings)
         for active in list(self._active_mics.values()):
-            self._apply_echo(active, _echo_level(settings))
+            self._apply_echo(active)
         return self.get_mic_settings_state()
 
-    def _apply_echo(self, active: _ActiveMic, level: float) -> None:
-        """Play a mic's repeats this loud beside it, starting or stopping them as needed."""
-        if active.passthrough is not None:
-            active.passthrough.echo_gain = level**3
-            return
-        if level == 0:
-            if active.echo is not None:
-                echo, active.echo = active.echo, None
-                echo.stop()
-            return
-        if active.echo is None:
-            if not self._can_echo():
-                return
-            # Its own from the start: the slider may move again before it plays.
-            active.echo = PipeWireEcho(active.capture_source, f"ganja-echo-{active.device_id}")
-            active.echo.start()
-            active.echo_sink_input = _find_sink_input(f'node.name = "{active.echo.name}"')
-            # Where it has moved to since.
+    def _apply_echo(self, active: _ActiveMic) -> None:
+        """Play a mic's repeats beside it as loud as they are set to be, starting or
+        stopping them as needed."""
+        # Starting takes a moment, in which the slider may move again or the mic go.
+        with self._echo_lock:
             level = _echo_level(self.load_settings())
-        _set_sink_input_volume(active.echo_sink_input, min(active.volume, _MAX_GAIN) * level)
+            if active.passthrough is not None:
+                active.passthrough.echo_gain = level**3
+                return
+            if level == 0 or self._active_mics.get(active.device_id) is not active:
+                self._stop_echo(active)
+                return
+            if active.echo is None:
+                if not self._can_echo():
+                    return
+                active.echo = PipeWireEcho(active.capture_source, f"ganja-echo-{active.device_id}")
+                active.echo.start()
+                active.echo_sink_input = _find_sink_input(f'node.name = "{active.echo.name}"')
+            _set_sink_input_volume(active.echo_sink_input, min(active.volume, _MAX_GAIN) * level)
+
+    @staticmethod
+    def _stop_echo(active: _ActiveMic) -> None:
+        if active.echo is not None:
+            active.echo.stop()
+            active.echo = None
 
     def set_latency_ms(self, latency_ms: int) -> dict:
         """Set mic loopback latency and restart active mics to apply it.
@@ -529,7 +537,7 @@ class SoundManager:
         if activated and self._capture_sink is not None:
             self._tap(device_id)
         if activated:
-            self._apply_echo(self._active_mics[device_id], _echo_level(settings))
+            self._apply_echo(self._active_mics[device_id])
             self._start_gap_check(device_id)
         return activated
 
@@ -682,8 +690,8 @@ class SoundManager:
             return
 
         if active.loopback_module_id is not None:
-            if active.echo is not None:
-                active.echo.stop()
+            with self._echo_lock:
+                self._stop_echo(active)
             self._unload_module(active.loopback_module_id)
             self._unload_module(active.echo_module_id)
         else:
@@ -703,7 +711,7 @@ class SoundManager:
         if active.loopback_module_id is not None:
             _set_sink_input_volume(active.sink_input, gain)
             if active.echo is not None:
-                self._apply_echo(active, _echo_level(self.load_settings()))
+                self._apply_echo(active)
         elif active.passthrough is not None:
             active.passthrough.gain = gain
 

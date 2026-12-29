@@ -3,6 +3,8 @@
 import os
 import subprocess
 import sys
+import threading
+import time
 from array import array
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -863,6 +865,21 @@ def test_changing_the_echo_leaves_the_voice_alone(echoing):
     assert [echo.playing for echo in echoes] == [False]
     manager.set_echo(0.2)
     assert [echo.playing for echo in echoes] == [False, True]
+
+
+def test_the_echo_moved_from_two_phones_at_once_is_still_one(echoing, monkeypatch):
+    manager, echoes, _volumes = echoing
+    manager.set_echo(0)
+    manager.activate("1", 1.0)
+    monkeypatch.setattr(sm, "_on_pipewire", lambda: time.sleep(0.02) or True)
+
+    phones = [threading.Thread(target=manager.set_echo, args=(level,)) for level in (0.5, 0.7)]
+    for phone in phones:
+        phone.start()
+    for phone in phones:
+        phone.join()
+
+    assert [echo.playing for echo in echoes] == [True]
 
 
 def test_the_echo_goes_with_its_mic(echoing):
