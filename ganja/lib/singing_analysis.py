@@ -66,6 +66,8 @@ class Voice:
     notes: np.ndarray
     levels: np.ndarray
     hop: float
+    # The key the song was heard in at each frame, in semitones from its own.
+    keys: np.ndarray | int = 0
 
 
 def analyse(voice: Voice, melody: MelodyIndex | None) -> dict:
@@ -153,12 +155,13 @@ def _long_notes(voice: Voice, melody: MelodyIndex) -> int | None:
     if len(voice.positions) == 0:
         return None
     first, last = voice.positions[0], voice.positions[-1]
+    notes = voice.notes - voice.keys
     shares = []
     for i in range(len(melody)):
         start, length = melody.start(i), melody.length(i)
         if length < _LONG_NOTE_S or start < first or start + length > last:
             continue
-        frames = voice.notes[
+        frames = notes[
             np.searchsorted(voice.positions, start) : np.searchsorted(
                 voice.positions, start + length
             )

@@ -613,7 +613,11 @@ const NoteGuide = (() => {
   // How far through a lyrics line the singing is, for the lyrics wipe.
   const lineProgress = (start, end, time) => guideLineProgress(notes, start, end, time);
 
-  return { start, update, onPitch, lineProgress, visible };
+  // The notes as [start, length, pitch], in video time and the key they are heard in;
+  // the same array until one of them changes.
+  const heardNotes = () => notes;
+
+  return { start, update, onPitch, lineProgress, visible, heardNotes };
 })();
 
 if (typeof module !== "undefined" && module.exports) {

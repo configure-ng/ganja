@@ -13,6 +13,7 @@
     splashScale: parseFloat('{{ splash_scale }}') || 1,
     hideOverlay: "{{ hide_overlay }}" == 'True',
     vocalsLevel: {{ vocals_level }},
+    keyShiftUrl: "{{ url_for('static', filename='js/key-shift.js') }}",
     hideSessionName: "{{ hide_session_name }}" == 'True',
     translations: {
       // {# MSG: Shown on the TV during a stretch of a song without singing, before the time left. #}
@@ -38,6 +39,7 @@
 <script src="{{ url_for('static', filename='js/lyrics-display.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cheers.js') }}"></script>
 <script src="{{ url_for('static', filename='js/song-mix.js') }}"></script>
+<script src="{{ url_for('static', filename='js/guide-melody.js') }}"></script>
 <script src="{{ url_for('static', filename='js/splash.js') }}"></script>
 {% endblock %} {% block body %}
 <div id="top-container" class="overlay">

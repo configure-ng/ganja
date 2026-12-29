@@ -119,8 +119,17 @@ def test_guide_vocals_are_set_in_percent(client, k):
     k.set_guide_vocals.assert_called_once_with(0.25)
 
 
-@pytest.mark.parametrize("url", ["/api/tempo/20", "/api/tempo/200", "/api/guide_vocals/101"])
-def test_out_of_range_tempo_and_guide_vocals_are_refused(client, k, url):
+def test_the_guide_melody_is_set_in_percent(client, k):
+    assert client.post("/api/guide_melody/40").status_code == 200
+    k.set_guide_melody.assert_called_once_with(0.4)
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["/api/tempo/20", "/api/tempo/200", "/api/guide_vocals/101", "/api/guide_melody/101"],
+)
+def test_out_of_range_tempo_and_guides_are_refused(client, k, url):
     assert client.post(url).status_code == 400
     k.playback_controller.set_tempo.assert_not_called()
     k.set_guide_vocals.assert_not_called()
+    k.set_guide_melody.assert_not_called()

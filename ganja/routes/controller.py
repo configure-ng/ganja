@@ -75,6 +75,15 @@ def guide_vocals(percent):
     return jsonify({"success": True})
 
 
+@controller_bp.route("/api/guide_melody/<int:percent>", methods=["POST"])
+def guide_melody(percent):
+    """Set how loud the tune is played along with songs, the playing one included."""
+    if percent > 100:
+        return jsonify({"success": False}), 400
+    get_karaoke_instance().set_guide_melody(percent / 100)
+    return jsonify({"success": True})
+
+
 @controller_bp.route("/api/restart", methods=["POST"])
 def restart():
     """Restart the current song, or re-cue it to wait when autoplay is off."""

@@ -458,7 +458,7 @@ class TestKeepAwake:
 
 
 class TestTransposeCurrent:
-    """Tests for transpose_current, which restarts a song in a new key."""
+    """Tests for transpose_current, which restarts a song in a new key if it must."""
 
     def _start_playing(self, k, path="/songs/Artist - Song One---abc123.mp4"):
         k.playback_controller.now_playing = "Artist - Song One"
@@ -467,9 +467,20 @@ class TestTransposeCurrent:
         k.playback_controller.is_playing = True
         return path
 
+    def test_the_song_plays_on_where_the_screens_change_the_key(self, mock_karaoke_with_songs):
+        k = mock_karaoke_with_songs
+        path = self._start_playing(k)
+
+        k.transpose_current(2)
+
+        assert k.queue_manager.queue == [] and k.playback_controller.skipped_reasons == []
+        assert k.get_now_playing()["now_playing_transpose"] == 2
+        k.singer_manager.save_key.assert_called_once_with("Alice", path, 2)
+
     def test_transpose_requeues_and_skips_with_its_own_reason(self, mock_karaoke_with_songs):
         """Play history tells a restart from a skip by the reason alone."""
         k = mock_karaoke_with_songs
+        k.screens_shift_key = False
         path = self._start_playing(k)
 
         k.transpose_current(2)
@@ -481,6 +492,7 @@ class TestTransposeCurrent:
     def test_transpose_saves_the_key_against_the_singer(self, mock_karaoke_with_songs):
         """A key set after the song starts is remembered, like the pending slider's."""
         k = mock_karaoke_with_songs
+        k.screens_shift_key = False
         path = self._start_playing(k)
 
         k.transpose_current(2)
@@ -490,6 +502,7 @@ class TestTransposeCurrent:
     def test_transpose_does_not_save_when_the_requeue_is_refused(self, mock_karaoke_with_songs):
         """A key the singer never got to sing in is not worth remembering."""
         k = mock_karaoke_with_songs
+        k.screens_shift_key = False
         path = self._start_playing(k)
         k.queue_manager.enqueue(path, "Bob")
 
@@ -505,6 +518,7 @@ class TestTransposeCurrent:
         play history holding the play open for a restart that never comes.
         """
         k = mock_karaoke_with_songs
+        k.screens_shift_key = False
         path = self._start_playing(k)
         k.queue_manager.enqueue(path, "Bob")
 
@@ -517,6 +531,7 @@ class TestTransposeCurrent:
         """The song on screen already counts against it, so a limit of one refused every time."""
         k = mock_karaoke_with_songs
         k.preferences.set("limit_user_songs_by", "1")
+        k.screens_shift_key = False
         self._start_playing(k)
 
         k.transpose_current(2)

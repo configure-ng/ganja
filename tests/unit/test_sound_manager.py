@@ -193,14 +193,6 @@ def _pcm(*samples: int) -> bytes:
     return array("h", samples).tobytes()
 
 
-def test_mix_block_duplicates_mono_to_stereo():
-    assert sm._mix_block(_pcm(1, -2), 1.0, 2) == _pcm(1, 1, -2, -2)
-
-
-def test_mix_block_boosts_with_clipping():
-    assert sm._mix_block(_pcm(100, 30000, -30000), 2.0, 1) == _pcm(200, 32767, -32768)
-
-
 def test_passthrough_carries_input_to_output():
     passthrough = sm._Passthrough(gain=0.5, out_channels=2, max_queued_blocks=4)
     out = bytearray(8)
@@ -209,6 +201,16 @@ def test_passthrough_carries_input_to_output():
     passthrough.on_output(out, 2, None, None)
 
     assert bytes(out) == _pcm(5, 5, 10, 10)
+
+
+def test_passthrough_boosts_with_clipping():
+    passthrough = sm._Passthrough(gain=2.0, out_channels=1, max_queued_blocks=4)
+    out = bytearray(6)
+
+    passthrough.on_input(_pcm(100, 30000, -30000), 3, None, None)
+    passthrough.on_output(out, 3, None, None)
+
+    assert bytes(out) == _pcm(200, 32767, -32768)
 
 
 def test_passthrough_plays_silence_when_mic_falls_behind():
@@ -789,7 +791,7 @@ def test_echo_cancelling_goes_between_the_mic_and_the_speakers(tmp_path, monkeyp
 
     monkeypatch.setattr(sm, "_HAS_PACTL", True)
     monkeypatch.setattr(sm, "_pactl", pactl)
-    monkeypatch.setattr(sm, "_loopback_sink_input", lambda module_id: "9")
+    monkeypatch.setattr(sm, "_find_sink_input", lambda mark: "9")
     manager = _make_manager(tmp_path, enabled=True)
     monkeypatch.setattr(manager, "_start_gap_check", lambda device_id: None)
     manager._device_index = {"1": {"deviceId": "1", "label": "Yeti", "paSource": "yeti"}}
@@ -802,3 +804,100 @@ def test_echo_cancelling_goes_between_the_mic_and_the_speakers(tmp_path, monkeyp
     manager.deactivate("1")
     unloaded = [args[1] for args in asked if args[0] == "unload-module"]
     assert unloaded == (["8", "7"] if supported else ["8"])
+
+
+@pytest.fixture
+def echoing(tmp_path, monkeypatch):
+    """A manager on PipeWire with one mic, the pactl calls it made, and its echoes."""
+    calls = []
+    echoes = []
+
+    def pactl(*args):
+        calls.append(args)
+        return {"info": "Server Name: PulseAudio (on PipeWire 1.6)", "load-module": "42\n"}.get(
+            args[0], ""
+        )
+
+    class FakeEcho:
+        available = staticmethod(lambda: True)
+
+        def __init__(self, source, name):
+            self.source, self.name, self.playing = source, name, None
+            echoes.append(self)
+
+        def start(self):
+            self.playing = True
+
+        def stop(self):
+            self.playing = False
+
+    monkeypatch.setattr(sm, "_HAS_PACTL", True)
+    monkeypatch.setattr(sm, "_pactl", pactl)
+    monkeypatch.setattr(sm, "PipeWireEcho", FakeEcho)
+    monkeypatch.setattr(
+        sm, "_find_sink_input", lambda mark: "echo" if "ganja-echo" in mark else "voice"
+    )
+    manager = _make_manager(tmp_path, enabled=True)
+    monkeypatch.setattr(manager, "_start_gap_check", lambda device_id: None)
+    manager._device_index = {"1": {"deviceId": "1", "label": "Yeti", "paSource": "yeti"}}
+    volumes = lambda: [c[1:] for c in calls if c[0] == "set-sink-input-volume"]
+    return manager, echoes, volumes
+
+
+def test_a_mic_has_a_little_echo_that_follows_its_volume(echoing):
+    manager, _echoes, volumes = echoing
+    manager.activate("1", 1.0)
+    manager.update_volume("1", 0.6)
+
+    assert volumes() == [("voice", "100%"), ("echo", "50%"), ("voice", "60%"), ("echo", "30%")]
+
+
+def test_changing_the_echo_leaves_the_voice_alone(echoing):
+    manager, echoes, volumes = echoing
+    manager.activate("1", 1.0)
+    before = len(volumes())
+
+    assert manager.set_echo(0.8)["echo"] == 0.8
+    assert volumes()[before:] == [("echo", "80%")]
+    manager.set_echo(0)
+    assert [echo.playing for echo in echoes] == [False]
+    manager.set_echo(0.2)
+    assert [echo.playing for echo in echoes] == [False, True]
+
+
+def test_the_echo_goes_with_its_mic(echoing):
+    manager, echoes, _volumes = echoing
+    manager.activate("1", 1.0)
+    manager.deactivate("1")
+
+    assert [echo.playing for echo in echoes] == [False]
+
+
+def test_plain_pulseaudio_has_no_echo_to_offer(echoing, monkeypatch):
+    manager, echoes, _volumes = echoing
+    monkeypatch.setattr(sm, "_on_pipewire", lambda: False)
+
+    assert manager.activate("1", 1.0)
+    assert echoes == [] and manager.get_mic_settings_state()["echo"] is None
+
+
+def test_a_windows_mic_repeats_in_the_speakers_but_not_to_the_score(windows_mics):
+    manager, _pc = windows_mics
+    manager.enumerate_devices()
+    manager.set_echo(1.0)
+    manager.activate("3", 1.0)
+    passthrough = manager._active_mics["3"].passthrough
+    passthrough.tap = scored = []
+    block = np.zeros(240, dtype=np.int16)
+    played = []
+    for i in range(200):  # a second, with a clap at its start
+        block[:] = 8000 if i == 0 else 0
+        passthrough.on_input(block.tobytes(), 240, None, None)
+        out = bytearray(240 * 4)
+        passthrough.on_output(out, 240, None, None)
+        played.append(np.abs(np.frombuffer(out, dtype=np.int16)).max())
+
+    heard = [i for i, level in enumerate(played) if level > 1000]
+    assert heard[0] == 0 and heard[1] == 34  # 170 ms on
+    assert played[0] == 8000 and 8000 > played[34] > played[68] > played[102]
+    assert sum(np.frombuffer(chunk, dtype=np.int16).any() for chunk in scored) == 1

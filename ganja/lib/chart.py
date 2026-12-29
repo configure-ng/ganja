@@ -87,11 +87,11 @@ def fold_octave(sung: float, target: float) -> float:
 class MelodyIndex:
     """Looks up which chart note, if any, is sounding at a moment."""
 
-    def __init__(self, notes: list[Note], offset: float = 0.0, semitones: int = 0) -> None:
+    def __init__(self, notes: list[Note], offset: float = 0.0) -> None:
         self.notes = notes
         self._starts = np.array([n.start + offset for n in notes])
         self._ends = np.array([n.end + offset for n in notes])
-        self._pitches = np.array([n.pitch + semitones for n in notes], dtype=float)
+        self._pitches = np.array([n.pitch for n in notes], dtype=float)
 
     def __len__(self) -> int:
         return len(self.notes)

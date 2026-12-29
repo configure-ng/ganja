@@ -149,6 +149,13 @@ const setVideoVolume = (value) => {
   getVideoPlayer().volume = value;
 };
 
+// Where in the song the sound being heard is.
+const songTime = () => {
+  const video = getVideoPlayer();
+  const delay = typeof SongMix !== "undefined" ? SongMix.delay() : 0;
+  return Math.max(0, video.currentTime - delay * video.playbackRate);
+};
+
 // How fast the song plays, times a nudge a screen catching up with the master
 // plays at. Loading a song sets the rate back to the default one, so both are set.
 const setPlaybackRate = (nudge = 1) => {
@@ -466,6 +473,7 @@ const handleNowPlayingUpdate = (np) => {
   if (typeof SongMix !== "undefined") SongMix.update(video, np);
   if (typeof LyricsDisplay !== "undefined") LyricsDisplay.update(np);
   if (typeof NoteGuide !== "undefined") NoteGuide.update(np);
+  if (typeof GuideMelody !== "undefined") GuideMelody.update(np);
 
   if (np.now_playing_url && np.now_playing_url !== currentVideoUrl) {
     currentVideoUrl = np.now_playing_url;
@@ -595,9 +603,16 @@ const setupOverlayMenus = () => {
 const setupVideoPlayer = () => {
   $('#video-container').hide();
   const video = getVideoPlayer();
-  if (typeof LyricsDisplay !== "undefined") LyricsDisplay.start(() => video.currentTime);
+  if (typeof LyricsDisplay !== "undefined") LyricsDisplay.start(songTime);
   const lane = document.getElementById("note-lane");
-  if (lane && typeof NoteGuide !== "undefined") NoteGuide.start(lane, () => video.currentTime);
+  if (lane && typeof NoteGuide !== "undefined") NoteGuide.start(lane, songTime);
+  if (typeof GuideMelody !== "undefined") {
+    GuideMelody.start(video, {
+      openAudio: () => SongMix.openBeside(video, !isSafari),
+      getNotes: NoteGuide.heardNotes,
+      getTime: songTime,
+    });
+  }
   video.addEventListener("play", () => {
     $("#video-container").show();
     if (isMaster) {
@@ -616,7 +631,7 @@ const setupVideoPlayer = () => {
   // ignores beacons for a playback other than the one loaded.
   setInterval(() => {
     if (isMediaPlaying(video)) {
-      socket.emit("playback_position", video.currentTime, currentPlaybackId);
+      socket.emit("playback_position", songTime(), currentPlaybackId);
     }
   }, 1000);
 
@@ -732,8 +747,12 @@ const applyPreferencesReset = (defaults) => {
   Object.entries(defaults).forEach(([key, value]) => applyPreferenceUpdate({ key, value }));
 };
 
-// Safari gives Web Audio only silence from a stream, so the server mixes for it.
-const registerSplash = () => socket.emit("register_splash", !isSafari);
+// Safari gives Web Audio only silence from a stream, so the server mixes for it, and
+// changes the key; as it does the key where the page has no audio thread to do it
+// on, which browsers keep to this computer's own pages and https.
+const canShiftKey =
+  !isSafari && Boolean(window.isSecureContext) && typeof AudioWorkletNode !== "undefined";
+const registerSplash = () => socket.emit("register_splash", !isSafari, canShiftKey);
 
 const setupSocketEvents = () => {
   socket.on('connect', () => {
@@ -799,10 +818,10 @@ const setupSocketEvents = () => {
       const video = getVideoPlayer();
       if (isMediaPlaying(video)) {
         // Positive when this screen is behind the master.
-        const drift = position - video.currentTime;
+        const drift = position - songTime();
         if (Math.abs(drift) > 2) {
           console.log("Slave drifting, syncing position to:", position);
-          video.currentTime = position;
+          video.currentTime += drift;
         } else {
           // A seek lands a few tenths short, which is an audible echo beside the
           // master, so close a small gap by playing up to 10% fast or slow.

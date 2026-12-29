@@ -35,6 +35,7 @@ def reset_election_state():
     socket_events.splash_liveness.clear()
     socket_events.splash_last_playback.clear()
     socket_events.splash_cannot_mix.clear()
+    socket_events.splash_cannot_shift.clear()
 
 
 def make_socket_app(admin: bool = True):
@@ -73,6 +74,19 @@ def test_the_server_mixes_the_singer_in_while_a_screen_cannot():
 
     safari.disconnect()
     assert karaoke.screens_mix_vocals is True
+
+
+def test_the_server_changes_the_key_while_a_screen_cannot():
+    app, socketio, karaoke = make_socket_app()
+    able = socketio.test_client(app)
+    able.emit("register_splash", True, True)
+    assert karaoke.screens_shift_key is True
+
+    unable, _sid = register(socketio, app)
+    assert karaoke.screens_shift_key is False
+
+    unable.disconnect()
+    assert karaoke.screens_shift_key is True
 
 
 class TestLivenessHelpers:

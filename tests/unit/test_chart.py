@@ -23,9 +23,9 @@ def test_octaves_are_folded_onto_the_target(sung, target, folded):
 
 
 def test_melody_index_finds_the_note_sounding_in_video_time():
-    melody = MelodyIndex([Note(1.0, 0.5, 60), Note(2.0, 1.0, 64)], offset=7.0, semitones=2)
+    melody = MelodyIndex([Note(1.0, 0.5, 60), Note(2.0, 1.0, 64)], offset=7.0)
 
-    assert melody.at(8.2) == 0 and melody.pitch(0) == 62
+    assert melody.at(8.2) == 0 and melody.pitch(0) == 60
     assert melody.at(8.6) is None
     assert melody.at(9.9) == 1 and melody.start(1) == 9.0
     assert melody.at(5.0) is None

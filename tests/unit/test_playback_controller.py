@@ -648,6 +648,16 @@ class TestPlaybackControllerGetNowPlaying:
         assert state["now_playing_transpose"] == 2
         assert state["is_paused"] is False
 
+    def test_the_screens_make_up_a_key_the_stream_does_not_have(self, test_prefs):
+        pc = PlaybackController(test_prefs, EventSystem(), lambda x, remove_youtube_id=True: x)
+        pc.now_playing_transpose = pc.stream_transpose = 2
+        assert pc.get_now_playing()["now_playing_key_shift"] == 0
+
+        pc.set_transpose(-1)
+
+        state = pc.get_now_playing()
+        assert (state["now_playing_transpose"], state["now_playing_key_shift"]) == (-1, -3)
+
 
 class TestPlaybackControllerResetNowPlaying:
     """Tests for PlaybackController.reset_now_playing method."""

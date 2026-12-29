@@ -311,6 +311,7 @@ def test_preference_manager_defaults_exist():
         "make_charts",
         "note_guide",
         "guide_vocals",
+        "guide_melody",
         "genius_token",
         "song_server_address",
         "song_server_key",

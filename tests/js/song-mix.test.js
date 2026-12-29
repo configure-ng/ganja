@@ -43,10 +43,21 @@ class AudioContextFake {
   createChannelMerger() {
     return new NodeFake("merger");
   }
+  // The way out first, then the singer's.
   createGain() {
-    this.gain = new NodeFake("gain");
-    this.gain.gain = { setTargetAtTime: vi.fn() };
-    return this.gain;
+    const name = this.out ? "gain" : "out";
+    this[name] = new NodeFake(name);
+    this[name].gain = { setTargetAtTime: vi.fn() };
+    return this[name];
+  }
+  audioWorklet = { addModule: vi.fn(async () => {}) };
+}
+
+class AudioWorkletNodeFake extends NodeFake {
+  constructor(context, name) {
+    super(name);
+    this.port = { postMessage: vi.fn() };
+    context.shifter = this;
   }
 }
 
@@ -63,6 +74,7 @@ describe("SongMix", () => {
     contexts = [];
     globalThis.GanjaConfig = { vocalsLevel: 0.25 };
     globalThis.AudioContext = AudioContextFake;
+    globalThis.AudioWorkletNode = AudioWorkletNodeFake;
     const path = require.resolve("../../ganja/static/js/song-mix.js");
     delete require.cache[path];
     mix = require(path).SongMix;
@@ -95,7 +107,30 @@ describe("SongMix", () => {
   it("plays an ordinary song after it straight through", () => {
     mix.update({}, song(true, 0.7));
     mix.update({}, song(false, null));
-    expect(contexts[0].source.outputs).toEqual([["speakers", 0, 0]]);
+    expect(contexts[0].source.outputs).toEqual([["out", 0, 0]]);
+    expect(contexts[0].out.outputs).toEqual([["speakers", 0, 0]]);
+  });
+
+  it("changes the key as a song plays, and back for the next", async () => {
+    mix.update({}, { ...song(false, null), now_playing_key_shift: 12 });
+    await vi.waitFor(() => expect(contexts[0].shifter).toBeDefined());
+    const [{ out, shifter }] = contexts;
+    expect(out.outputs).toEqual([["key-shift", 0, 0]]);
+    expect(shifter.outputs).toEqual([["speakers", 0, 0]]);
+    await vi.waitFor(() => expect(shifter.port.postMessage).toHaveBeenLastCalledWith(2));
+    expect(mix.delay()).toBeGreaterThan(0);
+
+    mix.update({}, { ...song(true, 0.2), now_playing_key_shift: 0 });
+    await vi.waitFor(() => expect(shifter.port.postMessage).toHaveBeenLastCalledWith(1));
+    expect(mix.delay()).toBe(0);
+    expect(contexts[0].audioWorklet.addModule).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives sound beside the song its way out, taking the song along if it can", () => {
+    const context = mix.openBeside({}, false);
+    expect(context.source).toBeUndefined();
+    expect(mix.openBeside({}, true)).toBe(context);
+    expect(context.source.outputs).toEqual([["out", 0, 0]]);
   });
 
   it("starts sound the browser held back", () => {

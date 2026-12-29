@@ -15,7 +15,7 @@ import subprocess
 import time
 import zipfile
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -109,6 +109,7 @@ _STARTED_OVER_S = 3.0
 class PlaybackState:
     playback_id: str | None
     file_path: str | None
+    # The key the song is heard in, in semitones from its own.
     semitones: int
     position: float | None
     is_paused: bool
@@ -129,10 +130,18 @@ class _MicTrack:
         self.notes: list[float | None] = []
         # How much of the song each frame covers: its length, at the song's tempo.
         self.spans: list[float] = []
+        # The key the song was heard in, which may change as it plays.
+        self.keys: list[int] = []
         self.held_note: float | None = None
         self.held_at = float("-inf")
         self._received = 0
         self._lateness: deque[float] = deque(maxlen=_DELIVERIES)
+
+    def frames(self) -> Iterator[tuple[float, float, int, float]]:
+        """Each frame sung: its moment of the song, note, the song's key and its span."""
+        for position, note, key, span in zip(self.positions, self.notes, self.keys, self.spans):
+            if note is not None:
+                yield position, note, key, span
 
     def sung_at(self, samples: int, now: float) -> float:
         """When the newest of the samples just delivered was sung.
@@ -198,6 +207,7 @@ class ScoreKeeper:
         self._free: list[tuple[float, float]] = []
         self._mics: dict[str, _MicTrack] = {}
         self._clock = _SongClock()
+        self._key = 0
         self._last_report = 0.0
         self._shown: dict | None = None
         # A screen asks for the scores once the song has played to its end.
@@ -224,29 +234,22 @@ class ScoreKeeper:
         melody = self._get_melody(playback.file_path) if playback.file_path else None
         if melody and melody.notes:
             self._free = [(a + melody.offset, b + melody.offset) for a, b in melody.free]
-            self._melody = MelodyIndex(melody.notes, melody.offset, playback.semitones)
+            self._melody = MelodyIndex(melody.notes, melody.offset)
             self._parts = [
-                MelodyIndex(notes, melody.offset, playback.semitones)
+                MelodyIndex(notes, melody.offset)
                 for singer in (FIRST, SECOND)
                 if (notes := [n for n in melody.notes if n.singer in (singer, BOTH, None)])
                 and len(notes) < len(melody.notes)
             ]
         elif playback.file_path:
-            self._spawn(
-                self._analyse_backing,
-                playback.playback_id,
-                playback.file_path,
-                playback.semitones,
-            )
+            self._spawn(self._analyse_backing, playback.playback_id, playback.file_path)
         self._set_capture(self.feed)
 
-    def _analyse_backing(self, playback_id: str | None, file_path: str, semitones: int) -> None:
+    def _analyse_backing(self, playback_id: str | None, file_path: str) -> None:
         pcm = decode_audio(file_path)
         if pcm is None:
             return
         chroma = pitch.backing_chroma(pcm)
-        # The stream plays transposed, so the singer hears the music shifted.
-        chroma = np.roll(chroma, semitones, axis=1)
         if playback_id != self._playback_id or len(chroma) == 0:
             return
         self._backing = _Backing(chroma=chroma, song_profile=chroma.mean(axis=0))
@@ -285,6 +288,7 @@ class ScoreKeeper:
             free = any(start <= at < end for start, end in self._free)
             track.notes.append(None if free else _follow(track, frame, rate, at, level, gate))
             track.spans.append(_FRAME_HOP_S * self._clock.tempo)
+            track.keys.append(self._key)
         track.pending = buffered[n_frames * hop :]
         if self._on_pitch is not None and n_frames:
             self._send_pitch(mic, track, first)
@@ -327,6 +331,7 @@ class ScoreKeeper:
             self._shown = None
             self.is_song_over = False
         self._last_report = playback.position
+        self._key = playback.semitones
         self._clock.report(playback.position, playback.tempo, now)
         return True
 
@@ -386,6 +391,7 @@ class ScoreKeeper:
             notes=np.array([np.nan if n is None else n for n in track.notes]),
             levels=np.array(track.levels),
             hop=_FRAME_HOP_S,
+            keys=np.array(track.keys),
         )
         details = {"pitch": int(round(100 * accuracy)), **analyse(voice, melody)}
         bonus = accuracy * sum(details[k] / 100 * points for k, points in _BONUS_POINTS.items())
@@ -404,15 +410,13 @@ class ScoreKeeper:
         """
         sung = np.zeros(len(melody))
         sung_s = 0.0
-        for position, note, span in zip(track.positions, track.notes, track.spans):
-            if note is None:
-                continue
+        for position, note, key, span in track.frames():
             sung_s += span
             i = melody.at(position)
             if i is None:
                 continue
             target = melody.pitch(i)
-            off = abs(fold_octave(note, target) - target)
+            off = abs(fold_octave(note - key, target) - target)
             sung[i] += span * np.exp(-0.5 * (max(0.0, off - _NOTE_SLACK) / _NOTE_TOLERANCE) ** 2)
 
         # Only the notes in the stretch the mic listened to count.
@@ -433,9 +437,7 @@ class ScoreKeeper:
         """
         fits = []
         sung_s = 0.0
-        for position, note, span in zip(track.positions, track.notes, track.spans):
-            if note is None:
-                continue
+        for position, note, key, span in track.frames():
             row = int(position / pitch.CHROMA_HOP_S)
             if not 0 <= row < len(backing.chroma):
                 continue
@@ -443,7 +445,8 @@ class ScoreKeeper:
                 max(0, row - _HARMONY_CONTEXT_ROWS) : row + _HARMONY_CONTEXT_ROWS + 1
             ].mean(axis=0)
             sung_s += span
-            fits.append(pitch.harmony_fit(note, pitch.harmony_profile(local, backing.song_profile)))
+            profile = pitch.harmony_profile(local, backing.song_profile)
+            fits.append(pitch.harmony_fit(note - key, profile))
 
         if not fits:
             return 0.0, 0.0, 0.0

@@ -23,6 +23,7 @@ ADMIN_EVENTS = [
     ("request_mic_devices", ()),
     ("request_mic_settings", ()),
     ("mic_latency_change", ({"latency_ms": 80},)),
+    ("mic_echo_change", ({"echo": 0.4},)),
     ("mic_echo_cancel_change", ({"enabled": True},)),
     ("mic_refresh", ()),
     ("mic_update", ({"label": "USB Mic", "deviceId": "1", "enabled": True, "volume": 0.5},)),
@@ -46,6 +47,7 @@ def reset_splash_state():
     socket_events.master_splash_id = None
     socket_events.splash_liveness.clear()
     socket_events.splash_last_playback.clear()
+    socket_events.splash_cannot_shift.clear()
 
 
 def elect_master(socketio, app, karaoke):
@@ -69,6 +71,7 @@ def make_socket_app(admin: bool):
     sound_manager.get_enriched_devices.return_value = []
     sound_manager.get_mic_settings_state.return_value = {}
     sound_manager.set_latency_ms.return_value = {}
+    sound_manager.set_echo.return_value = {}
     sound_manager.set_echo_cancel.return_value = {}
     sound_manager.rescan.return_value = []
     sound_manager.load_settings.return_value = {}

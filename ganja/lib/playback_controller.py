@@ -52,7 +52,8 @@ class PlaybackController:
         now_playing: Title of the currently playing song.
         now_playing_filename: File path of the currently playing song.
         now_playing_user: User who queued the current song.
-        now_playing_transpose: Semitones to transpose current song.
+        now_playing_transpose: The key the song is heard in, in semitones from its own.
+        stream_transpose: How much of that its stream has; the screens do the rest.
         now_playing_tempo: How fast the player plays the song, 1 being as recorded.
         now_playing_duration: Duration of current song in seconds, at its own tempo.
         now_playing_url: Stream URL for current song.
@@ -68,6 +69,7 @@ class PlaybackController:
     now_playing_filename: str | None = None
     now_playing_user: str | None = None
     now_playing_transpose: int = 0
+    stream_transpose: int = 0
     now_playing_tempo: float = 1.0
     now_playing_duration: int | None = None
     now_playing_url: str | None = None
@@ -155,7 +157,7 @@ class PlaybackController:
         self.playback_id = result.stream_uid
         self.now_playing = self.filename_from_path(file_path, remove_youtube_id=True)
         self.now_playing_user = user
-        self.now_playing_transpose = semitones
+        self.now_playing_transpose = self.stream_transpose = semitones
         self.now_playing_tempo, self._held_tempo = self._held_tempo, 1.0
         self.now_playing_duration = result.duration
         self.now_playing_url = result.stream_url
@@ -379,6 +381,11 @@ class PlaybackController:
         self.events.emit("now_playing_update")
         return True
 
+    def set_transpose(self, semitones: int) -> None:
+        """Change the key of the playing song without a new stream: the screens shift it."""
+        self.now_playing_transpose = semitones
+        self.events.emit("now_playing_update")
+
     def request_start(self) -> None:
         """Arm the waiting song to start; the run loop pops it on the next tick."""
         self.start_requested = True
@@ -405,6 +412,7 @@ class PlaybackController:
             "now_playing_user": self.now_playing_user,
             "now_playing_duration": self.now_playing_duration,
             "now_playing_transpose": self.now_playing_transpose,
+            "now_playing_key_shift": self.now_playing_transpose - self.stream_transpose,
             "now_playing_tempo": self.now_playing_tempo,
             "now_playing_url": self.now_playing_url,
             "now_playing_subtitle_url": self.now_playing_subtitle_url,
@@ -423,7 +431,7 @@ class PlaybackController:
         self.is_paused = True
         self.is_playing = False
         self.start_requested = False
-        self.now_playing_transpose = 0
+        self.now_playing_transpose = self.stream_transpose = 0
         self.now_playing_tempo = 1.0
         self.now_playing_duration = None
         self.now_playing_position = None

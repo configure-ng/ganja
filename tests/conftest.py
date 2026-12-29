@@ -179,6 +179,9 @@ class MockPlaybackController:
     def restart(self) -> None:
         self.is_paused = False
 
+    def set_transpose(self, semitones: int) -> None:
+        self.now_playing_transpose = semitones
+
     def reset_now_playing(self) -> None:
         self.now_playing = None
         self.now_playing_filename = None
@@ -297,6 +300,7 @@ class MockKaraoke:
         self.sound_manager = MockSoundManager()
         self.db = KaraokeDatabase(str(tmp_path / "test.db"))
         self._keep_awake = MockKeepAwake()
+        self.screens_shift_key = True
         self._socketio = None
         self.events = EventSystem()
         self.preferences = PreferenceManager(
@@ -366,6 +370,7 @@ class MockKaraoke:
     _recue_current = Karaoke._recue_current
     transpose_current = Karaoke.transpose_current
     set_guide_vocals = Karaoke.set_guide_vocals
+    set_guide_melody = Karaoke.set_guide_melody
     _has_guide_vocals = Karaoke._has_guide_vocals
     _key_advice = Karaoke._key_advice
     send_notification = Karaoke.send_notification

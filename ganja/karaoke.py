@@ -243,6 +243,8 @@ class Karaoke:
         self.streaming_format = streaming_format
         # Whether every TV connected can mix a song's singer in itself, as it plays.
         self.screens_mix_vocals = True
+        # ...and change its key.
+        self.screens_shift_key = True
         self.socketio = socketio
         self.url_override = url
         self.url_base_path = url_base_path
@@ -858,7 +860,10 @@ class Karaoke:
         return True
 
     def transpose_current(self, semitones: int) -> None:
-        """Restart the current song in a new key and remember it for the singer.
+        """Put the current song in a new key and remember it for the singer.
+
+        The screens change it as the song plays on, unless one cannot: then the
+        song starts over with the key in its stream.
 
         Args:
             semitones: Number of semitones to transpose.
@@ -870,7 +875,12 @@ class Karaoke:
         # _recue_current clears now-playing state, so read it first.
         filename = self.playback_controller.now_playing_filename
         user = self.playback_controller.now_playing_user
-        if self._recue_current(semitones, "transpose"):
+        if self.screens_shift_key:
+            self.playback_controller.set_transpose(semitones)
+            changed = True
+        else:
+            changed = self._recue_current(semitones, "transpose")
+        if changed:
             self.singer_manager.save_key(user, filename, semitones)
             # MSG: Message shown after the song is transposed, first is the semitones and then the song name
             self.log_and_send(_("Transposing by %s semitones: %s") % (semitones, now_playing))
@@ -886,6 +896,11 @@ class Karaoke:
         live = self.playback_controller.vocals_apart
         if playing and not live and self._has_guide_vocals(playing):
             self._recue_current(self.playback_controller.now_playing_transpose, "restart")
+        self.update_now_playing_socket()
+
+    def set_guide_melody(self, level: float) -> None:
+        """Set how loud the TV plays the tune along with songs (0-1), at once."""
+        self.preferences.set("guide_melody", level)
         self.update_now_playing_socket()
 
     def _has_guide_vocals(self, song_path: str) -> bool:
@@ -1057,6 +1072,10 @@ class Karaoke:
             ),
             # Whether the screens mix the singer in, so a change is heard at once.
             "guide_vocals_live": self.playback_controller.vocals_apart,
+            # The same for a change of key.
+            "transpose_live": self.screens_shift_key,
+            # How loud the TV plays the tune along, of a song with a note chart.
+            "guide_melody": float(self.preferences.get_or_default("guide_melody")),
             "note_guide": bool(self.preferences.get_or_default("note_guide")),
             "charts_available": self.chart_manager.available,
         }

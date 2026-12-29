@@ -18,7 +18,6 @@ import shutil
 import subprocess
 import threading
 import time
-from array import array
 from collections import deque
 from collections.abc import Callable
 
@@ -27,6 +26,7 @@ from flask_babel import _
 
 from ganja.lib.events import EventSystem
 from ganja.lib.get_platform import is_linux, is_windows
+from ganja.lib.mic_echo import Echo, PipeWireEcho
 from ganja.lib.preference_manager import PreferenceManager
 from ganja.lib.watchdog import Watchdog
 
@@ -60,6 +60,8 @@ _MAX_GAIN = 2.0
 _DEFAULT_LATENCY_MS = 10
 _MIN_LATENCY_MS = 10
 _MAX_LATENCY_MS = 200
+# How loud the echo is beside the voice, 0-1 as volume sliders go: a little.
+_DEFAULT_ECHO = 0.5
 
 # Size of each chunk handed from a mic's input stream to its output stream.
 _BLOCK_MS = 5
@@ -133,6 +135,10 @@ def _is_real_source(name: str) -> bool:
     return not name.endswith((".monitor", ".echo-cancel"))
 
 
+def _on_pipewire() -> bool:
+    return "on PipeWire" in (_pactl("info") or "")
+
+
 def _loopback_latency_args(latency_ms: int) -> list[str]:
     """Arguments of module-loopback that set the mic's delay.
 
@@ -142,7 +148,7 @@ def _loopback_latency_args(latency_ms: int) -> list[str]:
     it by itself, and for next to none of the delay the loopback adds on top.
     PulseAudio has no such buffer to ask for: there latency_msec is all there is.
     """
-    if "on PipeWire" not in (_pactl("info") or ""):
+    if not _on_pipewire():
         return [f"latency_msec={latency_ms}"]
     buffer = f"node.latency={latency_ms * 48 // 3}/48000"
     return [
@@ -200,22 +206,22 @@ def _pactl_source_names() -> tuple[str, ...] | None:
     return tuple(sorted(n for n in names if _is_real_source(n)))
 
 
-def _loopback_sink_input(module_id: str) -> str | None:
-    """Index of the sink input a loopback module plays through.
+def _find_sink_input(mark: str) -> str | None:
+    """Index of the playing stream pactl lists with this line.
 
-    PipeWire creates it asynchronously, so give it a moment to appear.
+    PipeWire creates streams asynchronously, so give it a moment to appear.
     """
-    for _ in range(10):
+    for _ in range(20):
         output = _pactl("list", "sink-inputs") or ""
         current = None
         for line in output.splitlines():
             stripped = line.strip()
             if stripped.startswith("Sink Input #"):
                 current = stripped.split("#", 1)[1]
-            elif stripped == f"Owner Module: {module_id}" and current:
+            elif stripped == mark and current:
                 return current
         time.sleep(0.05)
-    logging.warning(f"No sink input found for loopback module {module_id}")
+    logging.warning(f"No sink input found with {mark}")
     return None
 
 
@@ -226,6 +232,7 @@ class _ActiveMic:
         self,
         device_id: str,
         loopback_module_id: str | None,
+        volume: float = 1.0,
         streams: list | None = None,
         passthrough: "_Passthrough | None" = None,
         echo_module_id: str | None = None,
@@ -235,6 +242,7 @@ class _ActiveMic:
         samplerate: int = _CAPTURE_SAMPLERATE,
     ) -> None:
         self.device_id = device_id
+        self.volume = volume
         self.label = label
         # pactl source a scoring capture records from: the echo-cancelled one
         # when that is on, so the score hears what the speakers play.
@@ -247,6 +255,9 @@ class _ActiveMic:
         # The loopback's own playback stream: its volume is the mic's level in
         # Ganja alone, leaving the system mic level other apps use untouched.
         self.sink_input = sink_input
+        # The mic's repeats, while it has some (Linux), and their playback stream.
+        self.echo: PipeWireEcho | None = None
+        self.echo_sink_input: str | None = None
 
 
 class _Passthrough:
@@ -261,8 +272,16 @@ class _Passthrough:
     deque (atomic appends and pops) and never log or take locks.
     """
 
-    def __init__(self, gain: float, out_channels: int, max_queued_blocks: int) -> None:
+    def __init__(
+        self,
+        gain: float,
+        out_channels: int,
+        max_queued_blocks: int,
+        samplerate: int = 48000,
+    ) -> None:
         self.gain = gain
+        self.echo_gain = 0.0
+        self._echo = Echo(samplerate)
         self._out_channels = out_channels
         self._queue: deque[bytes] = deque(maxlen=max_queued_blocks)
         self._pending = bytearray()
@@ -274,7 +293,9 @@ class _Passthrough:
         tap = self.tap
         if tap is not None:
             tap.append(data)
-        self._queue.append(_mix_block(data, self.gain, self._out_channels))
+        voice = np.frombuffer(data, dtype=np.int16).astype(float)
+        heard = self.gain * (voice + self.echo_gain * self._echo(voice))
+        self._queue.append(_to_channels(heard, self._out_channels))
 
     def on_output(self, outdata, frames, time_info, status) -> None:
         needed = len(outdata)
@@ -398,8 +419,49 @@ class SoundManager:
         return enriched
 
     def get_mic_settings_state(self) -> dict:
-        """Return latency and echo-cancel state from a single settings load."""
-        return _extract_mic_settings_state(self.load_settings())
+        """The settings all mics share. The echo is None where it cannot be made."""
+        settings = self.load_settings()
+        return {
+            "latency_ms": int(settings.get("_latency_ms", _DEFAULT_LATENCY_MS)),
+            "echo_cancel": bool(settings.get("_echo_cancel", False)),
+            "echo": _echo_level(settings) if self._can_echo() else None,
+        }
+
+    def _can_echo(self) -> bool:
+        return not _HAS_PACTL or (PipeWireEcho.available() and _on_pipewire())
+
+    def set_echo(self, level: float) -> dict:
+        """Set how loud the mics' echo is (0-1), heard at once.
+
+        Returns the updated mic settings state dict.
+        """
+        settings = self.load_settings()
+        settings["_echo"] = max(0.0, min(1.0, level))
+        self.save_settings(settings)
+        for active in list(self._active_mics.values()):
+            self._apply_echo(active, _echo_level(settings))
+        return self.get_mic_settings_state()
+
+    def _apply_echo(self, active: _ActiveMic, level: float) -> None:
+        """Play a mic's repeats this loud beside it, starting or stopping them as needed."""
+        if active.passthrough is not None:
+            active.passthrough.echo_gain = level**3
+            return
+        if level == 0:
+            if active.echo is not None:
+                echo, active.echo = active.echo, None
+                echo.stop()
+            return
+        if active.echo is None:
+            if not self._can_echo():
+                return
+            # Its own from the start: the slider may move again before it plays.
+            active.echo = PipeWireEcho(active.capture_source, f"ganja-echo-{active.device_id}")
+            active.echo.start()
+            active.echo_sink_input = _find_sink_input(f'node.name = "{active.echo.name}"')
+            # Where it has moved to since.
+            level = _echo_level(self.load_settings())
+        _set_sink_input_volume(active.echo_sink_input, min(active.volume, _MAX_GAIN) * level)
 
     def set_latency_ms(self, latency_ms: int) -> dict:
         """Set mic loopback latency and restart active mics to apply it.
@@ -412,12 +474,11 @@ class SoundManager:
         self.save_settings(settings)
         logging.info(f"Mic latency set to {latency_ms}ms")
         self._restart_active_mics(settings)
-        return _extract_mic_settings_state(settings)
+        return self.get_mic_settings_state()
 
     def get_echo_cancel(self) -> bool:
         """Whether echo cancellation is enabled for mic loopback (Linux only)."""
-        settings = self.load_settings()
-        return bool(settings.get("_echo_cancel", False))
+        return bool(self.load_settings().get("_echo_cancel", False))
 
     def set_echo_cancel(self, enabled: bool) -> dict:
         """Enable or disable echo cancellation and restart active mics.
@@ -429,34 +490,14 @@ class SoundManager:
         self.save_settings(settings)
         logging.info(f"Echo cancellation {'enabled' if enabled else 'disabled'}")
         self._restart_active_mics(settings)
-        return _extract_mic_settings_state(settings)
+        return self.get_mic_settings_state()
 
-    def _restart_active_mics(self, settings: dict | None = None) -> None:
+    def _restart_active_mics(self, settings: dict) -> None:
         """Deactivate and re-activate all active mics to apply changed settings."""
-        if settings is None:
-            settings = self.load_settings()
-        echo_cancel = bool(settings.get("_echo_cancel", False))
-        latency_ms = int(settings.get("_latency_ms", _DEFAULT_LATENCY_MS))
-        active_snapshot = [
-            (mic.device_id, self._get_active_volume(mic, settings))
-            for mic in self._active_mics.values()
-        ]
+        active_snapshot = [(mic.device_id, mic.volume) for mic in self._active_mics.values()]
         self._close_all()
         for device_id, volume in active_snapshot:
-            self._activate_with_settings(device_id, volume, echo_cancel, latency_ms)
-
-    def _get_active_volume(self, mic: _ActiveMic, settings: dict | None = None) -> float:
-        """Read the current volume from an active mic."""
-        if mic.passthrough is not None:
-            return mic.passthrough.gain
-        # For pactl mics, look up saved volume from settings
-        dev = self._find_device(mic.device_id)
-        if dev:
-            if settings is None:
-                settings = self.load_settings()
-            saved = settings.get(dev["label"], {})
-            return saved.get("volume", 1.0)
-        return 1.0
+            self._activate_with_settings(device_id, volume, settings)
 
     def activate(self, device_id: str, volume: float) -> bool:
         """Start audio passthrough for a microphone device."""
@@ -466,23 +507,17 @@ class SoundManager:
             self.update_volume(device_id, volume)
             return True
 
-        settings = self.load_settings()
-        return self._activate_with_settings(
-            device_id,
-            volume,
-            echo_cancel=bool(settings.get("_echo_cancel", False)),
-            latency_ms=int(settings.get("_latency_ms", _DEFAULT_LATENCY_MS)),
-        )
+        return self._activate_with_settings(device_id, volume, self.load_settings())
 
-    def _activate_with_settings(
-        self, device_id: str, volume: float, echo_cancel: bool, latency_ms: int
-    ) -> bool:
+    def _activate_with_settings(self, device_id: str, volume: float, settings: dict) -> bool:
         """Activate a mic with pre-loaded settings (avoids redundant settings loads)."""
         if device_id in self._active_mics:
             self.update_volume(device_id, volume)
             return True
 
+        latency_ms = int(settings.get("_latency_ms", _DEFAULT_LATENCY_MS))
         if _HAS_PACTL:
+            echo_cancel = bool(settings.get("_echo_cancel", False))
             activated = self._activate_pactl(
                 device_id, volume, echo_cancel=echo_cancel, latency_ms=latency_ms
             )
@@ -494,6 +529,7 @@ class SoundManager:
         if activated and self._capture_sink is not None:
             self._tap(device_id)
         if activated:
+            self._apply_echo(self._active_mics[device_id], _echo_level(settings))
             self._start_gap_check(device_id)
         return activated
 
@@ -534,8 +570,9 @@ class SoundManager:
         active = _ActiveMic(
             device_id=device_id,
             loopback_module_id=module_id,
+            volume=volume,
             echo_module_id=echo_module_id,
-            sink_input=_loopback_sink_input(module_id),
+            sink_input=_find_sink_input(f"Owner Module: {module_id}"),
             label=dev["label"],
             capture_source=source_name,
         )
@@ -571,6 +608,7 @@ class SoundManager:
             gain=min(volume, _MAX_GAIN),
             out_channels=out_channels,
             max_queued_blocks=latency_ms // _BLOCK_MS + _DRIFT_SLACK_BLOCKS,
+            samplerate=samplerate,
         )
         common = {
             "samplerate": samplerate,
@@ -604,6 +642,7 @@ class SoundManager:
         self._active_mics[device_id] = _ActiveMic(
             device_id=device_id,
             loopback_module_id=None,
+            volume=volume,
             streams=streams,
             passthrough=passthrough,
             label=self._device_index.get(device_id, {}).get("label", dev_info["name"]),
@@ -643,6 +682,8 @@ class SoundManager:
             return
 
         if active.loopback_module_id is not None:
+            if active.echo is not None:
+                active.echo.stop()
             self._unload_module(active.loopback_module_id)
             self._unload_module(active.echo_module_id)
         else:
@@ -656,10 +697,13 @@ class SoundManager:
         if not active:
             return
 
+        active.volume = volume
         gain = min(volume, _MAX_GAIN)
 
         if active.loopback_module_id is not None:
             _set_sink_input_volume(active.sink_input, gain)
+            if active.echo is not None:
+                self._apply_echo(active, _echo_level(self.load_settings()))
         elif active.passthrough is not None:
             active.passthrough.gain = gain
 
@@ -890,12 +934,8 @@ class SoundManager:
         self._preferences.set("mic_settings", json.dumps(settings))
 
 
-def _extract_mic_settings_state(settings: dict) -> dict:
-    """Extract latency and echo-cancel state from a settings dict."""
-    return {
-        "latency_ms": int(settings.get("_latency_ms", _DEFAULT_LATENCY_MS)),
-        "echo_cancel": bool(settings.get("_echo_cancel", False)),
-    }
+def _echo_level(settings: dict) -> float:
+    return float(settings.get("_echo", _DEFAULT_ECHO))
 
 
 def _should_auto_enable(label: str) -> bool:
@@ -924,17 +964,10 @@ def _auto_enable_new_mics(devices: list[dict], settings: dict) -> bool:
     return changed
 
 
-def _mix_block(data: bytes, gain: float, out_channels: int) -> bytes:
-    """Apply gain to a mono int16 block and spread it across the output channels."""
-    samples = array("h", data)
-    if gain != 1.0:
-        samples = array("h", (max(-32768, min(32767, int(s * gain))) for s in samples))
-    if out_channels == 1:
-        return samples.tobytes()
-    out = array("h", bytes(len(samples) * 2 * out_channels))
-    for channel in range(out_channels):
-        out[channel::out_channels] = samples
-    return out.tobytes()
+def _to_channels(samples: np.ndarray, channels: int) -> bytes:
+    """Mono audio as int16, clipped at full scale and spread across the output channels."""
+    clipped = np.clip(samples, -32768, 32767).astype(np.int16)
+    return np.repeat(clipped, channels).tobytes()
 
 
 def _close_streams(streams: list) -> None:

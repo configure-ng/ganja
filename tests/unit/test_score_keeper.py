@@ -260,6 +260,22 @@ def test_with_a_chart_the_key_change_moves_the_notes(monkeypatch):
     assert followed["mics"][0]["score"] >= 90
 
 
+def test_a_key_changed_as_the_song_plays_moves_the_notes_from_there(monkeypatch):
+    song = _Song(monkeypatch, melody=CHART)
+    sung = _sing(_melody_singer(), semitones=3)
+    sung[: len(sung) // 2] = _sing(_melody_singer())[: len(sung) // 2]
+    get_playback = song.keeper._get_playback
+
+    def playback():
+        state = get_playback()
+        state.semitones = 3 if (state.position or 0) > SONG_S / 2 else 0
+        return state
+
+    song.keeper._get_playback = playback
+
+    assert song.play(mic=sung)["mics"][0]["score"] >= 90
+
+
 def test_with_a_chart_the_backing_is_not_analysed(monkeypatch):
     song = _Song(monkeypatch, melody=CHART)
     decoded = []

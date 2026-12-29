@@ -148,11 +148,18 @@
 	// Whether a change of how loud the original singer is is heard at once.
 	var guideVocalsLive = false;
 
-	// Fast or slow, and how loud the original singer is: both for the playing song.
+	// The same for a change of key.
+	var transposeLive = false;
+
+	// The playing song's key and tempo, and what guides its singer.
 	function renderPerformanceControls(np) {
 		var percent = Math.round((np.now_playing_tempo || 1) * 100);
 		$("#tempo").val(percent);
 		$("#tempo-label").text(percent + "%");
+		transposeLive = Boolean(np.transpose_live);
+		$("#submit-transpose").toggle(!transposeLive);
+		$("#guide-melody-control").toggle(np.now_playing_chart === "found");
+		$("#guide-melody").val(Math.round(np.guide_melody * 100));
 		var guided = np.guide_vocals !== null && np.guide_vocals !== undefined;
 		guideVocalsLive = Boolean(np.guide_vocals_live);
 		$("#guide-vocals-control").toggle(guided);
@@ -397,20 +404,26 @@
 		$("#transpose").on("input", function () {
 			$("#semitones-label").html(getSemitonesLabel(this.value));
 			showKeyAdvice();
+		}).on("change", function () {
+			if (transposeLive) $.post(window.ganjaConfig.basePath + "/api/transpose/" + this.value);
 		});
 		$("#pending-transpose").on("input", function () {
 			$("#pending-semitones-label").html(getSemitonesLabel(this.value));
 			showKeyAdvice();
 		});
-		// Only moves the slider: Change (or Start) is still what applies a key.
+		// Moves the slider: where that is not heard at once, Change (or Start) applies it.
 		$(document).off("click.suggestedKey").on("click.suggestedKey", ".js-suggested-key", function () {
-			$("#" + $(this).data("prefix") + "transpose").val($(this).data("key")).trigger("input");
+			$("#" + $(this).data("prefix") + "transpose").val($(this).data("key")).trigger("input").trigger("change");
 		});
 
 		$("#tempo").on("input", function () {
 			$("#tempo-label").text(this.value + "%");
 		}).on("change", function () {
 			$.post(window.ganjaConfig.basePath + "/api/tempo/" + this.value);
+		});
+
+		$("#guide-melody").on("change", function () {
+			$.post(window.ganjaConfig.basePath + "/api/guide_melody/" + this.value);
 		});
 
 		$(".js-guide-vocals").click(function () {
@@ -452,7 +465,8 @@
 			);
 		}
 
-		// Playing: transpose the current song, with a confirm because it restarts it.
+		// Playing on a TV that cannot change the key itself: confirmed, as the song
+		// starts over.
 		$("#submit-transpose").click(function () {
 			var value = $("#transpose").val();
 			window.confirmAction({
@@ -629,8 +643,17 @@
 			});
 		}, 300));
 
+		window.onPageSocket("mic_settings_state", function(state) {
+			$(".mic-echo-row").toggle(state.echo !== null);
+			$(".mic-echo").val(state.echo);
+		});
+		$(document).on("input.page", ".mic-echo", debounce(function() {
+			window.socket.emit("mic_echo_change", { echo: parseFloat($(this).val()) });
+		}, 300));
+
 		// Request mic state on load
 		window.socket.emit("request_mic_devices");
+		window.socket.emit("request_mic_settings");
 		{% endif %}
 	});
 </script>
@@ -683,6 +706,16 @@
 		<input type="range" min="{{ min_tempo }}" max="{{ max_tempo }}" step="5" value="100" id="tempo"
 			aria-label="{{ _('Tempo') | forceescape }}" />
 	</div>
+	<div id="guide-melody-control" style="display: none">
+		<div class="control-row">
+			{# MSG: Title of a control for how loud the tune to sing is played along with the song. #}
+			<h3>{% trans %}Guide melody{% endtrans %}</h3>
+		</div>
+		<div class="slider-row">
+			<input type="range" min="0" max="100" step="5" value="0" id="guide-melody"
+				aria-label="{{ _('Guide melody') | forceescape }}" />
+		</div>
+	</div>
 	<div id="guide-vocals-control" class="control-row" style="display: none">
 		{# MSG: Title of a control for how loud the original singer is heard, to sing along to. #}
 		<h3>{% trans %}Guide vocals{% endtrans %}</h3>
@@ -701,6 +734,11 @@
 	<div class="mic-live-panel" style="display: none">
 		<div class="control-row"><h3>{% trans %}Microphones{% endtrans %}</h3></div>
 		<div class="mic-live-list"></div>
+		<div class="slider-row mic-echo-row" style="display: none">
+			{# MSG: Label of a slider for how much echo is added to the singers' voices. #}
+			<span>{% trans %}Echo{% endtrans %}</span>
+			<input type="range" min="0" max="1" step="0.05" class="mic-echo" aria-label="{{ _('Echo') | forceescape }}" />
+		</div>
 	</div>
 	{% endif %}
 </div>

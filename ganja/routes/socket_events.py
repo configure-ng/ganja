@@ -16,8 +16,9 @@ splash_connections: set[str] = set()
 master_splash_id: str | None = None
 splash_liveness: dict[str, float] = {}
 splash_last_playback: dict[str, str | None] = {}
-# Those whose browser cannot mix a song's singer in itself (Safari).
+# Those whose browser cannot mix a song's singer in itself (Safari), or change its key.
 splash_cannot_mix: set[str] = set()
+splash_cannot_shift: set[str] = set()
 
 # How long a splash may go quiet before it is no longer counted alive for master
 # election. The live kiosk tab beacons once a second while it plays, so a few
@@ -31,6 +32,17 @@ MASTER_LIVENESS_S = 3.0
 # is merely paused stays in the trust set (splash_connections) and simply reads
 # as not-alive until it beacons again.
 SPLASH_REAP_S = MASTER_LIVENESS_S * 4
+
+
+def _note_screen_abilities() -> None:
+    """Have the server do for songs what a screen now connected cannot."""
+    k = get_karaoke_instance()
+    k.screens_mix_vocals = not splash_cannot_mix
+    can_shift = not splash_cannot_shift
+    if k.screens_shift_key != can_shift:
+        k.screens_shift_key = can_shift
+        # The phones ask before a change of key that starts the song over.
+        k.update_now_playing_socket()
 
 
 def _is_alive(sid: str | None, now: float) -> bool:
@@ -160,7 +172,7 @@ def setup_socket_events(socketio):
         k.playback_controller.start_song(playback_id)
 
     @open_to_room("register_splash")
-    def register_splash(can_mix: bool = True) -> None:
+    def register_splash(can_mix: bool = True, can_shift: bool = False) -> None:
         """Handle splash screen registration and note the client as alive.
 
         Registration alone is not what makes a client the master: it only marks
@@ -170,12 +182,15 @@ def setup_socket_events(socketio):
 
         Args:
             can_mix: Whether its browser can mix the singer in as a song plays.
+            can_shift: Whether it can change the key as a song plays.
         """
         sid = request.sid
         splash_connections.add(sid)
         if not can_mix:
             splash_cannot_mix.add(sid)
-        get_karaoke_instance().screens_mix_vocals = not splash_cannot_mix
+        if not can_shift:
+            splash_cannot_shift.add(sid)
+        _note_screen_abilities()
         splash_liveness[sid] = time.monotonic()
         # Mic pitch for the note guide goes to this room only.
         join_room("splash")
@@ -254,7 +269,8 @@ def setup_socket_events(socketio):
         if sid in splash_connections:
             splash_connections.remove(sid)
             splash_cannot_mix.discard(sid)
-            get_karaoke_instance().screens_mix_vocals = not splash_cannot_mix
+            splash_cannot_shift.discard(sid)
+            _note_screen_abilities()
             splash_liveness.pop(sid, None)
             splash_last_playback.pop(sid, None)
             logging.info(f"Splash screen disconnected: {sid}")
@@ -276,7 +292,7 @@ def setup_socket_events(socketio):
 
     @host_only("request_mic_settings")
     def handle_request_mic_settings() -> None:
-        """Client requests current mic global settings (latency, echo cancel)."""
+        """Client requests current mic global settings (latency, echo, echo cancel)."""
         k = get_karaoke_instance()
         socketio.emit(
             "mic_settings_state",
@@ -290,6 +306,13 @@ def setup_socket_events(socketio):
         k = get_karaoke_instance()
         latency_ms = int(data.get("latency_ms", 50))
         state = k.sound_manager.set_latency_ms(latency_ms)
+        socketio.emit("mic_settings_state", state)
+
+    @host_only("mic_echo_change")
+    def handle_mic_echo_change(data: dict) -> None:
+        """Handle how loud the mics' echo is, from control UI."""
+        k = get_karaoke_instance()
+        state = k.sound_manager.set_echo(float(data.get("echo", 0)))
         socketio.emit("mic_settings_state", state)
 
     @host_only("mic_echo_cancel_change")
