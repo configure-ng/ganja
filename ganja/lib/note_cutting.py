@@ -100,10 +100,13 @@ _CLEAR_ATTACK = 0.37
 _STRONGEST_ATTACK = 1.8
 # Notes on one pitch are one held note when they are this near each other and the
 # next has no clearer attack than this (1 being a clear one) and no deeper dip (dB)
-# before it: a new syllable has one or the other.
-_HELD_GAP_FRAMES = 6
+# before it: a new syllable has one or the other. Of 26 such joins in a song
+# JOYSOUND has charted, it holds the note through 23 and starts anew at one.
+_HELD_GAP_FRAMES = 12
 _HELD_ATTACK = 0.4
-_HELD_DIP_DB = 4.0
+_HELD_DIP_DB = 4.5
+# An attack or a dip this close to where the next starts belongs to it.
+_SEAM_FRAMES = 6
 # A hop to the octave and back this short within a held note is another voice, or
 # the tracker's mistake.
 _OCTAVE_HOP_FRAMES = 30
@@ -264,7 +267,8 @@ def _join_held(notes: list[tuple[int, int, int]], curve: SungCurve) -> list[tupl
         return after[0] - note[1] <= _HELD_GAP_FRAMES
 
     def held_on(note: tuple[int, int, int], after: tuple[int, int, int]) -> bool:
-        around = slice(max(0, after[0] - _HELD_GAP_FRAMES), after[0] + _HELD_GAP_FRAMES)
+        first = min(note[1], after[0] - _SEAM_FRAMES)
+        around = slice(max(0, first), after[0] + _SEAM_FRAMES)
         dip = np.median(curve.level[note[0] : note[1]]) - curve.level[around].min()
         return (
             note[2] == after[2]

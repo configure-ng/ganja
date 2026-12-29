@@ -1,6 +1,7 @@
-// The note guide: the melody as bars scrolling toward a "now" line across the
-// top of the TV, each mic's pitch drawn over them as it is sung, and the bars
-// filling in where a singer hits them. In a duet the bars have the colour of the
+// The note guide, laid out as JOYSOUND's: the melody as thin bars, one a syllable,
+// scrolling past a "now" line in the middle of a lane across the top of the TV,
+// each mic's pitch drawn over them as it is sung, giving off stars where it hits
+// them, and over the lane a map of the half minute being sung. In a duet the bars have the colour of the
 // singer they are for, which is also that of the mic taking their part: the one
 // with their number, or with the parts swapped the other.
 //
@@ -8,11 +9,23 @@
 // one, the lane still draws each singer's pitch. The chart is in the time of
 // the recording it was made from, so the lyrics' offset places it on the video.
 
-// The lane shows this much of the song: a little just sung, more to come.
-const GUIDE_PAST_S = 1.5;
-const GUIDE_FUTURE_S = 4.5;
-// The lane spans the song's range plus this margin, in semitones.
+// The lane shows this much of the song either side of "now".
+const GUIDE_REACH_S = 1.6;
+// Bars end this long before the next begins, so each syllable shows as its own...
+const GUIDE_BAR_GAP_S = 0.07;
+// ...but keep this share of their length.
+const GUIDE_BAR_KEEP = 0.5;
+// The lane spans the song's range plus this margin, in semitones, and no less
+// than this many: a step in the melody looks as high in every song.
 const GUIDE_MARGIN = 2;
+const GUIDE_SPAN = 26;
+// Semitones from one line of the lane to the next.
+const GUIDE_LINE_EVERY = 2;
+// The map shows this much of the song, then turns the page.
+const GUIDE_MAP_S = 30;
+// Where the map is, as shares of the canvas's width and height; the lane is below.
+const GUIDE_MAP = { left: 0.33, right: 0.94, height: 0.13 };
+const GUIDE_LANE_TOP = 0.16;
 // Without a chart, a range a singing voice sits in.
 const GUIDE_DEFAULT_RANGE = { low: 52, high: 76 };
 // A sung note within this of a bar, octaves aside, hits it.
@@ -21,8 +34,8 @@ const GUIDE_HIT_TOLERANCE = 1.0;
 const GUIDE_TRAIL_S = 3;
 // Without a chart, the lane shows only while someone has sung this recently.
 const GUIDE_IDLE_S = 3;
-// The least a bar's thickness may be, as a share of the lane's height.
-const GUIDE_BAR_SHARE = 0.11;
+// A bar's thickness, as a share of the lane's height.
+const GUIDE_BAR_SHARE = 0.055;
 // Silences shorter than this (a consonant, a dropped frame) do not break the
 // sung line; longer ones are a breath.
 const GUIDE_BRIDGE_S = 0.2;
@@ -36,10 +49,6 @@ const GUIDE_SMOOTH_S = 0.035;
 const GUIDE_OCTAVE_REACH = 7.5;
 // With no bar sounding, one this near in time says where to draw a note.
 const GUIDE_BAR_NEAR_S = 2;
-// Hit moments closer than this fill a bar as one stretch, not as specks.
-const GUIDE_HIT_JOIN_S = 0.15;
-// A bar counts as sung through once this share of it was hit.
-const GUIDE_FULL_HIT = 0.75;
 // Pitch frames come timed to the moment they were sung, but reach the TV a
 // little later and in bursts (the mic's buffering, the network). The line is
 // drawn up to a moment just behind "now", far enough back that the frames for
@@ -57,10 +66,9 @@ const GUIDE_FRAME_REACH_S = 0.05;
 const GUIDE_HEAD_FADE_S = 0.12;
 // The size of a free section's label, as a share of the lane's height.
 const GUIDE_LABEL_SHARE = 0.2;
-// Sparks given off while a bar is being hit.
-const GUIDE_SPARK_LIFE_S = 0.55;
-const GUIDE_SPARK_EVERY_S = 0.06;
-const GUIDE_SPARKS_MAX = 90;
+// Stars given off while a bar is being hit, which stay where they were sung.
+const GUIDE_STAR_LIFE_S = 1.6;
+const GUIDE_STAR_EVERY_S = 0.045;
 
 // Index of the note sounding at `time`, or -1. notes are [start, length, pitch]
 // in video time, sorted by start.
@@ -108,8 +116,18 @@ const guideRange = (notes) => {
   if (!notes || notes.length === 0) return { ...GUIDE_DEFAULT_RANGE };
   const pitches = notes.map((note) => note[2]).sort((a, b) => a - b);
   const at = (share) => pitches[Math.min(pitches.length - 1, Math.floor(share * pitches.length))];
-  return { low: at(0.03) - GUIDE_MARGIN, high: at(0.97) + GUIDE_MARGIN };
+  const [low, high] = [at(0.03) - GUIDE_MARGIN, at(0.97) + GUIDE_MARGIN];
+  const more = Math.max(0, GUIDE_SPAN - (high - low)) / 2;
+  return { low: low - more, high: high + more };
 };
+
+// The notes as the bars to draw, [start, end, pitch], each ending clear of the next.
+const guideBars = (notes) =>
+  notes.map(([start, length, pitch], i) => {
+    const next = i + 1 < notes.length ? notes[i + 1][0] : Infinity;
+    const clear = Math.max(next - GUIDE_BAR_GAP_S, start + length * GUIDE_BAR_KEEP);
+    return [start, Math.min(start + length, clear), pitch];
+  });
 
 // The free sections (nobody leads, so there is no melody to show) in view, as
 // [start, end], cut to what is between `from` and `to`.
@@ -204,18 +222,6 @@ const guideLagFor = (delays) => {
   return Math.min(GUIDE_LAG_MAX_S, Math.max(0, p90) + GUIDE_LAG_MARGIN_S);
 };
 
-// The moments a bar was hit, [time...], as stretches [start, end] to fill.
-const guideHitSpans = (times) => {
-  const sorted = [...times].sort((a, b) => a - b);
-  const spans = [];
-  for (const t of sorted) {
-    const last = spans[spans.length - 1];
-    if (last && t - last[1] <= GUIDE_HIT_JOIN_S) last[1] = t;
-    else spans.push([t, t]);
-  }
-  return spans;
-};
-
 const NoteGuide = (() => {
   let canvas = null;
   let getTime = () => 0;
@@ -224,7 +230,8 @@ const NoteGuide = (() => {
   // The chart in the recording's time: notes as [start, length, pitch], in a duet
   // the singer of each (see duet.py), and free sections as [start, end].
   let chart = null;
-  let notes = []; // in video time, transposed: what is drawn
+  let notes = []; // in video time, transposed
+  let bars = []; // the notes as drawn
   let free = []; // in video time
   let offset = 0;
   let semitones = 0;
@@ -232,26 +239,23 @@ const NoteGuide = (() => {
   let status = null;
   let swapped = false; // the mics of a duet take each other's part
   let range = { ...GUIDE_DEFAULT_RANGE };
-  // Per mic: [[time, pitch to draw or null]] on the video's clock, and per
-  // chart note the times it was hit.
+  // Per mic: [[time, pitch to draw or null]] on the video's clock.
   let trails = {};
-  let hits = new Map();
   let lastSung = -Infinity;
   // Recent arrival delays of pitch frames, and how far behind "now" the sung
   // line is drawn (null until measured).
   let delays = [];
   let lag = null;
-  // Per mic: the marker at the line's tip, and when it last gave off sparks.
+  // Per mic: the marker at the line's tip, and when it last gave off a star.
   let heads = {};
-  let sparks = [];
+  let stars = [];
   let colors = null;
   let lastFrame = null;
 
   const reset = () => {
     trails = {};
-    hits = new Map();
     heads = {};
-    sparks = [];
+    stars = [];
     lastSung = -Infinity;
     delays = [];
     lag = null;
@@ -264,6 +268,7 @@ const NoteGuide = (() => {
       length,
       pitch + semitones,
     ]);
+    bars = guideBars(notes);
     range = guideRange(notes);
   };
 
@@ -299,7 +304,6 @@ const NoteGuide = (() => {
     if (newOffset !== offset || newSemitones !== semitones) {
       offset = newOffset;
       semitones = newSemitones;
-      hits = new Map();
       place();
     }
     // One being made again is fetched again once found.
@@ -321,36 +325,17 @@ const NoteGuide = (() => {
     else lag += (target - lag) * GUIDE_LAG_EASE;
 
     const trail = (trails[data.mic] = trails[data.mic] || []);
-    heads[data.mic] = heads[data.mic] || { y: null, alpha: 0, sparked: -Infinity, shift: 0 };
+    heads[data.mic] = heads[data.mic] || { y: null, alpha: 0, starred: -Infinity, shift: 0 };
     for (const [time, note] of data.frames) {
       // Kept in time order: a frame stamped before the last (the song clock
       // corrected) goes in its place.
       let at = trail.length;
       while (at > 0 && trail[at - 1][0] > time) at -= 1;
       trail.splice(at, 0, [time, note === null ? null : placePitch(heads[data.mic], note, time)]);
-      if (note === null) continue;
-      lastSung = Math.max(lastSung, time);
-      const i = guideNoteAt(notes, time);
-      if (i >= 0 && Math.abs(guideFold(note, notes[i][2]) - notes[i][2]) <= GUIDE_HIT_TOLERANCE) {
-        if (!hits.has(i)) hits.set(i, []);
-        hits.get(i).push(time);
-      }
+      if (note !== null) lastSung = Math.max(lastSung, time);
     }
     const cutoff = trail[trail.length - 1][0] - GUIDE_TRAIL_S;
     while (trail.length && trail[0][0] < cutoff) trail.shift();
-  };
-
-  const spark = (pitch, time) => {
-    if (sparks.length >= GUIDE_SPARKS_MAX) sparks.shift();
-    const angle = Math.PI * (0.55 + Math.random() * 0.9); // up and back, away from the bars
-    const speed = 0.4 + Math.random() * 0.6;
-    sparks.push({
-      pitch,
-      time,
-      born: performance.now(),
-      dx: Math.cos(angle) * speed,
-      dy: -Math.abs(Math.sin(angle)) * speed,
-    });
   };
 
   const visible = (time) =>
@@ -363,9 +348,11 @@ const NoteGuide = (() => {
     return {
       font: style.getPropertyValue("--font-display").trim(),
       bar: get("--note-bar"),
-      hit: get("--note-hit"),
+      panel: get("--note-panel"),
+      line: get("--note-line"),
       now: get("--note-now"),
-      shade: get("--note-shade"),
+      star: get("--note-star"),
+      voice: get("--note-voice"),
       together: get("--note-together"),
       mics: [get("--note-mic-1"), get("--note-mic-2"), get("--note-mic-3"), get("--note-mic-4")],
     };
@@ -405,82 +392,88 @@ const NoteGuide = (() => {
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const span = GUIDE_PAST_S + GUIDE_FUTURE_S;
-    const nowX = (GUIDE_PAST_S / span) * width;
-    const x = (t) => nowX + ((t - time) / span) * width;
-    // A little room above and below, so bars at the edges are not cut off.
-    const pad = height * 0.08;
-    const inner = height - 2 * pad;
-    const rows = range.high - range.low + 1;
-    const rowHeight = inner / rows;
-    const clamp = (pitch) => Math.min(range.high, Math.max(range.low, pitch));
-    // The centre of a pitch's row.
-    const y = (pitch) => pad + inner - (clamp(pitch) - range.low + 0.5) * rowHeight;
-    // Bars thick enough to read from the sofa; neighbouring notes may overlap.
-    const barHeight = Math.max(rowHeight * 0.9, height * GUIDE_BAR_SHARE);
-    const from = time - GUIDE_PAST_S;
-    const to = time + GUIDE_FUTURE_S;
+    const top = height * GUIDE_LANE_TOP;
+    const laneHeight = height - top;
+    const x = (t) => (0.5 + (t - time) / (2 * GUIDE_REACH_S)) * width;
+    const barHeight = laneHeight * GUIDE_BAR_SHARE;
+    // The middle of a pitch's bar, those out of range pinned to the lane's edges.
+    const y = (pitch) => top + barHeight + (laneHeight - 2 * barHeight) * depth(pitch);
+    const from = time - GUIDE_REACH_S;
+    const to = time + GUIDE_REACH_S;
     // Singing is drawn up to here: just behind "now", where it has arrived.
     const tip = time - (lag || 0);
 
-    drawStaff(ctx, width, y);
-    // The part already sung is shaded, so the eye goes to what is coming.
-    const shade = ctx.createLinearGradient(0, 0, 0, height);
-    shade.addColorStop(0, rgba(colors.shade, 0));
-    shade.addColorStop(0.15, rgba(colors.shade, 0.3));
-    shade.addColorStop(0.85, rgba(colors.shade, 0.3));
-    shade.addColorStop(1, rgba(colors.shade, 0));
-    ctx.fillStyle = shade;
-    ctx.fillRect(0, 0, nowX, height);
-
-    drawFreeSections(ctx, { from, to, x, height, pad });
-    drawBars(ctx, { time, tip, from, to, x, y, span, width, barHeight });
-    drawNowLine(ctx, nowX, height);
+    ctx.fillStyle = rgba(colors.panel, 0.7);
+    ctx.fillRect(0, top, width, laneHeight);
+    drawLines(ctx, width, y);
+    drawFreeSections(ctx, { from, to, x, top, laneHeight });
+    drawBars(ctx, { time, from, to, x, y, barHeight });
+    ctx.fillStyle = rgba(colors.now, 0.9);
+    ctx.fillRect(width / 2 - 1, top, 2, laneHeight);
     drawTrails(ctx, { tip, from, x, y, barHeight, dt, nowMs });
-    drawSparks(ctx, { x, y, barHeight, nowMs });
-    fadeEdges(ctx, width, height);
+    drawStars(ctx, { x, y, barHeight, nowMs });
+    drawMap(ctx, { time, width, height });
   };
 
-  // Faint lines across the lane, a stronger one at each C, like a stave. Bars
-  // sit on the recording's own tuning, so the lines are shifted to match.
-  const drawStaff = (ctx, width, y) => {
-    ctx.lineWidth = 1;
-    const tuning = notes.length ? notes[0][2] - Math.round(notes[0][2]) : 0;
-    for (let pitch = Math.ceil(range.low - tuning); pitch + tuning <= range.high; pitch += 1) {
-      const isC = pitch % 12 === 0;
-      if (!isC && pitch % 2 !== 0) continue;
-      ctx.strokeStyle = rgba(colors.bar, isC ? 0.12 : 0.05);
-      ctx.beginPath();
-      ctx.moveTo(0, Math.round(y(pitch + tuning)) + 0.5);
-      ctx.lineTo(width, Math.round(y(pitch + tuning)) + 0.5);
-      ctx.stroke();
+  // How far down the range a pitch is, 0-1.
+  const depth = (pitch) => {
+    const inside = Math.min(range.high, Math.max(range.low, pitch));
+    return (range.high - inside) / (range.high - range.low);
+  };
+
+  const drawLines = (ctx, width, y) => {
+    ctx.fillStyle = rgba(colors.line, 0.38);
+    for (let pitch = range.low; pitch <= range.high; pitch += GUIDE_LINE_EVERY) {
+      ctx.fillRect(0, Math.round(y(pitch)), width, 1);
     }
+  };
+
+  // The map: the bars of the half minute being sung, and where in it the song is.
+  const drawMap = (ctx, { time, width, height }) => {
+    const [left, right] = [GUIDE_MAP.left * width, GUIDE_MAP.right * width];
+    const mapHeight = GUIDE_MAP.height * height;
+    const from = Math.floor(time / GUIDE_MAP_S) * GUIDE_MAP_S;
+    const x = (t) => left + Math.min(1, Math.max(0, (t - from) / GUIDE_MAP_S)) * (right - left);
+    ctx.fillStyle = rgba(colors.panel, 0.7);
+    ctx.fillRect(left, 0, right - left, mapHeight);
+    ctx.strokeStyle = rgba(colors.line, 0.35);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(left + 0.5, 0.5, right - left - 1, mapHeight - 1);
+    bars.forEach(([start, end, pitch], i) => {
+      if (start > from + GUIDE_MAP_S || end < from) return;
+      ctx.fillStyle = rgba(barColor(i), 0.9);
+      const barTop = mapHeight * (0.12 + 0.7 * depth(pitch));
+      ctx.fillRect(x(start), barTop, Math.max(1, x(end) - x(start)), Math.max(1.5, mapHeight * 0.09));
+    });
+    ctx.fillStyle = rgba(colors.now, 1);
+    ctx.fillRect(x(time) - 1, 0, 2, mapHeight);
   };
 
   // A free section: a panel across the lane, its label kept in the middle of
   // what shows of it.
-  const drawFreeSections = (ctx, { from, to, x, height, pad }) => {
+  const drawFreeSections = (ctx, { from, to, x, top, laneHeight }) => {
     for (const [start, end] of guideFreeInView(free, from, to)) {
       const [left, right] = [x(start), x(end)];
       ctx.save();
-      roundRect(ctx, left, pad, right - left, height - 2 * pad, height * 0.08);
-      ctx.fillStyle = rgba(colors.bar, 0.1);
+      ctx.beginPath();
+      ctx.rect(left, top, right - left, laneHeight);
+      ctx.fillStyle = rgba(colors.bar, 0.2);
       ctx.fill();
-      ctx.strokeStyle = rgba(colors.bar, 0.35);
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
       ctx.clip();
-      ctx.font = `700 ${Math.round(height * GUIDE_LABEL_SHARE)}px ${colors.font}`;
+      ctx.font = `700 ${Math.round(laneHeight * GUIDE_LABEL_SHARE)}px ${colors.font}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = rgba(colors.bar, 0.95);
-      ctx.fillText(GanjaConfig.translations.freeSection, (left + right) / 2, height / 2);
+      ctx.fillStyle = rgba(colors.line, 0.95);
+      ctx.fillText(GanjaConfig.translations.freeSection, (left + right) / 2, top + laneHeight / 2);
       ctx.restore();
     }
   };
 
-  const micColor = (mic) =>
-    colors.mics[swapped && mic <= 2 ? 2 - mic : (mic - 1) % colors.mics.length];
+  const micColor = (mic) => {
+    // Outside a duet the bars are blue like the first mic's part in one.
+    if (mic === 1 && !(chart && chart.singers && chart.singers.length)) return colors.voice;
+    return colors.mics[swapped && mic <= 2 ? 2 - mic : (mic - 1) % colors.mics.length];
+  };
 
   const barColor = (i) => {
     const singer = chart.singers ? chart.singers[i] : null;
@@ -488,89 +481,28 @@ const NoteGuide = (() => {
     return singer === 3 ? colors.together : colors.mics[singer - 1];
   };
 
-  const drawBars = (ctx, { time, tip, from, to, x, y, span, width, barHeight }) => {
-    notes.forEach(([start, length, pitch], i) => {
-      if (start > to || start + length < from) return;
+  // The bars, lit along their top edge; the part already sung is dimmed.
+  const drawBars = (ctx, { time, from, to, x, y, barHeight }) => {
+    bars.forEach(([start, end, pitch], i) => {
+      if (start > to || end < from) return;
       const top = y(pitch) - barHeight / 2;
-      const left = x(start);
-      const barWidth = Math.max(barHeight / 2, (length / span) * width - 3);
-      const radius = barHeight / 2;
       const color = barColor(i);
-      const passed = start + length < time;
-      const current = start <= time && time < start + length;
-      // Hits show as the line's tip reaches them, not before.
-      const noteHits = (hits.get(i) || []).filter((t) => t <= tip);
-      const spans = guideHitSpans(noteHits);
-      const hitShare = spans.reduce((sum, [a, b]) => sum + (b - a + GUIDE_HIT_JOIN_S / 2), 0) / length;
-
-      // The bar: a soft top-to-bottom sheen, brightest while it is sung.
-      const alpha = passed ? 0.28 : current ? 1 : 0.85;
-      const body = ctx.createLinearGradient(0, top, 0, top + barHeight);
-      body.addColorStop(0, rgba(color, alpha));
-      body.addColorStop(1, rgba(color, alpha * 0.62));
-      ctx.save();
-      if (current) {
-        ctx.shadowColor = rgba(color, 0.6);
-        ctx.shadowBlur = barHeight * 0.6;
-      }
-      roundRect(ctx, left, top, barWidth, barHeight, radius);
-      ctx.fillStyle = body;
-      ctx.fill();
-      ctx.restore();
-
-      // Where it was hit, filled gold, in stretches rather than specks.
-      if (spans.length) {
-        ctx.save();
-        roundRect(ctx, left, top, barWidth, barHeight, radius);
-        ctx.clip();
-        const gold = ctx.createLinearGradient(0, top, 0, top + barHeight);
-        gold.addColorStop(0, rgba(colors.hit, 1));
-        gold.addColorStop(1, rgba(colors.hit, 0.75));
-        ctx.fillStyle = gold;
-        const pad = GUIDE_HIT_JOIN_S / 2;
-        for (const [a, b] of spans) {
-          const hitLeft = Math.max(left, x(a - pad));
-          const hitRight = Math.min(left + barWidth, x(Math.min(b + pad, tip)));
-          if (hitRight > hitLeft) ctx.fillRect(hitLeft, top, hitRight - hitLeft, barHeight);
-        }
-        ctx.restore();
-      }
-
-      // A thin gloss along the top edge, and a gold rim on a bar sung through.
-      ctx.save();
-      roundRect(ctx, left + 1, top + 1, barWidth - 2, barHeight - 2, radius - 1);
-      ctx.lineWidth = 1.5;
-      if (passed && hitShare >= GUIDE_FULL_HIT) {
-        ctx.strokeStyle = rgba(colors.hit, 0.95);
-        ctx.shadowColor = rgba(colors.hit, 0.8);
-        ctx.shadowBlur = barHeight * 0.5;
-      } else {
-        ctx.strokeStyle = rgba(color, passed ? 0.15 : 0.45);
-      }
-      ctx.stroke();
-      ctx.restore();
+      const stretch = (a, b, alpha, light) => {
+        if (b <= a) return;
+        ctx.fillStyle = rgba(color, alpha);
+        ctx.fillRect(x(a), top, x(b) - x(a), barHeight);
+        ctx.fillStyle = rgba(colors.line, light);
+        ctx.fillRect(x(a), top, x(b) - x(a), barHeight * 0.35);
+      };
+      stretch(start, Math.min(end, time), 0.5, 0.1);
+      stretch(Math.max(start, time), end, 1, 0.55);
     });
   };
 
-  // The "now" line: a soft glow with a bright core, fading at its ends.
-  const drawNowLine = (ctx, nowX, height) => {
-    const line = ctx.createLinearGradient(0, 0, 0, height);
-    line.addColorStop(0, rgba(colors.now, 0));
-    line.addColorStop(0.15, rgba(colors.now, 0.95));
-    line.addColorStop(0.85, rgba(colors.now, 0.95));
-    line.addColorStop(1, rgba(colors.now, 0));
-    ctx.save();
-    ctx.shadowColor = rgba(colors.now, 0.9);
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = line;
-    ctx.fillRect(nowX - 1.5, 0, 3, height);
-    ctx.restore();
-  };
-
-  // Each mic's pitch, folded onto the bar it is singing against: a smooth line
-  // fading into the past, up to a glowing marker at its tip.
+  // Each mic's pitch, folded onto the bar it is singing against: a thin smooth
+  // line up to a star at its tip.
   const drawTrails = (ctx, { tip, from, x, y, barHeight, dt, nowMs }) => {
-    const lineWidth = Math.max(3, barHeight * 0.28);
+    const lineWidth = Math.max(2, barHeight * 0.36);
     const tipX = x(tip);
     Object.keys(trails).forEach((mic) => {
       const color = micColor(Number(mic));
@@ -580,16 +512,10 @@ const NoteGuide = (() => {
       const atTip = newest && newest[0] === tip ? newest[1] : null;
 
       ctx.save();
-      const fade = ctx.createLinearGradient(x(from), 0, tipX, 0);
-      fade.addColorStop(0, rgba(color, 0));
-      fade.addColorStop(0.6, rgba(color, 0.75));
-      fade.addColorStop(1, rgba(color, 1));
-      ctx.strokeStyle = fade;
+      ctx.strokeStyle = rgba(color, 1);
       ctx.lineWidth = lineWidth;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-      ctx.shadowColor = rgba(color, 0.8);
-      ctx.shadowBlur = lineWidth * 1.5;
       for (const points of lines) {
         smoothPath(
           ctx,
@@ -604,68 +530,43 @@ const NoteGuide = (() => {
       head.alpha = Math.max(0, Math.min(1, head.alpha + (atTip !== null ? fadeStep : -fadeStep)));
       if (atTip !== null) {
         head.y = y(atTip);
-        // Sparks while the tip is on a bar.
+        // Stars while the tip is on a bar.
         const i = guideNoteAt(notes, tip);
         const onBar = i >= 0 && Math.abs(guideFold(atTip, notes[i][2]) - notes[i][2]) <= GUIDE_HIT_TOLERANCE;
-        if (onBar && nowMs - head.sparked >= GUIDE_SPARK_EVERY_S * 1000) {
-          head.sparked = nowMs;
-          spark(notes[i][2], tip);
+        if (onBar && nowMs - head.starred >= GUIDE_STAR_EVERY_S * 1000) {
+          head.starred = nowMs;
+          const [size, rise] = [0.4 + Math.random() * 0.7, (Math.random() - 0.5) * 1.8];
+          stars.push({ time: tip, pitch: atTip, color, born: nowMs, size, rise });
         }
       }
       if (head.alpha <= 0 || head.y === null) return;
-      const radius = Math.max(6, barHeight * 0.5);
-      ctx.save();
-      ctx.globalAlpha = head.alpha;
-      const glow = ctx.createRadialGradient(tipX, head.y, 0, tipX, head.y, radius * 2.6);
-      glow.addColorStop(0, rgba(color, 0.55));
-      glow.addColorStop(1, rgba(color, 0));
-      ctx.fillStyle = glow;
-      ctx.fillRect(tipX - radius * 2.6, head.y - radius * 2.6, radius * 5.2, radius * 5.2);
-      ctx.beginPath();
-      ctx.arc(tipX, head.y, radius, 0, 2 * Math.PI);
-      ctx.fillStyle = rgba(color, 1);
+      ctx.fillStyle = rgba(colors.star, head.alpha);
+      starPath(ctx, tipX, head.y, barHeight * 0.9);
       ctx.fill();
-      ctx.lineWidth = Math.max(1.5, radius * 0.22);
-      ctx.strokeStyle = rgba(colors.bar, 0.9);
-      ctx.stroke();
-      ctx.restore();
     });
   };
 
-  // Sparks drift up and back from where the note was hit, fading as they go.
-  const drawSparks = (ctx, { x, y, barHeight, nowMs }) => {
-    sparks = sparks.filter((s) => (nowMs - s.born) / 1000 < GUIDE_SPARK_LIFE_S);
-    if (!sparks.length) return;
-    ctx.save();
-    ctx.shadowColor = rgba(colors.hit, 1);
-    ctx.shadowBlur = 8;
-    for (const s of sparks) {
-      const age = (nowMs - s.born) / 1000 / GUIDE_SPARK_LIFE_S;
-      const travel = age * barHeight * 2.2;
-      const px = x(s.time) + s.dx * travel;
-      const py = y(s.pitch) + s.dy * travel;
-      ctx.fillStyle = rgba(colors.hit, (1 - age) * 0.95);
-      ctx.beginPath();
-      ctx.arc(px, py, Math.max(1.5, barHeight * 0.09 * (1 - age * 0.6)), 0, 2 * Math.PI);
+  // Stars stay about the line where the note was hit, twinkling as they fade.
+  const drawStars = (ctx, { x, y, barHeight, nowMs }) => {
+    stars = stars.filter((star) => nowMs - star.born < GUIDE_STAR_LIFE_S * 1000);
+    stars.forEach((star, i) => {
+      const age = (nowMs - star.born) / 1000 / GUIDE_STAR_LIFE_S;
+      const twinkle = 0.6 + 0.4 * Math.sin(age * 25 + i);
+      ctx.fillStyle = rgba(star.size > 0.7 ? colors.star : star.color, (1 - age * age) * twinkle);
+      starPath(ctx, x(star.time), y(star.pitch) + star.rise * barHeight, star.size * barHeight);
       ctx.fill();
-    }
-    ctx.restore();
+    });
   };
 
-  // The lane's ends fade out rather than cut bars off sharply.
-  const fadeEdges = (ctx, width, height) => {
-    ctx.save();
-    ctx.globalCompositeOperation = "destination-out";
-    const edge = (x0, x1) => {
-      const g = ctx.createLinearGradient(x0, 0, x1, 0);
-      g.addColorStop(0, "rgba(0, 0, 0, 1)");
-      g.addColorStop(1, "rgba(0, 0, 0, 0)");
-      ctx.fillStyle = g;
-      ctx.fillRect(Math.min(x0, x1), 0, Math.abs(x1 - x0), height);
-    };
-    edge(0, width * 0.05);
-    edge(width, width * 0.92);
-    ctx.restore();
+  // A star of four points.
+  const starPath = (ctx, x, y, radius) => {
+    ctx.beginPath();
+    for (let point = 0; point < 8; point += 1) {
+      const reach = point % 2 ? radius * 0.35 : radius;
+      const angle = (point * Math.PI) / 4;
+      ctx.lineTo(x + Math.cos(angle) * reach, y + Math.sin(angle) * reach);
+    }
+    ctx.closePath();
   };
 
   // A line through points, rounded off between them.
@@ -692,17 +593,6 @@ const NoteGuide = (() => {
     const near = guideNearestNote(notes, time);
     head.shift = guideShift(note, near ? near[2] : (range.low + range.high) / 2, head.shift);
     return note + head.shift;
-  };
-
-  const roundRect = (ctx, x, y, w, h, r) => {
-    const radius = Math.max(0, Math.min(r, w / 2, h / 2));
-    ctx.beginPath();
-    ctx.moveTo(x + radius, y);
-    ctx.arcTo(x + w, y, x + w, y + h, radius);
-    ctx.arcTo(x + w, y + h, x, y + h, radius);
-    ctx.arcTo(x, y + h, x, y, radius);
-    ctx.arcTo(x, y, x + w, y, radius);
-    ctx.closePath();
   };
 
   const loop = () => {
@@ -737,7 +627,7 @@ if (typeof module !== "undefined" && module.exports) {
     guideShift,
     guideNearestNote,
     guideLines,
-    guideHitSpans,
+    guideBars,
     guideLagFor,
   };
 }

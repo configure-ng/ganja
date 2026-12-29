@@ -174,24 +174,19 @@ video {
 }
 #note-lane {
   position: absolute;
-  top: 13vh;
+  top: 12.5vh;
   left: 0;
   width: 100vw;
-  height: 24vh;
-  background: linear-gradient(
-    to bottom,
-    transparent,
-    color-mix(in srgb, var(--screen) 70%, transparent) 10%,
-    color-mix(in srgb, var(--screen) 70%, transparent) 90%,
-    transparent
-  );
+  height: 27vh;
   pointer-events: none;
   transition: opacity 0.4s ease;
   /* Read by note-guide.js, which draws the lane. */
-  --note-shade: var(--screen);
-  --note-bar: #ffffff;
-  --note-hit: var(--accent);
-  --note-now: var(--danger);
+  --note-panel: var(--screen);
+  --note-line: #ffffff;
+  --note-bar: #1c78d8;
+  --note-now: #6fd3d0;
+  --note-voice: #ffe21f;
+  --note-star: #ffffff;
   --note-together: var(--singer-3);
   --note-mic-1: var(--singer-1);
   --note-mic-2: var(--singer-2);

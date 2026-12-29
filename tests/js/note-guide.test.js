@@ -57,19 +57,41 @@ describe("placing a sung note", () => {
   });
 
   it("spans the song's range with a margin, or a voice's range without a chart", () => {
-    expect(guideRange(NOTES)).toEqual({ low: 58, high: 69 });
+    const wide = [[1, 1, 48], [2, 1, 76]];
+    expect(guideRange(wide)).toEqual({ low: 46, high: 78 });
     expect(guideRange([])).toEqual({ low: 52, high: 76 });
   });
 
   it("leaves a stray note out of the range rather than squash the rest", () => {
     const melody = Array.from({ length: 60 }, (_, i) => [i, 0.5, 60 + (i % 5)]);
     melody.push([61, 0.5, 90]);
-    expect(guideRange(melody)).toEqual({ low: 58, high: 66 });
+    expect(guideRange(melody)).toEqual({ low: 49, high: 75 });
+  });
+
+  it("draws a step as high in a song of few pitches as in others", () => {
+    const { low, high } = guideRange(NOTES);
+    expect(high - low).toBe(26);
+    expect((low + high) / 2).toBe(63.5);
+  });
+});
+
+describe("the melody's bars", () => {
+  const { guideBars } = loadGuide();
+
+  it("end clear of the next, so syllables on one pitch show apart", () => {
+    const [first, second, last] = guideBars([[10, 0.5, 60], [10.5, 0.5, 60], [12, 1, 60]]);
+    expect(first).toEqual([10, expect.closeTo(10.43), 60]);
+    expect(second).toEqual([10.5, 11, 60]);
+    expect(last).toEqual([12, 13, 60]);
+  });
+
+  it("keep half their length however quick the notes are", () => {
+    expect(guideBars([[10, 0.1, 60], [10.1, 0.1, 62]])[0][1]).toBeCloseTo(10.05);
   });
 });
 
 describe("drawing a mic's pitch", () => {
-  const { guideLines, guideShift, guideNearestNote, guideHitSpans } = loadGuide();
+  const { guideLines, guideShift, guideNearestNote } = loadGuide();
 
   // Frames every 20 ms from `start`, at the pitches given.
   const sung = (start, pitches) => pitches.map((pitch, i) => [start + i * 0.02, pitch]);
@@ -131,11 +153,6 @@ describe("drawing a mic's pitch", () => {
     expect(guideLagFor(delays)).toBeCloseTo(0.14 + 0.03);
     expect(guideLagFor([])).toBeCloseTo(0.03);
     expect(guideLagFor([5])).toBe(1);
-  });
-
-  it("fills a bar's hits as stretches", () => {
-    expect(guideHitSpans([1.04, 1.0, 1.02, 1.5])).toEqual([[1.0, 1.04], [1.5, 1.5]]);
-    expect(guideHitSpans([])).toEqual([]);
   });
 });
 
