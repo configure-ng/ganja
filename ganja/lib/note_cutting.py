@@ -98,6 +98,24 @@ _PHANTOM_DB = 50.0
 _CLEAR_ATTACK = 0.37
 # Stronger ones count for more, up to this many times.
 _STRONGEST_ATTACK = 1.8
+# Quick syllables often start on a weak attack, but the voice dips before them. A
+# dip this deep (dB), between the loudest of these frames either side of it, makes
+# one this strong as good as a clear one, and a deeper one better. Without a new
+# attack it is only a held note fading and swelling. In six songs JOYSOUND has
+# charted, this finds 44 more of its 2668 notes, and 11 it lacks.
+_SYLLABLE_DIP_DB = 5.0
+_DIP_REACH_FRAMES = 10
+_WEAK_ATTACK = 0.35
+# Shallower dips than this share of it say nothing.
+_LEAST_DIP = 2 / 3
+# The voice is back this long after the bottom of the dip.
+_DIP_RISE_FRAMES = 4
+# A note held this long pulses with vibrato: a dip there with others this deep (dB)
+# this many frames before and after it starts no syllable, short of an attack this strong.
+_VIBRATO_NOTE_FRAMES = 100
+_PULSE_DB = 2.5
+_PULSE_FRAMES = range(15, 26)
+_PULSE_ATTACK = 0.8
 # Notes on one pitch are one held note when they are this near each other and the
 # next has no clearer attack than this (1 being a clear one) and no deeper dip (dB)
 # before it: a new syllable has one or the other. Of 26 such joins in a song
@@ -250,7 +268,7 @@ def cut_notes(curve: SungCurve) -> list[Note]:
         if end - start >= _MIN_NOTE_FRAMES:
             found.append((start, end, pitch))
     notes = []
-    for start, end, pitch in _join_held(found, curve):
+    for start, end, pitch in _join_pulses(_join_held(found, curve), curve):
         begin_s = max(0.0, start * HOP_S - _LEAD_S)
         notes.append(Note(begin_s, end * HOP_S - begin_s, float(pitches[pitch])))
     # The early start must not reach back into the note before.
@@ -298,6 +316,32 @@ def _join_held(notes: list[tuple[int, int, int]], curve: SungCurve) -> list[tupl
             joined[-1] = (joined[-1][0], note[1], note[2])
         else:
             joined.append(note)
+    return joined
+
+
+def _join_pulses(notes: list[tuple[int, int, int]], curve: SungCurve) -> list[tuple[int, int, int]]:
+    """The notes, with long ones cut at the pulses of their vibrato in one piece."""
+    strength = _highest_near(_attack_strength(curve.attack), _SEAM_FRAMES)
+    dips = np.pad(_dips(curve.level), _PULSE_FRAMES[-1])
+    pulse = np.minimum(
+        *(np.max([np.roll(dips, side * lag) for lag in _PULSE_FRAMES], axis=0) for side in (-1, 1))
+    )
+    pulsing = _highest_near(pulse, _SEAM_FRAMES)[_PULSE_FRAMES[-1] :] >= _PULSE_DB
+
+    def touching(note: tuple[int, int, int], after: tuple[int, int, int]) -> bool:
+        return note[2] == after[2] and after[0] - note[1] <= _HELD_GAP_FRAMES
+
+    joined: list[tuple[int, int, int]] = []
+    for i, note in enumerate(notes):
+        if i == 0 or not touching(notes[i - 1], note):
+            last = i
+            while last + 1 < len(notes) and touching(notes[last], notes[last + 1]):
+                last += 1
+            long = notes[last][1] - note[0] >= _VIBRATO_NOTE_FRAMES
+        elif long and pulsing[note[0]] and strength[note[0]] < _PULSE_ATTACK:
+            joined[-1] = (joined[-1][0], note[1], note[2])
+            continue
+        joined.append(note)
     return joined
 
 
@@ -351,8 +395,36 @@ def _in_harmony(curve: SungCurve) -> np.ndarray:
 
 def _attack_strength(attack: np.ndarray) -> np.ndarray:
     """0 away from attacks, about 1 at the peak of a clear one."""
-    around = np.lib.stride_tricks.sliding_window_view(np.pad(attack, 3), 7).max(axis=1)
-    return np.where(attack >= around, np.minimum(attack / _CLEAR_ATTACK, _STRONGEST_ATTACK), 0.0)
+    return np.where(
+        attack >= _highest_near(attack, 3),
+        np.minimum(attack / _CLEAR_ATTACK, _STRONGEST_ATTACK),
+        0.0,
+    )
+
+
+def _syllable_strength(curve: SungCurve) -> np.ndarray:
+    """_attack_strength, with weak attacks the voice dips before made clear ones."""
+    strength = _attack_strength(curve.attack)
+    dip = _dips(curve.level) / _SYLLABLE_DIP_DB
+    dip = np.r_[np.zeros(_DIP_RISE_FRAMES), dip][: len(strength)]
+    new = (dip >= _LEAST_DIP) & (_highest_near(strength, 7) >= _WEAK_ATTACK)
+    return np.where(new, np.maximum(strength, np.minimum(dip, _STRONGEST_ATTACK)), strength)
+
+
+def _dips(level: np.ndarray) -> np.ndarray:
+    """How deep (dB) the voice dips, at the bottom of each dip; elsewhere zeros."""
+    level = _average(np.maximum(level, _QUIET_DB), 3)
+    reach = _DIP_REACH_FRAMES
+    padded = np.pad(level, reach, mode="edge")
+    loudest = np.lib.stride_tricks.sliding_window_view(padded, reach + 1).max(axis=1)
+    depth = np.minimum(loudest[:-reach], loudest[reach:]) - level
+    return np.where(level <= -_highest_near(-level, 4), depth, 0.0)
+
+
+def _highest_near(values: np.ndarray, frames: int) -> np.ndarray:
+    """The highest value within `frames` of each."""
+    padded = np.pad(values, frames, mode="edge")
+    return np.lib.stride_tricks.sliding_window_view(padded, 2 * frames + 1).max(axis=1)
 
 
 def _out_of_key(curve: SungCurve, sung: np.ndarray) -> np.ndarray:
@@ -398,7 +470,7 @@ def _best_notes(
     held_cost = np.where(voiced, off, _UNSUNG)
     attack_cost = np.where(voiced, off * _ATTACK_WEIGHT, _UNSUNG / 2)
     silence_cost = np.where(sung, _MISSED, 0.0)
-    bonus = _ATTACK_BONUS * _attack_strength(curve.attack)
+    bonus = _ATTACK_BONUS * _syllable_strength(curve)
     from_note = _NEW_NOTE - bonus
     from_silence = np.maximum(_FROM_SILENCE - bonus / 2, 0.0)
 

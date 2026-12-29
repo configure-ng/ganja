@@ -74,6 +74,29 @@ def test_syllables_on_one_pitch_are_notes_of_their_own():
     assert notes[1].start == pytest.approx(0.95, abs=0.04)
 
 
+@pytest.mark.parametrize(
+    "attack, dip, pitches", [(0.2, 10, [68, 68]), (0.05, 10, [68]), (0.2, 3, [68])]
+)
+def test_a_weak_attack_starts_a_syllable_where_the_voice_dips(attack, dip, pitches):
+    curve = _curve((0.42, 68), (0.5, None))
+    curve.midi += 0.2
+    curve.level[17:20] -= dip
+    curve.attack[22] = attack
+
+    assert _pitches(curve) == pitches
+
+
+@pytest.mark.parametrize("seconds, longest", [(1.6, 1.2), (0.8, 0.24)])
+def test_only_a_long_note_pulses_with_vibrato(seconds, longest):
+    curve = _curve((seconds, 68), (0.5, None))
+    curve.midi += 0.2
+    for start in range(18, round(seconds / HOP_S) - 10, 20):
+        curve.level[start - 5 : start - 2] -= 10
+        curve.attack[start] = 0.2
+
+    assert max(n.length for n in cut_notes(curve)) == pytest.approx(longest, abs=0.05)
+
+
 def test_a_tracking_error_is_not_a_note():
     assert _pitches(_curve((0.5, 60), (0.05, 72), (0.5, 60), (0.2, None))) == [60]
 
