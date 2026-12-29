@@ -44,6 +44,8 @@ NO_VOCALS_TITLE = re.compile(
 )
 
 _LATIN_LETTER = re.compile(r"[a-z\u00c0-\u024f]", re.IGNORECASE)
+# Words of a search that say nothing of whose song it is, or which.
+_SMALL = {"the", "of", "and", "an", "in", "on", "to", "by", "feat", "ft"}
 # A song with more of its lines than this in another script is sung in both.
 _MAX_STRAY_SHARE = 0.1
 # How much nearer the video's length an entry in an unwanted script must be to win.
@@ -127,7 +129,8 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
     def matches(field: str, words: str = query_norm) -> bool:
         norm = normalize_for_comparison(field)
         return bool(norm) and (
-            norm in words or any(word in norm for word in words.split() if len(word) >= 2)
+            norm in words
+            or any(word in norm for word in words.split() if len(word) >= 2 and word not in _SMALL)
         )
 
     def matches_artist(entry: dict) -> bool:

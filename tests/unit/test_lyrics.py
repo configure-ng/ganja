@@ -69,6 +69,13 @@ class TestPickEntry:
 
         assert lyrics.pick_entry([takes, song], "Her Majesty", 26) is song
 
+    def test_a_the_left_out_of_a_title_names_no_artist(self):
+        cast = "The Phantom of the Opera, Original Cast"
+        stage = _entry("Phantom of the Opera", artist=cast, duration=302.0)
+        song = _entry("The Phantom of the Opera", artist=cast, duration=263.0)
+
+        assert lyrics.pick_entry([stage, song], "The Phantom of the Opera", 263) is song
+
     def test_an_artist_named_as_the_song_still_counts(self):
         cover = _entry("Bad Company", artist="Someone", duration=290.0)
         original = _entry("Bad Company", artist="Bad Company", duration=280.0)
