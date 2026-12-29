@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1 (2026-12-29)
+
+### Bug Fixes
+
+- leave lyrics off that someone turned off, and forget wrong ones entirely
+- keep songs waiting when the song server is taken out of the settings
+
 ## 0.2.0 (2026-12-28)
 
 ### Features
