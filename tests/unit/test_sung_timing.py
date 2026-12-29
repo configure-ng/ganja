@@ -209,3 +209,11 @@ def test_words_the_lead_was_not_heard_in_have_everyones_notes():
     backing = [Note(12.0, 3.0, 70)]
 
     assert lead_melody(lead, choir + doubled + backing, [line]) == lead + doubled
+
+
+def test_a_lead_note_bordering_on_unled_words_does_not_claim_them():
+    line = {"t": 1.0, "text": "sing for", "words": [[1.0, 2.5, "sing"], [2.5, 3.5, "for"]]}
+    lead = [Note(2.4375, 0.9, 60)]
+    everyone = [Note(1.0, 1.5, 67)]
+
+    assert lead_melody(lead, everyone, [line]) == [Note(1.0, 1.4375, 67), *lead]

@@ -7,6 +7,7 @@ chart's notes say when the voice sounds; each word is moved onto them.
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from ganja.lib.chart import Note
 from ganja.lib.duet import letter_count
@@ -20,6 +21,8 @@ _UNHEARD_S = 10.0
 _STRAY_S = 2.0
 # Words sung this long with no lead heard in them were taken for backing vocals.
 _UNLED_S = 0.5
+# A lead note reaching this little into a word or another note only borders on it.
+_TOUCH_S = 0.1
 
 
 def sung_stretches(notes: list[Note]) -> list[tuple[float, float]]:
@@ -81,10 +84,14 @@ def lead_melody(lead: list[Note], everyone: list[Note], lines: list[dict]) -> li
     """The notes of the lead's own vocals, with everyone's where the lyrics have
     words to sing but no lead is heard: a lead sung in several voices, all the
     same singer say, is easily taken for backing vocals."""
+
+    def led(start: float, end: float) -> bool:
+        return any(min(n.end, end) - max(n.start, start) > _TOUCH_S for n in lead)
+
     unled: list[list[float]] = []
     joined = False
     for start, end in sorted(_lead_and_backing(lines)[0]):
-        if any(n.start < end and n.end > start for n in lead):
+        if led(start, end):
             joined = False
         elif joined:
             unled[-1][1] = max(unled[-1][1], end)
@@ -95,11 +102,13 @@ def lead_melody(lead: list[Note], everyone: list[Note], lines: list[dict]) -> li
 
     def fills(note: Note) -> bool:
         middle = note.start + note.length / 2
-        return any(start <= middle <= end for start, end in unled) and not any(
-            n.start < note.end and n.end > note.start for n in lead
-        )
+        return any(start <= middle <= end for start, end in unled) and not led(note.start, note.end)
 
-    return sorted([*lead, *filter(fills, everyone)], key=lambda n: n.start)
+    notes = sorted([*lead, *filter(fills, everyone)], key=lambda n: n.start)
+    return [
+        replace(note, length=min(note.length, after.start - note.start))
+        for note, after in zip(notes, notes[1:])
+    ] + notes[-1:]
 
 
 def _lead_and_backing(
