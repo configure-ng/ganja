@@ -30,6 +30,8 @@ let clockIntervalId = null;
 // Identifies the playback this screen is showing. Reported back to the server so
 // events about a song that has already ended can't be applied to its successor.
 let currentPlaybackId = null;
+// The song at its end, while its score is up; starting it over takes that down.
+let scoredPlaybackId = null;
 
 // Browser detection
 const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
@@ -198,8 +200,11 @@ const endSong = async (reason = null, showScore = false) => {
   const endedPlaybackId = currentPlaybackId;
   currentPlaybackId = null;
   if (showScore && !GanjaConfig.disableScore) {
+    scoredPlaybackId = endedPlaybackId;
     const result = await fetchScore(endedPlaybackId);
-    if (result) await startScore(withBasePath("/static/"), result);
+    if (result && scoredPlaybackId) await startScore(withBasePath("/static/"), result);
+    if (scoredPlaybackId !== endedPlaybackId) return; // started over: it goes on
+    scoredPlaybackId = null;
   }
   // A song that started during the score screen has loaded itself into the
   // player already; tearing down now would leave the screen black.
@@ -796,6 +801,11 @@ const setupSocketEvents = () => {
   });
   socket.on('restart', () => {
     const video = getVideoPlayer();
+    if (scoredPlaybackId) {
+      currentPlaybackId = scoredPlaybackId;
+      scoredPlaybackId = null;
+      dismissScore();
+    }
     video.currentTime = 0;
     if (video.paused) video.play();
   });

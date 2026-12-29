@@ -471,6 +471,8 @@ def test_a_song_restarted_in_place_is_scored_from_the_top(monkeypatch):
         song.keeper.feed("mic", (chunk * 32767).astype(np.int16).tobytes(), MIC_RATE)
 
     assert song.keeper.result("PB1")["mics"][0]["score"] == 0
+    # The TV no longer shows how it went the first time.
+    assert song.matches[-1]["mics"] == []
 
 
 def test_a_slowed_down_song_is_scored_by_its_own_time(monkeypatch):

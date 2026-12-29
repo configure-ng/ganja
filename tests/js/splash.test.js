@@ -282,6 +282,25 @@ describe("endSong", () => {
     }
   });
 
+  it("lets a song go on that was started over during the score screen", async () => {
+    scoreEndpoint.result = { mics: [{ name: "Mic 1", score: 82 }], combined: null };
+    const realStartScore = globalThis.startScore;
+    globalThis.startScore = async () => socketStub.fire("restart");
+    try {
+      state().isMaster = true;
+      state().currentPlaybackId = "PB1";
+      state().currentVideoUrl = "http://stream/1";
+
+      await splash.endSong("complete", true);
+      expect(state().currentPlaybackId).toBe("PB1");
+      expect(state().currentVideoUrl).toBe("http://stream/1");
+      expect(dismissScoreCalls.length).toBe(1);
+      expect(socketStub.emitted.some(([e]) => e === "end_song")).toBe(false);
+    } finally {
+      globalThis.startScore = realStartScore;
+    }
+  });
+
   it("ends the song as complete when the video element fires ended", async () => {
     state().isMaster = true;
     state().currentPlaybackId = "PB3";

@@ -223,6 +223,28 @@ describe("the guide", () => {
     expect(NoteGuide.visible(12.25 + 3.1)).toBe(false);
   });
 
+  it("draws the singing of a song started over", () => {
+    const canvas = document.createElement("canvas");
+    const strokes = [];
+    const context = new Proxy({}, {
+      get: (_, name) => (name === "getImageData" ? () => ({ data: [0, 0, 0] })
+        : name === "stroke" ? () => strokes.push(name) : () => {}),
+      set: () => true,
+    });
+    HTMLCanvasElement.prototype.getContext = () => context;
+    let frame = null;
+    window.requestAnimationFrame = (draw) => { frame = draw; };
+    let now = 25;
+    NoteGuide.start(canvas, () => now);
+    const sing = () => NoteGuide.onPitch({ mic: 1, frames: [0.3, 0.2, 0.1, 0].map((ago) => [now - ago, 60]) });
+    sing();
+    now = 12.5;
+    sing();
+    now = 12.6;
+    frame();
+    expect(strokes).toHaveLength(1);
+  });
+
   it("forgets the chart when the song changes", () => {
     NoteGuide.update(playing({ now_playing_url: "/stream/other", now_playing_chart: null }));
     expect(NoteGuide.lineProgress(12, 15, 12.6)).toBeNull();

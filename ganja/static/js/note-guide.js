@@ -1,9 +1,9 @@
 // The note guide, laid out as JOYSOUND's: the melody as thin bars, one a syllable,
 // scrolling past a "now" line in the middle of a lane across the top of the TV,
 // each mic's pitch drawn over them as it is sung, giving off stars where it hits
-// them, and over the lane a map of the half minute being sung. In a duet the bars have the colour of the
-// singer they are for, which is also that of the mic taking their part: the one
-// with their number, or with the parts swapped the other.
+// them, and over the lane a map of the half minute being sung. In a duet the bars have
+// the colour of the singer they are for, which is also that of the mic taking their
+// part: the one with their number, or with the parts swapped the other.
 //
 // Bars come from the song's note chart (made with the chart add-on); without
 // one, the lane still draws each singer's pitch. The chart is in the time of
@@ -318,7 +318,10 @@ const NoteGuide = (() => {
   // each at the time it was sung.
   const onPitch = (data) => {
     if (!song || !data.frames || data.frames.length === 0) return;
-    delays.push(getTime() - data.frames[data.frames.length - 1][0]);
+    const newest = data.frames[data.frames.length - 1][0];
+    // Started over: what was sung before is not from here on.
+    if (trails[data.mic] && trails[data.mic].at(-1)[0] - newest > GUIDE_TRAIL_S) reset();
+    delays.push(getTime() - newest);
     if (delays.length > GUIDE_LAG_SAMPLES) delays.shift();
     const target = guideLagFor(delays);
     if (lag === null || Math.abs(target - lag) > GUIDE_LAG_JUMP_S) lag = target;

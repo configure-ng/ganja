@@ -387,6 +387,8 @@ class ScoreKeeper:
             self._mics = {}
             self._shown = None
             self.is_song_over = False
+            if self._on_match is not None:
+                self._on_match({"count": len(self._sections), "mics": []})
         self._last_report = playback.position
         self._key = playback.semitones
         self._clock.report(playback.position, playback.tempo, now)
