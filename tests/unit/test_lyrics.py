@@ -62,6 +62,19 @@ class TestPickEntry:
 
         assert lyrics.pick_entry(results, "夜に駆ける - YOASOBI", None)["artistName"] == "YOASOBI"
 
+    def test_a_title_in_the_artists_place_is_no_artist(self):
+        """LRCLIB has "Her Majesty (Takes 1-3)" by "Her Majesty (Takes 1"."""
+        takes = _entry("Her Majesty (Takes 1-3)", artist="Her Majesty (Takes 1", duration=94.0)
+        song = _entry("Her Majesty", artist="The Beatles", duration=26.0)
+
+        assert lyrics.pick_entry([takes, song], "Her Majesty", 26) is song
+
+    def test_an_artist_named_as_the_song_still_counts(self):
+        cover = _entry("Bad Company", artist="Someone", duration=290.0)
+        original = _entry("Bad Company", artist="Bad Company", duration=280.0)
+
+        assert lyrics.pick_entry([cover, original], "Bad Company - Bad Company", 290) is original
+
     def test_skips_karaoke_and_instrumental_cuts(self):
         results = [_entry("YOASOBI 夜に駆ける(inst)"), _entry("夜に駆ける", duration=275.0)]
 

@@ -12,12 +12,15 @@ const GuideMelody = (() => {
   // than getTime says (measured in Chromium).
   const SONG_LATE_S = 0.03;
   const ATTACK_S = 0.015;
-  const RELEASE_S = 0.05;
+  // A note fades as it is held and rings on a little after, as a piano's does: at one
+  // loudness throughout, short notes sound like beeps.
+  const FADE_S = 0.5;
+  const RELEASE_S = 0.2;
   // Too little of a note left to begin it.
   const SCRAP_S = 0.08;
   // The melody at its loudest, beside a song at full volume.
   const FULL_GAIN = 0.35;
-  // A flute-like tone: the strength of each harmonic.
+  // A soft tone: the strength of each harmonic.
   const HARMONICS = [0, 1, 0.25, 0.12, 0.04];
 
   let video = null;
@@ -60,11 +63,12 @@ const GuideMelody = (() => {
     oscillator.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
     envelope.gain.setValueAtTime(0, from);
     envelope.gain.linearRampToValueAtTime(1, from + ATTACK_S);
-    envelope.gain.setValueAtTime(1, Math.max(from + ATTACK_S, to));
-    envelope.gain.linearRampToValueAtTime(0, Math.max(from + ATTACK_S, to) + RELEASE_S);
+    envelope.gain.setTargetAtTime(0, from + ATTACK_S, FADE_S);
+    const end = Math.max(from + ATTACK_S, to);
+    envelope.gain.setTargetAtTime(0, end, RELEASE_S / 4);
     oscillator.connect(envelope).connect(loudness);
     oscillator.start(from);
-    oscillator.stop(Math.max(from + ATTACK_S, to) + RELEASE_S);
+    oscillator.stop(end + RELEASE_S);
     const note = { oscillator, envelope };
     oscillator.onended = () => { playing = playing.filter((other) => other !== note); };
     playing.push(note);

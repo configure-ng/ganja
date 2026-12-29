@@ -3,6 +3,7 @@
 import json
 import logging
 import time
+from types import SimpleNamespace
 
 import gevent
 import pytest
@@ -14,7 +15,7 @@ from ganja.lib.processing_manager import Part, ProcessingLog, ProcessingManager
 from ganja.lib.processing_problem import Problem
 from ganja.lib.song_server import ServerState, SongServer
 from ganja.pipeline.context import PipelineCancelled
-from ganja.pipeline.stages.results import WrongLyrics
+from ganja.pipeline.stages.results import LyricsMismatch, WrongLyrics
 from ganja.pipeline.workers.protocol import WorkerDied
 
 SONG = "/songs/Fukai Mori - Do As Infinity---abcdefghijk.mp4"
@@ -266,6 +267,18 @@ def test_lyrics_that_fail_leave_the_song_its_published_ones_and_a_chart(tmp_path
     assert room.manager.status(SONG) == "ready" and room.db.get_lyrics(SONG)["mode"] == "on"
     assert [r[0] for r in room.runs] == ["separate", "lyrics", "chart"]
     assert room.manager.progress()["recent"][0]["lyrics"] == "failed"
+
+
+def test_lyrics_that_do_not_match_are_no_error_in_the_log(caplog):
+    def mismatch(ctx):
+        raise LyricsMismatch("only 13 of 32 lines found in the vocals")
+
+    ctx = SimpleNamespace(cancel=SimpleNamespace(check=lambda: None), artifacts={})
+    stage = SimpleNamespace(run=mismatch)
+
+    assert ProcessingManager._run_optional(ctx, [stage], "Lyrics") == "failed"
+    assert [(r.levelname, r.exc_info) for r in caplog.records] == [("WARNING", None)]
+    assert "only 13 of 32 lines" in caplog.text
 
 
 def test_a_song_with_no_words_to_show_fails_and_says_why(tmp_path):

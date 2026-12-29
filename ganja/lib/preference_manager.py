@@ -46,7 +46,7 @@ class PreferenceManager:
         # (the AI add-on), and play without them, or with this much of them
         # (0-1) mixed back in as a guide.
         "guide_vocals": 0.0,
-        "guide_melody": 0.3,
+        "guide_melody": 0.0,
         # Lets lyrics be picked from Genius on the processing page.
         "genius_token": "",
         # Another Ganja that runs the AI models for this one, and the key it wants

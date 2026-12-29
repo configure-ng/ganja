@@ -17,6 +17,7 @@ import logging
 import re
 import tempfile
 import zlib
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -114,18 +115,30 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
     """The entry most likely to be this song.
 
     It must share its title with the query; one sharing the artist too wins,
-    then the one nearest the video's length, then LRCLIB's own order. One with
+    then the one nearest the video's length, then LRCLIB's own order. The title's
+    own words name no artist: some entries have the title in the artist's place. One with
     a few lines in a script the rest is not in, which most cannot sing from,
     gives way to one of nearly the same length without. So does one in romaji to
     one in Japanese, which is what is heard in the vocals and has romaji made for it,
     and a duet's to one that names its singers.
     """
     query_norm = normalize_for_comparison(query)
-    parts = [p for p in re.split(r"\s+-\s+|\s*/\s*|\s+", query_norm) if len(p) >= 2]
 
-    def matches(field: str) -> bool:
+    def matches(field: str, words: str = query_norm) -> bool:
         norm = normalize_for_comparison(field)
-        return bool(norm) and (norm in query_norm or any(p in norm for p in parts))
+        return bool(norm) and (
+            norm in words or any(word in norm for word in words.split() if len(word) >= 2)
+        )
+
+    def matches_artist(entry: dict) -> bool:
+        title_words = Counter(normalize_for_comparison(entry.get("trackName", "")).split())
+        others = []
+        for word in query_norm.split():
+            if title_words[word]:
+                title_words[word] -= 1  # once: "Bad Company" is by Bad Company
+            else:
+                others.append(word)
+        return matches(entry.get("artistName", ""), " ".join(others))
 
     def misfit(entry: dict) -> float:
         lrc = entry.get("syncedLyrics", "")
@@ -144,9 +157,7 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
     ]
     in_japanese = any(japanese.is_japanese(r.get("syncedLyrics", "")) for r in named)
     is_duet = any(map(_names_singers, named))
-    candidates = [
-        (not matches(r.get("artistName", "")), misfit(r), i, r) for i, r in enumerate(named)
-    ]
+    candidates = [(not matches_artist(r), misfit(r), i, r) for i, r in enumerate(named)]
     return min(candidates, key=lambda c: c[:3])[3] if candidates else None
 
 

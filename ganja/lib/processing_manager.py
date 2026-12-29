@@ -51,6 +51,7 @@ from ganja.pipeline.stages.lyric_align import LyricAlignStage, sung_language
 from ganja.pipeline.stages.lyric_source import LyricSourceStage
 from ganja.pipeline.stages.results import (
     FitToSingingStage,
+    LyricsMismatch,
     NoteChartStage,
     SaveLyricsStage,
     WrongLyrics,
@@ -684,6 +685,10 @@ class ProcessingManager:
                 stage.run(ctx)
         except PipelineCancelled:
             raise
+        except LyricsMismatch as e:  # expected of some lyrics, and there are others to try
+            logging.warning(f"{label}: {e}")
+            ctx.artifacts["failure"] = e
+            return "failed"
         except Exception as e:
             logging.exception(f"{label}: failed")
             ctx.artifacts["failure"] = e

@@ -177,7 +177,7 @@ The audio settings under the playback controls on the home page change how the s
 - **Change key** shifts it by up to an octave, at once as the song plays. (With Safari on the TV, or a TV on another computer than Ganja without HTTPS, the song starts over.) For a song with a note chart you also see the lowest and highest notes of its melody in that key, and once a singer has been scored, the key that suits the notes they have sung before. The key is remembered per singer and song.
 - **Tempo** plays it at 70% to 130% speed without changing its key or starting over. Lyrics, notes and scores keep up. The next song is back at its own tempo.
 - **Guide vocals**, for songs made karaoke tracks, brings the original singer back quietly or loudly to sing along to, at once as the song plays (with Safari on the TV, the song starts over). The choice stays for the songs after it.
-- **Guide melody**, for songs with a note chart, plays the tune to sing along with the song, as loud as you set it.
+- **Guide melody**, for songs with a note chart, plays the tune to sing along with the song, as loud as you set it. It is off until you turn it up.
 - **Echo** is added to the singers' voices, and only what you hear: scores are judged without it. On macOS and Windows it is added by Ganja itself; on Linux by PipeWire, and without PipeWire there is none.
 
 While a song plays, anyone in the room can send applause and other **cheers** to the TV from the home page.
