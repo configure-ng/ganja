@@ -4,7 +4,7 @@ import csv
 import io
 
 import flask_babel
-from flask import Response, jsonify
+from flask import Response, jsonify, send_file
 from flask_smorest import Blueprint
 from marshmallow import Schema, ValidationError, fields, validate, validates_schema
 
@@ -191,6 +191,7 @@ def get_plays(query):
     for play in plays:
         play["starred"] = play.get("file_path") in favourites
         play["score_details"] = describe_mics(play["score_details"])
+        play["has_recording"] = k.recordings.path(play["id"]) is not None
     total = k.play_history.count_plays(session, **scope)
     return jsonify({"plays": plays, "total": total})
 
@@ -202,6 +203,28 @@ def delete_play(play_id):
     if not k.play_history.delete_play(play_id):
         return jsonify({"success": False, "error": _("Play not found")}), 404
     return jsonify({"success": True})
+
+
+# Whoever sang may keep it, not only the host: they are gone by the next song.
+@sessions_api_bp.route(
+    f"/api/history/plays/<int(max={_MAX_ID}):play_id>/recording", methods=["POST"]
+)
+@public
+def save_recording(play_id):
+    """Save the recording of the song just sung, once mixed."""
+    if not get_karaoke_instance().recordings.save(play_id):
+        return jsonify({"success": False, "error": _("The recording could not be saved")}), 409
+    return jsonify({"success": True})
+
+
+@sessions_api_bp.route(f"/api/history/plays/<int(max={_MAX_ID}):play_id>/recording")
+@public
+def get_recording(play_id):
+    """A play's saved recording, to listen to or keep."""
+    path = get_karaoke_instance().recordings.path(play_id)
+    if path is None:
+        return jsonify({"success": False, "error": _("Recording not found")}), 404
+    return send_file(path, mimetype="audio/mp4", conditional=True)
 
 
 @sessions_api_bp.route("/api/history/sessions")

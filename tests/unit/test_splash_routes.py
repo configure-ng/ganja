@@ -151,6 +151,9 @@ class TestScoreEndpoint:
             ],
             "combined": 73,
         }
+        k.score_keeper.report.return_value = None
+        k.playing_key.return_value = None
+        k.recordings.offer.return_value = None
         k.play_history.best_score_to_beat.return_value = {"score": 70, "performer": "Alice"}
         mock_get_instance.return_value = k
 
@@ -164,7 +167,38 @@ class TestScoreEndpoint:
             ],
             "combined": 73,
             "record": "New high score for this song!",
+            "can_save": False,
+            "song": None,
         }
+
+    @patch("ganja.routes.splash.get_karaoke_instance")
+    def test_a_song_with_a_chart_comes_with_how_each_part_was_sung(self, mock_get_instance, client):
+        details = {"pitch": 90, "stability": 80, "long_notes": 70, "vibrato": 65}
+        details |= {"expression": 50, "vibratos": 4, "scoops": 3, "low": 48, "high": 69}
+        sung = {"number": 1, "sections": [90], "hits": [90], "line": [[1.0, 60.0]], "lean": 0.0}
+        k = mock_get_instance.return_value
+        k.score_keeper.result.return_value = {
+            "mics": [{"number": 1, "score": 88, "details": details}],
+            "combined": None,
+        }
+        k.score_keeper.report.return_value = {
+            "sections": [[1.0, 2.0]],
+            "notes": [[1.0, 1.0, 60]],
+            "mics": [sung],
+        }
+        k.playing_key.return_value = {"low": 48, "high": 69, "better": -2}
+        k.play_history.best_score_to_beat.return_value = None
+        k.play_history.current_play_id = 7
+
+        result = client.get("/api/splash/score?playback_id=PB1").get_json()
+
+        k.recordings.finish.assert_called_once_with(7)
+        assert result["can_save"] is True
+        assert result["song"] == {"sections": [[1.0, 2.0]], "notes": [[1.0, 1.0, 60]]}
+        (mic,) = result["mics"]
+        assert (mic["sections"], mic["hits"], mic["line"]) == ([90], [90], [[1.0, 60.0]])
+        assert "The song: C3 - A4" in mic["facts"]
+        assert mic["advice"][-1] == "Next time try the key at -2: it suits your range."
 
     @patch("ganja.routes.splash.get_karaoke_instance")
     def test_null_when_there_is_nothing_to_score(self, mock_get_instance, client):

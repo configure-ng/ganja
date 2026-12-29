@@ -46,6 +46,9 @@ EXPECTED_PUBLIC_ENDPOINTS = {
     "sessions.history",
     "sessions.rankings",
     "sessions_api.get_plays",
+    # Whoever sang may keep it and hear it, not only the host.
+    "sessions_api.get_recording",
+    "sessions_api.save_recording",
     "settings.settings",
     "singers_api.rename_singer",
     "singers_api.set_favourite",

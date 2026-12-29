@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from ganja.lib.events import EventSystem
 from ganja.lib.karaoke_database import KaraokeDatabase
@@ -406,7 +406,7 @@ class PlayHistoryManager:
         cursor = self.db.execute("DELETE FROM sessions WHERE uuid = ?", (session_uuid,))
         if cursor.rowcount == 0:
             return False
-        self._forget_deleted_play()
+        self._after_deleting()
         # Deleting the active session leaves none active, so the name on display
         # has to come down.
         self._announce_session_change()
@@ -493,10 +493,11 @@ class PlayHistoryManager:
                 self._current_play_id,
             ),
         )
-        self._current_play_id = None
+        play_id, self._current_play_id = self._current_play_id, None
         self._current_song_id = None
         self._current_performer = None
         self.events.emit("play_logged")
+        self.events.emit("play_finished", play_id)
 
     def rename_current_performer(self, old_name: str, new_name: str) -> None:
         """Point the in-flight play's performer marker at a renamed singer.
@@ -508,6 +509,22 @@ class PlayHistoryManager:
         """
         if self._current_performer and self._current_performer.lower() == old_name.lower():
             self._current_performer = new_name
+
+    @property
+    def current_play_id(self) -> int | None:
+        """The play still in flight, or None when nothing is playing."""
+        return self._current_play_id
+
+    def on_record(self, play_ids: Collection[int]) -> set[int]:
+        """Which of these plays are still in the log."""
+        marks = ",".join("?" * len(play_ids))
+        rows = self.db.query(f"SELECT id FROM plays WHERE id IN ({marks})", tuple(play_ids))
+        return {row["id"] for row in rows}
+
+    def _after_deleting(self) -> None:
+        """Let go of what belonged to plays just deleted, here and elsewhere."""
+        self._forget_deleted_play()
+        self.events.emit("plays_deleted")
 
     def _forget_deleted_play(self) -> None:
         """Drop the in-flight bookkeeping when a reset has taken its row away.
@@ -808,7 +825,7 @@ class PlayHistoryManager:
     def delete_play(self, play_id: int) -> bool:
         """Delete a single play from the log."""
         cursor = self.db.execute("DELETE FROM plays WHERE id = ?", (play_id,))
-        self._forget_deleted_play()
+        self._after_deleting()
         return cursor.rowcount > 0
 
     def clear_session_plays(self, session_uuid: str) -> bool:
@@ -823,7 +840,7 @@ class PlayHistoryManager:
             "DELETE FROM plays WHERE session_id = (SELECT id FROM sessions WHERE uuid = ?)",
             (session_uuid,),
         )
-        self._forget_deleted_play()
+        self._after_deleting()
         return True
 
     def clear_singer_plays(self, singer_id: int) -> None:
@@ -837,7 +854,7 @@ class PlayHistoryManager:
         transpose restart does not try to reuse a row that is now gone.
         """
         self.db.execute("DELETE FROM plays WHERE singer_id = ?", (singer_id,))
-        self._forget_deleted_play()
+        self._after_deleting()
 
     def clear_all_history(self) -> None:
         """Delete every session and every play.
@@ -848,7 +865,7 @@ class PlayHistoryManager:
         """
         # Plays cascade from sessions, and a play cannot exist without one.
         self.db.execute("DELETE FROM sessions")
-        self._forget_deleted_play()
+        self._after_deleting()
         self._announce_session_change()
 
     def export_plays(self, session_uuid: str) -> list[dict]:

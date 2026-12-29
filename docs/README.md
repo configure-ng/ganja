@@ -162,7 +162,11 @@ The scoring cannot tell the melody from a harmony line that fits the music, so i
 
 The score screen also shows how the song was sung: pitch, stability (how steadily notes are held), long notes (how fully they are sustained; for songs with a note chart), vibrato and expression (soft against loud), each from 0 to 100, with the vibratos and scoops counted and the lowest and highest note sung. Stability, vibrato and expression can add up to 6 points for a singer who is in tune.
 
-Scores are kept: the score screen tells you the record to beat on the song, **Play History** shows each performance's score (its menu has the breakdown), and **Rankings** lists the top scores, for one session or for all time.
+For a song with a note chart the TV fills in more. As you sing, a figure over the note guide says how well you hit the notes of this part of the song, with a block for each part before it. The score screen then shows the whole song: every note coloured by how well it was hit, the line you sang over them, a match for each part, and advice on what to work on.
+
+While the score is up, and until the next song someone sings is over, the home page offers to **save your recording**: the music with the voices, mixed into one file. Anyone in the room can save it, and play or download it from **Play History**. What is not saved is thrown away, and deleting the entry from the history deletes its recording.
+
+Scores are kept: the score screen tells you the record to beat on the song, **Play History** shows each performance's score (its menu has the breakdown and the recording, if one was saved), and **Rankings** lists the top scores, for one session or for all time.
 
 Linux needs `pactl`, which works with both PulseAudio and PipeWire. The installer adds it (`pulseaudio-utils` on Debian/Ubuntu/Raspberry Pi OS, `libpulse` on Arch). On macOS, mic passthrough is opt-in: run `ganja --enable-mic-passthrough`.
 
@@ -170,9 +174,11 @@ Linux needs `pactl`, which works with both PulseAudio and PipeWire. The installe
 
 The audio settings under the playback controls on the home page change how the song playing now sounds:
 
-- **Change key** shifts it by up to an octave, starting it over. For a song with a note chart you also see the lowest and highest notes of its melody in that key, and once a singer has been scored, the key that suits the notes they have sung before. The key is remembered per singer and song.
+- **Change key** shifts it by up to an octave, at once as the song plays. (With Safari on the TV, or a TV on another computer than Ganja without HTTPS, the song starts over.) For a song with a note chart you also see the lowest and highest notes of its melody in that key, and once a singer has been scored, the key that suits the notes they have sung before. The key is remembered per singer and song.
 - **Tempo** plays it at 70% to 130% speed without changing its key or starting over. Lyrics, notes and scores keep up. The next song is back at its own tempo.
 - **Guide vocals**, for songs made karaoke tracks, brings the original singer back quietly or loudly to sing along to, at once as the song plays (with Safari on the TV, the song starts over). The choice stays for the songs after it.
+- **Guide melody**, for songs with a note chart, plays the tune to sing along with the song, as loud as you set it.
+- **Echo** is added to the singers' voices, and only what you hear: scores are judged without it. On macOS and Windows it is added by Ganja itself; on Linux by PipeWire, and without PipeWire there is none.
 
 While a song plays, anyone in the room can send applause and other **cheers** to the TV from the home page.
 

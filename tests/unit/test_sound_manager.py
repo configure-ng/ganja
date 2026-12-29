@@ -450,7 +450,7 @@ def test_capture_records_a_pactl_mic_from_its_loopback_source(capturing, monkeyp
             "--device=yeti.echo-cancel",
             "--raw",
             "--format=s16le",
-            "--rate=16000",
+            "--rate=48000",
             "--channels=1",
             "--latency-msec=10",
         ]

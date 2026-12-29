@@ -4,7 +4,7 @@ import pytest
 from flask import Flask
 from flask_babel import Babel
 
-from ganja.lib.score_text import describe_mics, describe_record, note_name
+from ganja.lib.score_text import advise, describe_mics, describe_record, note_name
 
 DETAILS = {
     "pitch": 90,
@@ -60,3 +60,43 @@ def test_a_score_is_held_against_the_best_on_the_song():
 
 def test_notes_are_named_with_c4_as_middle_c():
     assert (note_name(60), note_name(70)) == ("C4", "A#4")
+
+
+def _sung(sections, lean=0.0):
+    return {"sections": sections, "lean": lean}
+
+
+def test_advice_praises_the_best_and_works_on_the_worst():
+    assert advise(DETAILS, None, [], None) == [
+        "You hit the notes well.",
+        "Sing the quiet parts softer and the big ones louder.",
+    ]
+
+
+@pytest.mark.parametrize(
+    "lean, tip",
+    [
+        (0.3, "You sing a little above the notes: aim lower."),
+        (-0.3, "You sing a little below the notes: aim higher."),
+        (0.0, "Follow the note bars, with the guide melody turned up."),
+    ],
+)
+def test_missed_notes_come_first_whatever_else_was_worse(lean, tip):
+    details = {**DETAILS, "pitch": 55, "expression": 10}
+
+    assert tip in advise(details, _sung([], lean), [], None)
+
+
+def test_advice_names_the_best_and_the_worst_part_of_the_song():
+    sections = [[5.0, 20.0], [65.0, 80.0], [90.0, 100.0]]
+
+    advice = advise(DETAILS, _sung([60, 95, None]), sections, None)
+    assert not any(line.startswith("Best part") for line in advice)  # too few to tell apart
+
+    advice = advise(DETAILS, _sung([60, 95, 80]), sections, None)
+    assert advice[-2:] == ["Best part: 1:05 - 1:20", "To practise: 0:05 - 0:20"]
+
+
+def test_a_key_that_suits_the_singer_is_advised():
+    assert advise(DETAILS, None, [], 3)[-1].startswith("Next time try the key at +3")
+    assert advise(DETAILS, None, [], 0)[-1].startswith("Next time try the original key")

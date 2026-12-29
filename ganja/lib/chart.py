@@ -103,6 +103,14 @@ class MelodyIndex:
             return i
         return None
 
+    def nearest_pitch(self, position: float) -> float:
+        """The pitch of the note sounding at position, or the nearest in time."""
+        i = int(np.searchsorted(self._starts, position, side="right"))
+        near = [j for j in (i - 1, i) if 0 <= j < len(self)]
+        return self.pitch(
+            min(near, key=lambda j: max(self._starts[j] - position, position - self._ends[j]))
+        )
+
     def start(self, i: int) -> float:
         return float(self._starts[i])
 

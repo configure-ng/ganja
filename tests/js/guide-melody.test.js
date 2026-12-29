@@ -53,7 +53,7 @@ describe("GuideMelody", () => {
     }
   };
   // Less how late the song itself is heard.
-  const started = () => context.notes.map((note) => note.start.mock.lastCall[0] - 0.07);
+  const started = () => context.notes.map((note) => note.start.mock.lastCall[0] - 0.03);
 
   beforeEach(() => {
     vi.useFakeTimers();

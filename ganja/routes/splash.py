@@ -14,7 +14,12 @@ from ganja.lib.current_app import get_karaoke_instance, get_site_name
 from ganja.lib.ffmpeg import APART_VOCALS_LEVEL
 from ganja.lib.play_history_manager import overall
 from ganja.lib.raspi_wifi_config import get_raspi_wifi_text
-from ganja.lib.score_text import describe_mics, describe_record
+from ganja.lib.score_text import (
+    advise,
+    describe_mics,
+    describe_record,
+    describe_song_range,
+)
 
 _ = flask_babel.gettext
 
@@ -75,16 +80,38 @@ def get_score_phrases():
 @splash_bp.route("/api/splash/score")
 @public
 def get_score():
-    """Singing scores for the song that just ended, or null to skip the score screen."""
+    """Singing scores for the song that just ended, or null to skip the score screen.
+
+    With a note chart, `song` has its sections and notes, and each mic how well it
+    sang them.
+    """
     k = get_karaoke_instance()
     result = k.score_keeper.result(request.args.get("playback_id"))
     if result is None:
         return jsonify(None)
+    # Offered from now on, while the score is still up and the singers together.
+    k.recordings.finish(k.play_history.current_play_id)
+    report = k.score_keeper.report()
+    key = k.playing_key()
+    sections = report["sections"] if report else []
+    mics = describe_mics(result["mics"])
+    for i, (mic, scored) in enumerate(zip(mics, result["mics"])):
+        sung = report["mics"][i] if report else None
+        if scored["details"]:
+            # Which singer a duet's mic had is not known, so neither is their range.
+            better_key = key["better"] if key and len(mics) == 1 else None
+            mic["advice"] = advise(scored["details"], sung, sections, better_key)
+            if key:
+                mic["facts"].append(describe_song_range(key["low"], key["high"]))
+        if sung:
+            mic.update({field: sung[field] for field in ("sections", "hits", "line")})
     return jsonify(
         {
-            "mics": describe_mics(result["mics"]),
+            "mics": mics,
             "combined": result["combined"],
             "record": describe_record(overall(result), k.play_history.best_score_to_beat()),
+            "can_save": k.recordings.offer() is not None,
+            "song": {"sections": sections, "notes": report["notes"]} if report else None,
         }
     )
 

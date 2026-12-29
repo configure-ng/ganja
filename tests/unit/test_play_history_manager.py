@@ -1602,3 +1602,32 @@ class TestScores:
         sing("Bob", 90, 45, 60)
 
         assert history.get_vocal_range("alice") == (50, 69)
+
+
+class TestEventsForRecordings:
+    """What the recordings of singing go by (recordings.py)."""
+
+    def test_a_finished_play_is_named(self, history, events):
+        finished = []
+        events.on("play_finished", finished.append)
+        history.record_play(None, None, "Alice", "Song")
+        play_id = history.current_play_id
+
+        events.emit("song_ended", "transpose")
+        assert finished == []
+        history.record_play(None, None, "Alice", "Song")
+        events.emit("song_ended", "complete")
+
+        assert finished == [play_id]
+
+    def test_deleted_plays_are_off_the_record(self, history, events, sing):
+        deleted = []
+        events.on("plays_deleted", lambda: deleted.append(True))
+        sing(None, None, "Alice", "One")
+        sing(None, None, "Alice", "Two")
+        first, second = sorted(play["id"] for play in history.get_plays())
+
+        history.delete_play(first)
+
+        assert deleted and history.on_record([first, second]) == {second}
+        assert history.on_record([]) == set()

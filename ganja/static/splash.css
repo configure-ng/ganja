@@ -194,6 +194,63 @@ video {
   --note-mic-4: #ff9d57;
 }
 
+/* Beside the note lane's map: a row per mic, of a block per section of the song. */
+#section-match {
+  position: absolute;
+  top: 8vh;
+  left: 2vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.6vh;
+  width: 29vw;
+  height: 8vh;
+  pointer-events: none;
+}
+.match-mic {
+  display: flex;
+  align-items: center;
+  gap: 1vh;
+  height: 3.6vh;
+  font: 750 3vh/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+.match-mic strong {
+  min-width: 3em;
+  text-align: right;
+}
+.match-name {
+  color: var(--muted);
+}
+.match-blocks {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  gap: 0.4vh;
+  height: 100%;
+}
+.match-blocks > i {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  max-width: 3vh;
+  border-radius: 0.4vh;
+  background: rgb(255 255 255 / 0.14);
+}
+.match-blocks b {
+  flex: 1;
+  border-radius: 0.4vh;
+}
+.is-good {
+  background: var(--success);
+}
+.is-fair {
+  background: var(--accent);
+}
+.is-poor {
+  background: var(--danger);
+}
+
 /* ===================================
    LYRICS
    =================================== */
@@ -441,6 +498,7 @@ video {
 #score-content {
   display: flex;
   flex-direction: column;
+  gap: 1.5vh;
   align-items: center;
   justify-content: center;
   height: 100%;
@@ -451,7 +509,7 @@ video {
 }
 #score-number-text {
   color: var(--accent);
-  font: 800 25vh/1.05 var(--font-display);
+  font: 800 18vh/1.05 var(--font-display);
   /* Digits of one width, so the drum roll does not shake. */
   font-variant-numeric: tabular-nums;
 }
@@ -466,24 +524,100 @@ video {
   color: var(--accent);
   font-size: 3vh;
 }
-#score-mics {
+#score-save-text {
+  color: var(--muted);
+  font-size: 2.4vh;
+}
+#score-mics,
+#score-advice {
   display: flex;
   justify-content: center;
-  gap: 3vh;
-  min-height: 34vh;
-  margin-top: 2.5vh;
+  gap: 2vh;
   font-size: 2.6vh;
 }
-.score-mic {
+#score-mics {
+  min-height: 24vh;
+  margin-top: 1.5vh;
+}
+.score-mic,
+.score-advice {
   align-self: flex-start;
   width: 62vh;
   padding: 2vh 3vh;
   border-radius: 2.4vh;
   background: rgb(8 5 14 / 0.55);
 }
-.score-mic > p {
-  margin-top: 1vh;
+.score-advice {
+  text-align: left;
+}
+.score-advice ul {
+  padding: 0;
+  list-style: none;
+}
+.score-advice > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5em;
+  margin-top: 0.4em;
   color: var(--muted);
+}
+/* With the song to look over, the score to its left and the advice below it. It
+   fills the screen, so the screen's own scale is left out. */
+#score-content.has-song {
+  display: grid;
+  grid-template: minmax(0, 1fr) / 50vh minmax(0, 1fr);
+  gap: 3vh;
+  align-items: center;
+  padding: 3vh;
+  transform: none !important;
+}
+.has-song #score-number-text {
+  font-size: 20vh;
+}
+.has-song #score-review-text {
+  font-size: 3.4vh;
+}
+.has-song #score-mics {
+  flex-direction: column;
+}
+.has-song .score-mic {
+  width: 100%;
+  padding: 1.6vh 2.4vh;
+  font-size: 2.3vh;
+}
+.has-song #score-details {
+  display: flex;
+  flex-direction: column;
+  gap: 2vh;
+  height: 100%;
+  min-width: 0;
+}
+.has-song #score-song {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1vh;
+  min-height: 0;
+  padding: 1.6vh 2vh;
+  border-radius: 2.4vh;
+  background: rgb(8 5 14 / 0.55);
+}
+.score-sung {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 1vh;
+  min-height: 0;
+}
+.score-graph {
+  position: static;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.has-song .score-advice {
+  flex: 1;
+  align-self: stretch;
+  width: auto;
 }
 .score-quality {
   display: grid;

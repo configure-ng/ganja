@@ -315,6 +315,8 @@ class MockKaraoke:
         self.lyrics_manager.state.return_value = None
         self.chart_manager = MagicMock()
         self.processing_manager = MagicMock()
+        self.recordings = MagicMock()
+        self.recordings.offer.return_value = None
         self.workers = MagicMock()
         self.chart_manager.status.return_value = None
         self.chart_manager.available = False

@@ -118,17 +118,18 @@ describe("SongMix", () => {
     expect(out.outputs).toEqual([["key-shift", 0, 0]]);
     expect(shifter.outputs).toEqual([["speakers", 0, 0]]);
     await vi.waitFor(() => expect(shifter.port.postMessage).toHaveBeenLastCalledWith(2));
-    expect(mix.delay()).toBeGreaterThan(0);
+    const shifted = mix.delay();
 
     mix.update({}, { ...song(true, 0.2), now_playing_key_shift: 0 });
     await vi.waitFor(() => expect(shifter.port.postMessage).toHaveBeenLastCalledWith(1));
-    expect(mix.delay()).toBe(0);
+    expect(mix.delay()).toBeLessThan(shifted);
     expect(contexts[0].audioWorklet.addModule).toHaveBeenCalledTimes(1);
   });
 
   it("gives sound beside the song its way out, taking the song along if it can", () => {
     const context = mix.openBeside({}, false);
     expect(context.source).toBeUndefined();
+    expect(mix.delay()).toBe(0);
     expect(mix.openBeside({}, true)).toBe(context);
     expect(context.source.outputs).toEqual([["out", 0, 0]]);
   });

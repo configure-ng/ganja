@@ -5,7 +5,10 @@ from unittest.mock import MagicMock, patch
 from ganja.lib.ffmpeg import (
     AudioTracks,
     KaraokeVersion,
+    RecordedVoice,
+    Stretch,
     build_ffmpeg_cmd,
+    build_recording_cmd,
     get_ffmpeg_version,
     get_media_duration,
     is_ffmpeg_installed,
@@ -275,3 +278,17 @@ class TestSupportsHardwareH264EncodingIndexError:
         with patch("platform.machine", return_value="aarch64"):
             with patch("subprocess.run", side_effect=IndexError):
                 assert supports_hardware_h264_encoding() is False
+
+
+def test_a_recording_mixes_each_stretch_of_the_song_with_the_voices():
+    stretches = [Stretch(0, 10, 1.0, 0), Stretch(10, 20, 0.8, 12)]
+    voices = [RecordedVoice("/tmp/0.s16", 48000, 2.0)]
+
+    command = build_recording_cmd("/songs/a.mp4", None, stretches, voices, 0, "/r/1.m4a").compile()
+
+    graph = command[command.index("-filter_complex") + 1]
+    # The part sung as recorded is left alone; the other is stretched, to its length.
+    assert graph.count("rubberband") == 1
+    assert "pitch=2.0:tempo=0.8" in graph
+    assert "atrim=duration=10.0" in graph and "atrim=duration=12.5" in graph
+    assert "volume=2.0" in graph and "concat=a=1:n=2:v=0" in graph

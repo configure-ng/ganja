@@ -151,6 +151,16 @@
 	// The same for a change of key.
 	var transposeLive = false;
 
+	// The song just sung, whose recording can be kept until the next is over.
+	function renderRecordingOffer(recording) {
+		$("#recording-offer").toggle(!!recording);
+		if (!recording) return;
+		$("#recording-song").text(recording.title);
+		$("#save-recording").data("play", recording.play_id).toggle(!recording.saved);
+		$("#recording-saved").toggle(recording.saved);
+		$("#recording-unsaved").toggle(!recording.saved);
+	}
+
 	// The playing song's key and tempo, and what guides its singer.
 	function renderPerformanceControls(np) {
 		var percent = Math.round((np.now_playing_tempo || 1) * 100);
@@ -325,6 +335,7 @@
 		showKeyAdvice();
 		if (playing) renderPerformanceControls(np);
 		$("#cheer-control").toggle(playing);
+		renderRecordingOffer(np.recording);
 
 		// set the volume slider to the current volume
 		if (np.volume != volume) {
@@ -448,6 +459,17 @@
 
 		$(".js-cheer").click(function () {
 			$.post(window.ganjaConfig.basePath + "/api/cheer/" + $(this).data("cheer"));
+		});
+
+		$("#save-recording").click(function () {
+			var $button = $(this).addClass("is-loading").prop("disabled", true);
+			var url = "{{ url_for('sessions_api.get_plays') }}/" + $button.data("play") + "/recording";
+			$.post(url).fail(function () {
+				// {# MSG: Shown when saving the recording of someone's singing went wrong. #}
+				showNotification({{ _('The recording could not be saved') | tojson }}, "is-danger");
+			}).always(function () {
+				$button.removeClass("is-loading").prop("disabled", false);
+			});
 		});
 
 		$("#volume-slider").on(
@@ -810,6 +832,22 @@
 		{{ advanced_panel(prefix="pending-") }}
 	</div>
 	{% endif %}
+</section>
+
+{# Everyone's: whoever sang the last song may keep it. #}
+<section id="recording-offer" class="card" style="display: none">
+	{# MSG: Title of the card offering to save the recording of the song just sung. #}
+	<h2>{% trans %}Your recording{% endtrans %}</h2>
+	<p id="recording-song" class="row-title"></p>
+	{# MSG: Says how long the recording of the song just sung can still be saved. #}
+	<p id="recording-unsaved" class="hint">{% trans %}Thrown away when the next song ends, unless you save it.{% endtrans %}</p>
+	<button id="save-recording" class="button is-primary">
+		<span class="icon"><i class="ph ph-floppy-disk"></i></span>
+		{# MSG: Button that saves the recording of the song just sung. #}
+		<span>{% trans %}Save recording{% endtrans %}</span>
+	</button>
+	{# MSG: Link to the play history, where the recording just saved can be played. #}
+	<a id="recording-saved" href="{{ url_for('sessions.history') }}">{% trans %}Saved. Listen to it in History{% endtrans %}</a>
 </section>
 
 {# Everyone's: cheers for whoever is singing, floating up the TV. #}

@@ -8,9 +8,9 @@ const GuideMelody = (() => {
   const AHEAD_S = 0.25;
   // A song further than this from where it was going was moved: play from there.
   const JUMP_S = 0.15;
-  // The song's sound comes this long after the player's clock says (measured in
-  // Chromium); notes wait for it.
-  const SONG_LATE_S = 0.07;
+  // A sound made here and now is heard with what the song is this much further on
+  // than getTime says (measured in Chromium).
+  const SONG_LATE_S = 0.03;
   const ATTACK_S = 0.015;
   const RELEASE_S = 0.05;
   // Too little of a note left to begin it.

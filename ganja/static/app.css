@@ -1894,6 +1894,17 @@ th.is-sorted {
   border-radius: var(--radius-small);
   background: var(--raised);
 }
+#save-recording {
+  margin-top: 12px;
+}
+#play-recording:not(:empty) {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+#play-recording audio {
+  width: 100%;
+}
 .play-quality {
   display: grid;
   grid-template-columns: 7em 1fr 2em;

@@ -118,11 +118,30 @@ class TestPublicPlayLog:
             {"id": 1, "song": "A Song", "score": None, "score_details": []}
         ]
         karaoke.play_history.count_plays.return_value = 1
+        karaoke.recordings.path.return_value = "/data/recordings/1.m4a"
 
         response = client.get("/api/history/plays")
 
         assert response.status_code == 200
-        assert json.loads(response.data)["plays"][0]["song"] == "A Song"
+        play = json.loads(response.data)["plays"][0]
+        assert play["song"] == "A Song" and play["has_recording"]
+
+    def test_guests_can_save_and_hear_a_recording(self, client, karaoke, tmp_path):
+        path = tmp_path / "7.m4a"
+        path.write_bytes(b"sound")
+        karaoke.recordings.save.return_value = True
+        karaoke.recordings.path.return_value = str(path)
+
+        assert client.post("/api/history/plays/7/recording").status_code == 200
+        karaoke.recordings.save.assert_called_once_with(7)
+        assert client.get("/api/history/plays/7/recording").data == b"sound"
+
+    def test_a_recording_that_is_not_there(self, client, karaoke):
+        karaoke.recordings.save.return_value = False
+        karaoke.recordings.path.return_value = None
+
+        assert client.post("/api/history/plays/7/recording").status_code == 409
+        assert client.get("/api/history/plays/7/recording").status_code == 404
 
     @pytest.mark.parametrize("path", ["/history", "/rankings"])
     def test_guests_can_open_the_reporting_pages(self, client, karaoke_page, path):

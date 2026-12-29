@@ -32,6 +32,8 @@
 	var nowPlayingPng = "{{ url_for('static', filename='images/now-playing.png') }}";
 	// How each play on the page was sung, by its id, for the options modal.
 	var playScores = {};
+	// The plays whose singing was saved as a recording.
+	var recordedPlays = {};
 	// null until the first read, treated as playing so the log does not flash.
 	var livePlayback = null;
 
@@ -175,8 +177,10 @@
 				$body.html($("<tr>").append($("<td>").attr("colspan", 5).text(historyText.noPlays)));
 			} else {
 				playScores = {};
+				recordedPlays = {};
 				var rows = data.plays.map(function (play) {
 					playScores[play.id] = play.score_details;
+					recordedPlays[play.id] = play.has_recording;
 					// file_path is the song's place in the library today, and is null
 					// once it has been deleted. Carried on the button so the modal can
 					// offer the song back to the queue, or say that it is gone.
@@ -229,6 +233,7 @@
 		$("#opt-song-gone").toggle(!path);
 		window.setFavouriteItem(starred, $("#opt-favourite-play"));
 		$("#play-score").empty().append((playScores[$btn.data("id")] || []).map(renderMicScore));
+		$("#play-recording").empty().append(recordedPlays[$btn.data("id")] ? renderRecording($btn.data("id")) : "");
 		$playModal.addClass("is-active");
 	}
 
@@ -247,8 +252,19 @@
 		return $mic;
 	}
 
+	function renderRecording(id) {
+		var url = "{{ url_for('sessions_api.get_plays') }}/" + id + "/recording";
+		return [
+			$("<audio>").attr({ controls: true, preload: "none", src: url }),
+			// {# MSG: Link that downloads the recording of someone's singing. #}
+			$("<a>").attr({ href: url, download: "" }).text({{ _('Download the recording') | tojson }})
+		];
+	}
+
 	function closePlayOptions() {
 		$playModal.removeClass("is-active");
+		// Not heard on with its player out of sight.
+		$("#play-recording").find("audio").trigger("pause");
 	}
 
 	function deletePlay(id) {
@@ -449,6 +465,7 @@
 		</header>
 		<section class="modal-card-body">
 			<div id="play-score"></div>
+			<div id="play-recording"></div>
 			<a id="opt-add-queue" class="menu-item is-main" href="#" data-action="queue">
 				<span class="icon"><i class="ph ph-plus-circle"></i></span>
 				{# MSG: Menu item which adds the song from this play log entry to the queue. #}

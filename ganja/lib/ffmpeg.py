@@ -104,6 +104,74 @@ def _place_apart(music: Any, vocals: Any) -> Any:
     return pairs.filter("pan", "5.1|FL<c0|FR<c1|BL<c2|BR<c3")
 
 
+@dataclass
+class Stretch:
+    """A part of a song sung at one tempo and in one key, in seconds of the song."""
+
+    start: float
+    end: float
+    tempo: float
+    key: int
+
+    @property
+    def duration(self) -> float:
+        """How long it took to play."""
+        return (self.end - self.start) / self.tempo
+
+
+@dataclass
+class RecordedVoice:
+    """What a mic heard, as raw mono int16 samples, and how far to turn it up."""
+
+    path: str
+    samplerate: int
+    gain: float
+
+
+# How loud the music is under the voices of a recording, once normalized.
+_RECORDING_MUSIC_VOLUME = 0.7
+
+
+def build_recording_cmd(
+    song_path: str,
+    stems: Stems | None,
+    stretches: list[Stretch],
+    voices: list[RecordedVoice],
+    avsync: float,
+    output_path: str,
+) -> Any:
+    """The command that mixes a performance: the song's music, played as it was in
+    each stretch, and the voices, which are as long as all the stretches together."""
+    source = _mix_stems(AudioTracks(stems)) if stems else ffmpeg.input(song_path)["a:0"]
+    music = _shift(source, 0, avsync).filter("loudnorm", i=-16, tp=-1.5, lra=11)
+    music = music.filter("aformat", sample_rates=48000, channel_layouts="stereo")
+    copies = music.filter_multi_output("asplit", len(stretches))
+    played = []
+    for i, stretch in enumerate(stretches):
+        part = copies[i].filter("atrim", start=stretch.start, end=stretch.end)
+        part = part.filter("asetpts", "PTS-STARTPTS")
+        if stretch.tempo != 1 or stretch.key != 0:
+            pitch = 2 ** (stretch.key / 12)
+            part = part.filter("rubberband", tempo=stretch.tempo, pitch=pitch)
+        # Held to its length, or every part after it would come early or late.
+        part = part.filter("apad").filter("atrim", duration=stretch.duration)
+        played.append(part)
+    parts = [
+        ffmpeg.concat(*played, v=0, a=1).filter("volume", _RECORDING_MUSIC_VOLUME),
+        *(
+            ffmpeg.input(voice.path, f="s16le", ar=voice.samplerate, ac=1)
+            .filter("volume", voice.gain)
+            .filter("aformat", sample_rates=48000, channel_layouts="stereo")
+            for voice in voices
+        ),
+    ]
+    mixed = ffmpeg.filter(parts, "amix", inputs=len(parts), duration="first", normalize=0)
+    mixed = mixed.filter("alimiter", limit=0.9, level="disabled")
+    return ffmpeg.output(
+        mixed, output_path, acodec="aac", audio_bitrate="192k", movflags="+faststart", f="ipod"
+    )
+
+
 def build_ffmpeg_cmd(
     fr: FileResolver,
     semitones: int = 0,

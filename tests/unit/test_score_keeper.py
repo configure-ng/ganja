@@ -66,6 +66,8 @@ class _Song:
         self.state = PlaybackState("PB1", "/songs/song.mp4", semitones, None, False)
         self.captures = []
         self.pitches = []
+        self.matches = []
+        self.heard = []
         self.keeper = ScoreKeeper(
             events=self.events,
             set_capture=self.captures.append,
@@ -74,6 +76,8 @@ class _Song:
             spawn=lambda f, *args: f(*args),
             get_melody=lambda path: melody,
             on_pitch=self.pitches.append,
+            on_match=self.matches.append,
+            on_audio=lambda *heard: self.heard.append(heard),
         )
 
     def play(self, **mics: np.ndarray) -> dict | None:
@@ -348,7 +352,7 @@ def test_a_note_is_followed_through_a_rough_patch_but_silence_ends_it(monkeypatc
 
 def test_an_octave_slip_inside_a_note_is_put_back():
     """A frame whose overtone drowns the note is the note being sung, not a leap."""
-    track = sk._MicTrack(MIC_RATE)
+    track = sk._MicTrack(MIC_RATE, [])
     sung = _tone(60, 0.05, MIC_RATE)
     overtone = _tone(72, 0.05, MIC_RATE, harmonics=1) + 0.25 * _tone(60, 0.05, MIC_RATE, 1)
     gate = 0.01
@@ -408,6 +412,10 @@ def test_the_song_clock_follows_a_seek_and_a_new_tempo():
 
     clock.report(31.0, 0.8, now=53.0)
     assert clock.position(54.0) == pytest.approx(31.8)
+
+    # A tempo heard of before the player's next report: the song has not gone back.
+    clock.report(31.0, 1.0, now=54.0)
+    assert clock.position(54.5) == pytest.approx(32.3)
 
 
 def test_a_score_comes_with_how_it_was_reached(monkeypatch):
@@ -506,3 +514,57 @@ def test_in_a_duet_a_mic_is_judged_by_the_part_it_sang(monkeypatch):
 
     assert min(mic["score"] for mic in both["mics"]) >= 85
     assert alone["mics"][0]["score"] < 75
+
+
+def test_the_report_shows_how_each_note_was_sung(monkeypatch):
+    song = _Song(monkeypatch, melody=CHART)
+    signal = _sing(_melody_singer())
+    signal[int(4 * MIC_RATE) :] = 0  # stops halfway
+    song.play(mic=signal)
+
+    report = song.keeper.report()
+
+    assert report["sections"] == [[0.0, 7.9]]
+    assert len(report["notes"]) == len(MELODY_NOTES)
+    (mic,) = report["mics"]
+    assert min(mic["hits"][:8]) > 60 and max(mic["hits"][8:]) == 0
+    assert 40 < mic["sections"][0] < 60
+    # The line lies on the notes sung, and ends where the singing does.
+    sung = [(at, note) for at, note in mic["line"] if note is not None]
+    assert max(at for at, _ in sung) < 4.2
+    assert np.median([abs(note - MELODY_NOTES[int(at / 0.5)]) for at, note in sung]) < 0.3
+
+
+def test_there_is_no_report_without_a_chart(monkeypatch):
+    song = _Song(monkeypatch)
+    song.play(mic=_sing(in_tune))
+
+    assert song.keeper.report() is None
+
+
+def test_the_tv_hears_how_the_section_goes_as_it_is_sung(monkeypatch):
+    song = _Song(monkeypatch, melody=CHART)
+    song.play(mic=_sing(_melody_singer()))
+
+    assert len(song.matches) <= SONG_S
+    last = song.matches[-1]
+    assert last["count"] == 1
+    # Not held against the notes still to come.
+    assert last["mics"][0]["number"] == 1 and last["mics"][0]["sections"][0] >= 80
+
+
+def test_the_audio_goes_on_with_the_moment_it_was_sung(monkeypatch):
+    song = _Song(monkeypatch, semitones=2)
+    song.play(mic=silence())
+
+    mic, pcm, rate, moment = song.heard[40]
+    assert (mic, len(pcm), rate) == ("mic", 2 * CHUNK, MIC_RATE)
+    assert moment.position == pytest.approx(40 * CHUNK / MIC_RATE, abs=0.05)
+    assert (moment.tempo, moment.key) == (1.0, 2)
+
+
+def test_a_mic_that_only_overhears_is_not_singing(monkeypatch):
+    song = _Song(monkeypatch, melody=CHART)
+    song.play(a=_sing(_melody_singer()), b=silence())
+
+    assert song.keeper.singing_mics() == ["a"]

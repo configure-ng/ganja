@@ -17,9 +17,9 @@ if TYPE_CHECKING:
     import subprocess
 
 # How long past its duration a song may run before the server ends it. Covers the
-# score screen, which holds the player's end report for about 15s, and a slow
+# score screen, which holds the player's end report for about 30s, and a slow
 # start; late is harmless, early cuts a song.
-OVERRUN_MARGIN_S = 30
+OVERRUN_MARGIN_S = 45
 
 # How far the key can be changed, in semitones either way.
 MAX_TRANSPOSE = 12

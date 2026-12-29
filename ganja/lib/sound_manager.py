@@ -74,7 +74,7 @@ _HOTPLUG_POLL_SECONDS = 2.0
 # Mic audio copied out for scoring: pitch needs no higher rate than this, and
 # delivery every _CAPTURE_POLL_SECONDS, a pitch frame's worth, keeps the sung line
 # on the TV close behind the voice.
-_CAPTURE_SAMPLERATE = 16000
+_CAPTURE_SAMPLERATE = 48000
 _CAPTURE_POLL_SECONDS = 0.02
 _CAPTURE_LATENCY_MS = 10
 # Undelivered capture chunks kept per mic before the oldest go (a few seconds).

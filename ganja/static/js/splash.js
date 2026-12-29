@@ -474,6 +474,7 @@ const handleNowPlayingUpdate = (np) => {
   if (typeof LyricsDisplay !== "undefined") LyricsDisplay.update(np);
   if (typeof NoteGuide !== "undefined") NoteGuide.update(np);
   if (typeof GuideMelody !== "undefined") GuideMelody.update(np);
+  if (typeof SectionMatch !== "undefined") SectionMatch.update(np);
 
   if (np.now_playing_url && np.now_playing_url !== currentVideoUrl) {
     currentVideoUrl = np.now_playing_url;
@@ -808,6 +809,9 @@ const setupSocketEvents = () => {
   socket.on("pitch", (data) => {
     if (typeof NoteGuide !== "undefined") NoteGuide.onPitch(data);
     if (typeof LyricsDisplay !== "undefined") LyricsDisplay.onPitch(data);
+  });
+  socket.on("section_match", (match) => {
+    if (typeof SectionMatch !== "undefined") SectionMatch.onMatch(match);
   });
   socket.on("preferences_update", applyPreferenceUpdate);
   socket.on("preferences_reset", applyPreferencesReset);

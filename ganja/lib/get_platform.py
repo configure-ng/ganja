@@ -162,6 +162,11 @@ def get_model_directory() -> str:
     return os.path.join(get_data_directory(), "models")
 
 
+def get_recordings_directory() -> str:
+    """Where the recordings of singing someone chose to save are kept."""
+    return os.path.join(get_data_directory(), "recordings")
+
+
 def get_song_files_directory(song_id: int) -> str:
     """Where what is made from a song (its karaoke track and vocals until they
     are put into its file, captions) is kept: by its library id, so a rename keeps them, and outside

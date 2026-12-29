@@ -37,6 +37,7 @@
 </script>
 <script src="{{ url_for('static', filename='js/note-guide.js') }}"></script>
 <script src="{{ url_for('static', filename='js/lyrics-display.js') }}"></script>
+<script src="{{ url_for('static', filename='js/section-match.js') }}"></script>
 <script src="{{ url_for('static', filename='js/cheers.js') }}"></script>
 <script src="{{ url_for('static', filename='js/song-mix.js') }}"></script>
 <script src="{{ url_for('static', filename='js/guide-melody.js') }}"></script>
@@ -101,6 +102,8 @@
   </video>
   {# The note guide: the melody's notes scrolling past, with each mic's pitch. #}
   <canvas id="note-lane" style="opacity: 0"></canvas>
+  {# How well each mic sings each section, filled by section-match.js. #}
+  <div id="section-match" class="stroke"></div>
   {# Over the empty background of a song made karaoke: its title before the
      singing starts, and how long a break in it lasts. Filled by lyrics-display.js. #}
   <div id="lyrics-card" style="display: none"></div>
@@ -120,13 +123,22 @@
 
 <div id="score" style="display: none">
 	<div id="score-content">
-		{# MSG: The title of the score screen, telling the user their singing score #}
-		<div id="your-score-text">{% trans %}Your Score{% endtrans %}</div>
-		<div id="score-number-text"></div>
-		<div id="score-review-text"></div>
-		<div id="score-record-text"></div>
-		{# A column per mic with the qualities behind its score, filled by score.js. #}
-		<div id="score-mics"></div>
+		<div id="score-total">
+			{# MSG: The title of the score screen, telling the user their singing score #}
+			<div id="your-score-text">{% trans %}Your Score{% endtrans %}</div>
+			<div id="score-number-text"></div>
+			<div id="score-review-text"></div>
+			<div id="score-record-text"></div>
+			{# MSG: Shown on the TV's score screen: the recording of the song just sung can be saved from the app's home page on a phone. #}
+			<div id="score-save-text" style="display: none">{% trans %}Save your recording from Home on your phone{% endtrans %}</div>
+			{# Filled by score.js: a card per mic with the qualities behind its score... #}
+			<div id="score-mics"></div>
+		</div>
+		<div id="score-details">
+			{# ...the song as it was sung, and what to make of it. #}
+			<div id="score-song"></div>
+			<div id="score-advice"></div>
+		</div>
 	</div>
 	<canvas id="fireworks"></canvas>
 </div>
@@ -183,6 +195,7 @@
 <script src="{{  url_for('static', filename='hls-1.6.15.min.js') }}"></script>
 <script src="{{  url_for('static', filename='screensaver.js') }}"></script>
 <script src="{{  url_for('static', filename='fireworks.js') }}"></script>
+<script src="{{ url_for('static', filename='js/score-graph.js') }}"></script>
 <script src="{{  url_for('static', filename='score.js') }}"></script>
 
 {% endblock %}

@@ -31,9 +31,11 @@ from ganja.lib.get_platform import (
     get_model_directory,
     get_os_version,
     get_platform,
+    get_recordings_directory,
     is_raspberry_pi,
 )
 from ganja.lib.karaoke_database import KaraokeDatabase
+from ganja.lib.karaoke_file import Stems
 from ganja.lib.karaoke_files import KaraokeFiles
 from ganja.lib.keep_awake import KeepAwake
 from ganja.lib.library_scanner import LibraryScanner, ScanResult
@@ -44,6 +46,7 @@ from ganja.lib.playback_controller import PlaybackController
 from ganja.lib.preference_manager import PreferenceManager
 from ganja.lib.processing_manager import INSTRUMENTAL, ProcessingManager
 from ganja.lib.queue_manager import PLACEHOLDER_SINGERS, QueueManager
+from ganja.lib.recordings import Recordings
 from ganja.lib.score_keeper import PlaybackState, ScoreKeeper
 from ganja.lib.singer_manager import SingerManager, normalize_name
 from ganja.lib.song_host import SongHost
@@ -106,6 +109,7 @@ class Karaoke:
     # Microphone manager for server-side mic passthrough
     sound_manager: SoundManager
     score_keeper: ScoreKeeper
+    recordings: Recordings
     lyrics_manager: LyricsManager
     chart_manager: ChartManager
 
@@ -391,7 +395,20 @@ class Karaoke:
             or self.preferences.get_or_default("note_guide"),
             # Bound late: the chart manager is built below.
             get_melody=lambda path: self.chart_manager.melody(path),
-            on_pitch=self._send_pitch,
+            on_pitch=lambda pitch: self._send_to_screens("pitch", pitch),
+            on_match=lambda match: self._send_to_screens("section_match", match),
+            on_audio=lambda *heard: self.recordings.hear(*heard),
+        )
+
+        # Keeps the singing of the last song a while, for anyone who wants it saved.
+        self.recordings = Recordings(
+            events=self.events,
+            directory=get_recordings_directory(),
+            get_song=lambda: (playback.now_playing_filename, playback.now_playing),
+            get_singing_mics=self.score_keeper.singing_mics,
+            get_stems=self._stems,
+            get_avsync=lambda: self.preferences.get_or_default("avsync"),
+            plays_on_record=self.play_history.on_record,
         )
 
         # Looks up timed lyrics for songs picked to be made karaoke.
@@ -924,6 +941,21 @@ class Karaoke:
             "suggested": suggest_key(song, reached) if reached else None,
         }
 
+    def playing_key(self) -> dict | None:
+        """The range of the playing song's melody in the key it is heard in, and the
+        key that would suit its singer better, if one would; None without a chart."""
+        playback = self.playback_controller
+        advice = self._key_advice(playback.now_playing_filename, playback.now_playing_user)
+        if advice is None:
+            return None
+        key = playback.now_playing_transpose
+        suggested = advice["suggested"]
+        return {
+            "low": advice["low"] + key,
+            "high": advice["high"] + key,
+            "better": suggested if suggested != key else None,
+        }
+
     def volume_change(self, vol_level: float) -> bool:
         """Set the volume level.
 
@@ -1078,12 +1110,14 @@ class Karaoke:
             "guide_melody": float(self.preferences.get_or_default("guide_melody")),
             "note_guide": bool(self.preferences.get_or_default("note_guide")),
             "charts_available": self.chart_manager.available,
+            # The singing just over that can be saved as a recording, if any.
+            "recording": self.recordings.offer(),
         }
 
-    def _send_pitch(self, pitch: dict) -> None:
-        """Stream a mic's pitch to the TVs only: phones have no use for it."""
+    def _send_to_screens(self, event: str, heard: dict) -> None:
+        """Stream what the mics hear to the TVs only: phones have no use for it."""
         if self.socketio:
-            self.socketio.emit("pitch", pitch, room="splash", namespace="/")
+            self.socketio.emit(event, heard, room="splash", namespace="/")
 
     def make_all_charts(self) -> int:
         """Get every karaoke song not yet ready (processed, charted) ready; how many."""
@@ -1124,6 +1158,11 @@ class Karaoke:
                 guide = float(self.preferences.get_or_default("guide_vocals"))
             tracks = AudioTracks(stems=track, vocals_volume=guide)
         return KaraokeVersion(background=KARAOKE_BACKGROUND, tracks=tracks)
+
+    def _stems(self, song_path: str) -> Stems | None:
+        """The parts of a song that plays without its singer; None of one that has none."""
+        version = self._karaoke_version(song_path)
+        return version.tracks.stems if version and version.tracks else None
 
     def is_ready_to_sing(self, song_path: str) -> bool:
         """Whether a queued song can start: one being made karaoke waits for

@@ -11,8 +11,10 @@ const SongMix = (() => {
   const VOCALS = [4, 5];
   // Long enough for a change not to click.
   const FADE_S = 0.03;
-  // How far behind the player a song whose key is changed is heard, on average.
-  const KEY_DELAY_S = 0.045;
+  // How far behind the player's clock a song taken into Web Audio is heard, and how
+  // much further on average with its key changed (both measured in Chromium).
+  const DELAY_S = 0.04;
+  const KEY_DELAY_S = 0.04;
 
   let context = null;
   // Once a player's sound is taken into Web Audio it stays there, so the graph is
@@ -105,7 +107,7 @@ const SongMix = (() => {
     },
 
     // How far behind the player's clock the song is heard.
-    delay: () => (shift ? KEY_DELAY_S : 0),
+    delay: () => (source ? DELAY_S : 0) + (shift ? KEY_DELAY_S : 0),
 
     // The browser may hold the sound back until the page is clicked.
     resume() {
