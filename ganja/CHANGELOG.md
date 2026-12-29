@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.0 (2026-12-29)
+
+### Features
+
+- tell a duet's singers apart on the score page
+- a scoring page with the whole song, a live match, and recordings to save
+- mic echo, key changes without a restart, and a guide melody
+- start a note where the voice dips between quick syllables
+- lay the note chart out as JOYSOUND does
+
+### Bug Fixes
+
+- a verse the recording leaves out is not shown over what is sung there
+- singers' names on lines of their own say who sings, and are not sung
+- a title's lost 'the' names no artist, so lyrics of the video's length win
+- one echo a mic, however many move its slider at once
+- a song started over: its sung line, its match, and from the score page
+- no note without length, which broke the score page
+- lyrics of the right recording, and a guide melody that is off until asked for
+- keep a long note where a lead note only borders on it
+- draw a held note as one bar, not pieces on one pitch
+- keep a held note whole where its octave sounds louder
+
 ## 0.2.1 (2026-12-29)
 
 ### Bug Fixes
