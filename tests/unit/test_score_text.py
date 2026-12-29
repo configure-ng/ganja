@@ -35,6 +35,14 @@ def test_a_mic_is_described_by_its_qualities_and_what_was_heard():
     assert mic["facts"] == ["Vibrato: 4", "Scoops: 3", "Range: C3 - A4"]
 
 
+def test_a_singer_known_by_name_is_called_by_it():
+    (mic,) = describe_mics(
+        [{"number": 2, "score": 88, "details": DETAILS, "part": 1, "name": "Sandy"}]
+    )
+
+    assert (mic["name"], mic["part"]) == ("Sandy", 1)
+
+
 def test_what_could_not_be_judged_is_left_out():
     details = {**DETAILS, "long_notes": None, "low": None, "high": None}
 

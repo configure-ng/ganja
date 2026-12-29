@@ -19,7 +19,9 @@ def describe_mics(mics: list[dict]) -> list[dict]:
     return [
         {
             # MSG: Label for one microphone's score on the score screen, e.g. "Mic 2".
-            "name": _("Mic %(number)d", number=mic["number"]),
+            "name": mic.get("name") or _("Mic %(number)d", number=mic["number"]),
+            # The part of a duet, for its colour; scores of before have none.
+            "part": mic.get("part"),
             "score": mic["score"],
             "qualities": _qualities(mic["details"]) if mic["details"] else [],
             "facts": _facts(mic["details"]) if mic["details"] else [],

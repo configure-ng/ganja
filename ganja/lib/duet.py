@@ -14,6 +14,7 @@ to the next: by letters, as spaces and punctuation are tidied along the way.
 import re
 from collections import Counter
 from collections.abc import Iterable
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -38,6 +39,38 @@ _JOINED = re.compile(r"\s*(?:[&＆+＋/／,、・()*]|\band\b|\bwith\b)\s*", re.
 # when this share of the lines starts with one.
 _MIN_NAMED = 2
 _MIN_NAMED_SHARE = 0.25
+
+
+# The two people a song is queued for, as in "Ana & Ben" (as lyrics-display.js reads it).
+_PEOPLE = re.compile(r"\s*[&＆+/,、]\s*|\s+and\s+", re.I)
+
+
+@dataclass
+class Cast:
+    """Who takes which part of the duet playing: the mics as their tags on the TV say."""
+
+    # The singers' names in the lyrics, first and second; empty if not known.
+    names: list[str] = field(default_factory=list)
+    # Who the song is queued for.
+    user: str = ""
+    # Mic 1 takes the second part, and mic 2 the first.
+    swapped: bool = False
+
+    def part(self, mic: int) -> int | None:
+        """The part of the mic with this number; None for one beyond the two."""
+        if mic not in (FIRST, SECOND):
+            return None
+        return FIRST + SECOND - mic if self.swapped else mic
+
+    def name(self, mic: int) -> str | None:
+        """Who sings into it, or else whose part they sing; None if neither is known."""
+        part = self.part(mic)
+        if part is None:
+            return None
+        people = [name for name in _PEOPLE.split(self.user.strip()) if name]
+        if len(people) == 2:
+            return people[mic - 1]
+        return self.names[part - 1] if self.names else None
 
 
 def letter_count(text: str) -> int:

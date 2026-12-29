@@ -88,7 +88,8 @@ const ScoreGraph = (() => {
       ctx.fillRect(x(start), y(pitch) - thickness / 2, Math.max(1.5, x(start + length) - x(start) - 1), thickness);
     });
 
-    ctx.strokeStyle = colors.text;
+    // In a duet the line is the singer's colour, as it was in the note guide.
+    ctx.strokeStyle = color("--singer") || colors.text;
     ctx.globalAlpha = 0.8;
     ctx.lineWidth = Math.max(1, height * 0.008);
     ctx.lineJoin = "round";

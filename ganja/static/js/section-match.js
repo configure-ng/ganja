@@ -15,8 +15,8 @@ const SectionMatch = (() => {
 
   const clear = () => $("#section-match").empty();
 
-  // One mic's row: its number in a duet, its match now, and a block per section.
-  const row = ({ number, sections }, count, isDuet) => {
+  // One mic's row: its number with two (in the colour of its part of a duet), its match now, and a block per section.
+  const row = ({ number, part, sections }, count, isDuet) => {
     const now = sections.findLast((value) => value !== null);
     const $blocks = $("<span>").addClass("match-blocks");
     for (let i = 0; i < count; i += 1) {
@@ -27,7 +27,7 @@ const SectionMatch = (() => {
     return $("<div>")
       .addClass("match-mic")
       .append(
-        isDuet ? $("<span>").addClass("match-name").text(number) : "",
+        isDuet ? $("<span>").addClass("match-name").addClass(part ? `singer-${part}` : "").text(number) : "",
         $("<strong>").text(now === undefined ? "" : `${now}%`),
         $blocks,
       );
@@ -42,7 +42,7 @@ const SectionMatch = (() => {
       song = playing;
     },
 
-    // From the server, each second of singing: {count, mics: [{number, sections}]},
+    // From the server, each second of singing: {count, mics: [{number, part, sections}]},
     // with the match (0-100) of each section begun; null where a mic has no notes.
     onMatch({ count, mics }) {
       if (!song || !isShown) return;

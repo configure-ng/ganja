@@ -162,8 +162,8 @@ class TestScoreEndpoint:
         k.score_keeper.result.assert_called_once_with("PB1")
         assert response.get_json() == {
             "mics": [
-                {"name": "Mic 1", "score": 82, "qualities": [], "facts": []},
-                {"name": "Mic 2", "score": 64, "qualities": [], "facts": []},
+                {"name": "Mic 1", "score": 82, "part": None, "qualities": [], "facts": []},
+                {"name": "Mic 2", "score": 64, "part": None, "qualities": [], "facts": []},
             ],
             "combined": 73,
             "record": "New high score for this song!",

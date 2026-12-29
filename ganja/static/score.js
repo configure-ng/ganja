@@ -19,13 +19,19 @@ const formatScore = (value) => String(value).padStart(2, "0");
 const SCORE_SHOWN_MS = 9000;
 const SCORE_SONG_SHOWN_MS = 20000;
 
+// Whose of a duet it is, in the colour of their part, as over the lyrics.
+function nameTag(mic) {
+  return $("<span>").addClass("score-name").addClass(mic.part ? `singer-${mic.part}` : "").text(mic.name);
+}
+
 // One mic's qualities, as bars. The name is only needed to tell mics apart, so a
 // lone singer's is left out.
 function renderMic(mic, isDuet) {
   const $mic = $("<div>").addClass("score-mic");
   if (isDuet) {
-    $("<strong>")
-      .text(`${mic.name}: ${formatScore(mic.score)}`)
+    $("<div>")
+      .addClass("score-singer")
+      .append(nameTag(mic), $("<strong>").text(formatScore(mic.score)))
       .appendTo($mic);
   }
   mic.qualities.forEach(({ label, value }) => {
@@ -46,7 +52,7 @@ function renderAdvice(mic, isDuet) {
   return $("<div>")
     .addClass("score-advice")
     .append(
-      isDuet ? $("<strong>").text(mic.name) : "",
+      isDuet ? nameTag(mic) : "",
       $("<ul>").append(mic.advice.map((line) => $("<li>").text(line))),
       $("<p>").append(mic.facts.map((fact) => $("<span>").text(fact)))
     );
@@ -66,7 +72,14 @@ async function showFinalScoreWithAudio(result, scoreValue, scoreData, applauseEl
   $("#score-content").toggleClass("has-song", hasSong);
   if (hasSong) {
     // One singer's song in two rows; of several, a row each.
-    const graphs = heard.map((mic) => [$("<div>").addClass("score-sung").appendTo("#score-song"), mic]);
+    const graphs = heard.map((mic) => [
+      $("<div>")
+        .addClass("score-sung")
+        .addClass(mic.part ? `singer-${mic.part}` : "")
+        .append(isDuet ? nameTag(mic) : "")
+        .appendTo("#score-song"),
+      mic,
+    ]);
     graphs.forEach(([$place, mic]) => ScoreGraph.draw($place, result.song, mic, isDuet ? 1 : 2));
   }
   launchFireworkShow(scoreValue);
@@ -101,7 +114,7 @@ async function rotateScore(scoreTextElement, duration) {
 // Takes the score screen down before its time; does nothing when it is not up.
 let dismissScore = () => {};
 
-// result: the server's scores, {mics: [{name, score, qualities, facts, advice}],
+// result: the server's scores, {mics: [{name, part, score, qualities, facts, advice}],
 // combined, record, song}. A duet shows the combined score, with each mic's own
 // beneath it. song, of one with a note chart, is drawn as it was sung.
 async function startScore(staticPath, result) {

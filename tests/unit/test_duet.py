@@ -130,3 +130,22 @@ def test_notes_get_the_singer_of_the_word_they_are_in():
     duet.give_notes_singers(notes, lines)
 
     assert [n.singer for n in notes] == [FIRST, SECOND, None]
+
+
+def test_mics_are_cast_as_the_tags_on_the_tv_say():
+    cast = duet.Cast(names=["Danny", "Sandy"])
+    assert [(cast.part(mic), cast.name(mic)) for mic in (1, 2, 3)] == [
+        (1, "Danny"),
+        (2, "Sandy"),
+        (None, None),
+    ]
+
+    # The people singing keep their mics through a swap; the names in the lyrics do not.
+    swapped = duet.Cast(names=["Danny", "Sandy"], swapped=True)
+    assert [(swapped.part(mic), swapped.name(mic)) for mic in (1, 2)] == [
+        (2, "Sandy"),
+        (1, "Danny"),
+    ]
+    people = duet.Cast(names=["Danny", "Sandy"], user="Ana & Ben", swapped=True)
+    assert [(people.part(mic), people.name(mic)) for mic in (1, 2)] == [(2, "Ana"), (1, "Ben")]
+    assert duet.Cast(user="Ana").name(1) is None

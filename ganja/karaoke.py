@@ -16,6 +16,7 @@ from qrcode.image.pure import PyPNGImage
 
 from ganja.lib.chart_manager import ChartManager, note_maker
 from ganja.lib.download_manager import DownloadManager
+from ganja.lib.duet import Cast
 from ganja.lib.duration_populator import DurationPopulator
 from ganja.lib.events import EventSystem
 from ganja.lib.ffmpeg import (
@@ -398,6 +399,7 @@ class Karaoke:
             on_pitch=lambda pitch: self._send_to_screens("pitch", pitch),
             on_match=lambda match: self._send_to_screens("section_match", match),
             on_audio=lambda *heard: self.recordings.hear(*heard),
+            get_cast=self._cast,
         )
 
         # Keeps the singing of the last song a while, for anyone who wants it saved.
@@ -1158,6 +1160,17 @@ class Karaoke:
                 guide = float(self.preferences.get_or_default("guide_vocals"))
             tracks = AudioTracks(stems=track, vocals_volume=guide)
         return KaraokeVersion(background=KARAOKE_BACKGROUND, tracks=tracks)
+
+    def _cast(self) -> Cast | None:
+        """Who takes which part, if a duet is playing."""
+        lyrics = self.lyrics_manager.state(self.playback_controller.now_playing_filename)
+        if not lyrics or not lyrics["duet"]:
+            return None
+        return Cast(
+            names=lyrics["duet"]["singers"] or [],
+            user=self.playback_controller.now_playing_user or "",
+            swapped=lyrics["duet"]["swapped"],
+        )
 
     def _stems(self, song_path: str) -> Stems | None:
         """The parts of a song that plays without its singer; None of one that has none."""

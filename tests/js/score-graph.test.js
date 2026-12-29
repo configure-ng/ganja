@@ -45,10 +45,11 @@ describe("the live match", () => {
   it("numbers the mics of a duet, and keeps a singer's match through the other's part", () => {
     SectionMatch.onMatch({
       count: 2,
-      mics: [{ number: 1, sections: [60, null] }, { number: 2, sections: [null, 85] }],
+      mics: [{ number: 1, sections: [60, null] }, { number: 2, part: 1, sections: [null, 85] }],
     });
 
     expect($(".match-name").text()).toBe("12");
+    expect($(".match-name").last().hasClass("singer-1")).toBe(true);
     expect($("#section-match strong").first().text()).toBe("60%");
   });
 

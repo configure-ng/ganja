@@ -8,6 +8,7 @@ import pytest
 from ganja.lib import pitch
 from ganja.lib import score_keeper as sk
 from ganja.lib.chart import Note
+from ganja.lib.duet import BOTH, FIRST, SECOND, Cast
 from ganja.lib.events import EventSystem
 from ganja.lib.score_keeper import Melody, PlaybackState, ScoreKeeper
 
@@ -56,7 +57,9 @@ def silence():
 class _Song:
     """A ScoreKeeper over a fake playback whose position the test drives."""
 
-    def __init__(self, monkeypatch, semitones=0, enabled=True, backing=None, melody=None):
+    def __init__(
+        self, monkeypatch, semitones=0, enabled=True, backing=None, melody=None, cast=None
+    ):
         monkeypatch.setattr(
             sk, "decode_audio", lambda path: _backing() if backing is None else backing
         )
@@ -77,6 +80,7 @@ class _Song:
             get_melody=lambda path: melody,
             on_pitch=self.pitches.append,
             on_match=self.matches.append,
+            get_cast=lambda: cast,
             on_audio=lambda *heard: self.heard.append(heard),
         )
 
@@ -106,7 +110,7 @@ def test_no_mic_means_no_score(monkeypatch):
 
 def test_a_mic_on_but_unsung_scores_zero(monkeypatch):
     assert _Song(monkeypatch).play(mic=silence()) == {
-        "mics": [{"number": 1, "score": 0, "details": None}],
+        "mics": [{"number": 1, "score": 0, "details": None, "part": None, "name": None}],
         "combined": None,
     }
 
@@ -155,7 +159,7 @@ def test_audio_while_paused_is_not_scored(monkeypatch):
     song.keeper.feed("mic", (_sing(in_tune)[:CHUNK] * 32767).astype(np.int16).tobytes(), MIC_RATE)
 
     assert song.keeper.result("PB1") == {
-        "mics": [{"number": 1, "score": 0, "details": None}],
+        "mics": [{"number": 1, "score": 0, "details": None, "part": None, "name": None}],
         "combined": None,
     }
 
@@ -352,7 +356,7 @@ def test_a_note_is_followed_through_a_rough_patch_but_silence_ends_it(monkeypatc
 
 def test_an_octave_slip_inside_a_note_is_put_back():
     """A frame whose overtone drowns the note is the note being sung, not a leap."""
-    track = sk._MicTrack(MIC_RATE, [])
+    track = sk._MicTrack(MIC_RATE, {})
     sung = _tone(60, 0.05, MIC_RATE)
     overtone = _tone(72, 0.05, MIC_RATE, harmonics=1) + 0.25 * _tone(60, 0.05, MIC_RATE, 1)
     gate = 0.01
@@ -568,3 +572,55 @@ def test_a_mic_that_only_overhears_is_not_singing(monkeypatch):
     song.play(a=_sing(_melody_singer()), b=silence())
 
     assert song.keeper.singing_mics() == ["a"]
+
+
+def _duet(cast, first_sings=lambda i: i < 8, second_sings=lambda i: i >= 6):
+    """The test song sung by two mics: notes 0-5 are the first singer's, 6 and 7 both's,
+    and the rest the second's; each mic sings those its function says."""
+
+    def play(monkeypatch):
+        singers = [FIRST] * 6 + [BOTH] * 2 + [SECOND] * 8
+        notes = [Note(n.start, n.length, n.pitch, s) for n, s in zip(CHART.notes, singers)]
+        song = _Song(monkeypatch, melody=Melody(notes, 0.0), cast=cast)
+        sung = _sing(_melody_singer())
+        at = np.arange(len(sung)) // (MIC_RATE // 2)
+        a, b = (np.where([f(i) for i in at], sung, 0) for f in (first_sings, second_sings))
+        result = song.play(a=a, b=b)
+        return song, result, song.keeper.report()
+
+    return play
+
+
+def test_each_singer_of_a_duet_is_shown_their_own_and_the_shared_notes(monkeypatch):
+    song, result, report = _duet(Cast(names=["Danny", "Sandy"]))(monkeypatch)
+
+    assert [(m["part"], m["name"]) for m in result["mics"]] == [(1, "Danny"), (2, "Sandy")]
+    assert min(m["score"] for m in result["mics"]) >= 85
+    first, second = (mic["hits"] for mic in report["mics"])
+    assert None not in first[:8] and first[8:] == [None] * 8
+    assert None not in second[6:] and second[:6] == [None] * 6
+    assert [mic["part"] for mic in song.matches[-1]["mics"]] == [1, 2]
+
+
+def test_swapped_mics_take_each_others_part(monkeypatch):
+    cast = Cast(names=["Danny", "Sandy"], swapped=True)
+    _song, result, report = _duet(cast, lambda i: i >= 6, lambda i: i < 8)(monkeypatch)
+
+    assert [(m["part"], m["name"]) for m in result["mics"]] == [(2, "Sandy"), (1, "Danny")]
+    assert report["mics"][0]["hits"][:6] == [None] * 6
+
+
+def test_a_singer_off_their_notes_is_still_shown_their_own_part(monkeypatch):
+    _song, _result, report = _duet(Cast(), second_sings=lambda i: False)(monkeypatch)
+    assert len(report["mics"]) == 1  # one mic alone is not held to a part
+
+    _song, result, report = _duet(Cast(), second_sings=lambda i: True)(monkeypatch)
+    assert report["mics"][1]["hits"][:6] == [None] * 6
+    assert result["mics"][1]["score"] >= 85
+
+
+def test_a_singer_who_took_the_wrong_part_is_judged_by_it(monkeypatch):
+    _song, result, report = _duet(Cast(), lambda i: i >= 6, lambda i: i < 8)(monkeypatch)
+
+    assert min(m["score"] for m in result["mics"]) >= 85
+    assert report["mics"][0]["hits"][:6] == [None] * 6
