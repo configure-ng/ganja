@@ -322,12 +322,14 @@ class KaraokeDatabase:
             if from_version < 12 and "processing_status" in self._columns("songs"):
                 # Songs timed before a duet's singers were told apart are timed
                 # again, playable meanwhile. Only Japanese ones: hardly any other
-                # LRCLIB lyrics name the singers.
+                # LRCLIB lyrics name the singers. Not ones whose lyrics someone
+                # turned off: that would turn them on.
                 self._conn.execute(
                     "UPDATE songs SET processing_status = 'unfinished'"
                     " WHERE processing_status = 'ready'"
                     " AND instr(lyrics, '\"japanese\": true') AND instr(lyrics, '\"lrclib+joint\"')"
                     " AND NOT instr(lyrics, '\"parts\"')"
+                    " AND lyrics_mode IS NOT 'off'"
                 )
 
     def _columns(self, table: str) -> set[str]:

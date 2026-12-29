@@ -290,6 +290,7 @@ def test_a_song_with_no_words_to_show_fails_and_says_why(tmp_path):
 
 def _wrong_lyrics(ctx):
     ctx.artifacts.update(words_heard="what is sung", language="ja", sheet="wrong")
+    ctx.artifacts["published"] = {"lyrics": "wrong"}
     raise WrongLyrics("not the words heard")
 
 
@@ -307,7 +308,7 @@ def test_another_songs_lyrics_give_way_to_others(room):
     room.work()
 
     assert room.replaced == [(SONG, "what is sung")]
-    assert len(seen) == 2 and "language" not in seen[1]  # heard anew
+    assert len(seen) == 2 and not {"language", "published"} & set(seen[1])  # heard anew
     assert room.manager.status(SONG) == "ready" and room.manager.explanation(SONG) is None
 
 

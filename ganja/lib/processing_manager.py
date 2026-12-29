@@ -645,7 +645,7 @@ class ProcessingManager:
         ctx.artifacts["had_wrong_lyrics"] = True
         ctx.lyrics_choice = None
         # The language too: the song was taken for Japanese if the wrong lyrics were.
-        for stale in ("failure", "language", "sheet"):
+        for stale in ("failure", "language", "sheet", "published"):
             ctx.artifacts.pop(stale, None)
         lyrics = self._run_optional(ctx, self._lyric_stages, "Lyrics")
         if isinstance(ctx.artifacts.get("failure"), WrongLyrics):

@@ -823,18 +823,20 @@ class TestSchemaV12Migration:
             ({"japanese": True, "lines": [{"parts": [[0, 1]]}]}, "lrclib", "ready"),
         ],
     )
-    def test_only_those_that_may_name_singers_anew(self, tmp_path, lyrics, origin, status):
+    @pytest.mark.parametrize("mode", ["romaji", "off"])
+    def test_only_those_that_may_name_singers_anew(self, tmp_path, lyrics, origin, status, mode):
         path = str(tmp_path / "ganja.db")
         db = KaraokeDatabase(path)
         db.insert_songs([{"file_path": "/songs/a.mp4", "youtube_id": None, "format": "mp4"}])
         lyrics["source"] = {"origin": origin, "method": f"{origin}+joint", "language": "ja"}
         db.set_lyrics("/songs/a.mp4", json.dumps(lyrics), 0.0)
+        db.set_lyrics_display("/songs/a.mp4", mode, 0.0)
         db.set_processing_status("/songs/a.mp4", "ready")
         db._conn.execute("PRAGMA user_version = 11")
         db.close()
 
         db = KaraokeDatabase(path)
-        assert db.get_processing_status("/songs/a.mp4") == status
+        assert db.get_processing_status("/songs/a.mp4") == ("ready" if mode == "off" else status)
         db.close()
 
 
