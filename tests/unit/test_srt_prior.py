@@ -217,6 +217,23 @@ class TestCoverageFill:
         assert fill["words"][1]["start"] == 52.0  # even pace over the cue span
         assert fill["words"][3]["end"] == 53.5
 
+    @pytest.mark.parametrize("heard_early, filled", [(1, [4]), (2, [])])
+    def test_verse_left_out_is_not_shown_over_what_is_sung_instead(self, heard_early, filled):
+        """The Phantom of the Opera: its cues have a verse this recording has not,
+        which was shown over the lines sung there. One line alone may be misplaced."""
+        lines, objs, transcribe, cues = _anchor_song(lead_s=0.0)
+        lines += ["quebec romeo sierra tango", "uniform victor whiskey", "xray yankee zulu"]
+        objs.append(_interp_obj(4, 42.0, 50.0))
+        cues |= {4: (60.0, 65.0), 5: (90.0, 95.0), 6: (96.0, 99.0)}
+        for lid, start in ((5, 50.0), (6, 56.0)):
+            early = lid - 5 < heard_early
+            objs.append(_placed_obj(lid, lines[lid], start if early else cues[lid][0]))
+            transcribe += objs[lid]["words"]
+        out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
+        assert stats["n_snapped"] == 0
+        assert stats["filled_line_ids"] == filled
+        assert [o["start"] for o in out[5:]] == [o["start"] for o in objs[5:]]
+
     def test_negative_lead_fill_clamps_to_zero(self):
         # Captions lag the audio by 3 s (offset -3); an early cue would
         # land before t=0 without the clamp.

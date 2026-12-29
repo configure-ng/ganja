@@ -23,6 +23,9 @@ times cannot be trusted directly — the audio calibrates the clock:
 4. Unplaced lines (interp/absent) gain even-paced words across their
    offset-corrected cue span, so lines audio fundamentally cannot place
    (lead vocal over chant) finally render.
+5. No line goes past two that stay where they are heard: lyrics of a longer
+   recording have verses this one leaves out, and their cues point into
+   whatever is sung there instead.
 
 Cue+offset is gross-repair quality, not sub-second polish (two corpus
 songs have ~0.5 s-sloppy captions): repairs snap, but well-corroborated
@@ -182,6 +185,34 @@ def apply_srt_prior(
             return words_heard_at(obj, 0.0) > words_heard_at(obj, delta)
         return here > there
 
+    def cue_target(lid: int) -> tuple[float, bool]:
+        """Where a line's cue says it is, and whether anything is sung there."""
+        start, end = cue_spans_by_line[lid]
+        # A negative caption lead can push early cues below t=0; clamp —
+        # negative word times floor-divide into garbage ASS timestamps.
+        target = max(0.0, start + offset)
+        singing = _singing_at(target, end + offset, sung)
+        return (target, False) if singing is None else (singing, True)
+
+    # Lines heard where they are although their cues are elsewhere.
+    kept = []
+    for obj in line_objects:
+        if (
+            obj.get("words")
+            and obj.get("start") is not None
+            and obj["line_id"] in cue_spans_by_line
+        ):
+            delta = cue_target(obj["line_id"])[0] - obj["start"]
+            if abs(delta) > SNAP_DISAGREE_S and heard_in_place(obj, delta):
+                kept.append((obj["line_id"], obj["start"]))
+
+    def passes_kept(lid: int, target: float) -> bool:
+        end = cue_spans_by_line[lid][1] + offset
+        passed = sum(
+            end > start if lid < other else target < start for other, start in kept if other != lid
+        )
+        return passed >= 2  # one alone may be another repeat of its words
+
     snapped: list[int] = []
     filled: list[int] = []
     out: list[dict] = []
@@ -191,19 +222,12 @@ def apply_srt_prior(
         if cue is None:
             out.append(obj)
             continue
-        # A negative caption lead can push early cues below t=0; clamp —
-        # negative word times floor-divide into garbage ASS timestamps.
-        target = max(0.0, cue[0] + offset)
-        singing = _singing_at(target, cue[1] + offset, sung)
-        if singing is not None:
-            target = singing
-        if obj.get("words") and obj.get("start") is not None:
+        target, is_sung = cue_target(lid)
+        if passes_kept(lid, target):
+            out.append(obj)
+        elif obj.get("words") and obj.get("start") is not None:
             delta = target - obj["start"]
-            if (
-                singing is not None
-                and abs(delta) > SNAP_DISAGREE_S
-                and not heard_in_place(obj, delta)
-            ):
+            if is_sung and abs(delta) > SNAP_DISAGREE_S and not heard_in_place(obj, delta):
                 out.append(_shift_line(obj, delta, source))
                 snapped.append(lid)
             else:
