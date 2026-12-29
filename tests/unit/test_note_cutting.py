@@ -78,6 +78,38 @@ def test_a_tracking_error_is_not_a_note():
     assert _pitches(_curve((0.5, 60), (0.05, 72), (0.5, 60), (0.2, None))) == [60]
 
 
+def _octave_up_for(seconds, likelihood_below):
+    """A note at 69 the tracker hears at 81 for a while, this sure of 69 meanwhile."""
+    curve = _curve((0.9, 69), (seconds, 81), (1.8, 69), (0.3, None))
+    bins = np.arange(30.0, 90.0, 0.2)
+
+    def heard(notes, likelihood):
+        peaks = np.exp(-0.5 * ((bins[None] - np.nan_to_num(notes)[:, None]) / 0.3) ** 2)
+        return likelihood[:, None] * peaks
+
+    below = np.where(curve.midi == 81, likelihood_below, 0.0)
+    likelihoods = np.maximum(
+        heard(curve.midi, curve.confidence), heard(np.full(len(below), 69.0), below)
+    )
+    curve.other_octave = note_cutting.hear_other_octave(
+        likelihoods, bins, curve.midi, curve.confidence
+    )
+    return curve
+
+
+def test_a_held_note_heard_at_either_octave_stays_whole():
+    """In "find" of The Phantom of the Opera the octave above sounded louder than the note."""
+    assert _pitches(_octave_up_for(0.25, 0.7)) == [69]
+
+
+@pytest.mark.parametrize("seconds", [0.15, 0.4])
+def test_a_quick_leap_of_an_octave_is_a_note(seconds):
+    curve = _octave_up_for(seconds, 0.1)
+    curve.attack[90] = curve.attack[90 + round(seconds / HOP_S)] = 1.0
+
+    assert _pitches(curve) == [69, 81, 69]
+
+
 def test_reverb_after_a_note_is_not_sung():
     curve = _curve((0.6, 60), (0.8, 60), (0.2, None))
     curve.level[60:] -= 20

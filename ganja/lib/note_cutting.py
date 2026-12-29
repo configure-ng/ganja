@@ -61,6 +61,9 @@ _MIN_CONFIDENCE = 0.47
 _QUIET_DB = -27.7
 _TAIL_DB = 14.8
 _TAIL_FRAMES = 214
+# A voice whose octave sounds louder than its note is heard at either. Both are
+# taken for sung where one is at least this share as likely as the other.
+_EITHER_OCTAVE = 0.7
 # Voices singing in harmony make the tracker jump from one to another, sure of
 # none. Its likelihoods averaged over this many frames show them all.
 _CHORD_FRAMES = 17
@@ -106,6 +109,8 @@ class SungCurve:
     level: np.ndarray  # loudness in dB, 0 being the song's loud singing
     attack: np.ndarray  # how sharply the sound changes: syllables starting
     tuning: float = 0.0  # how far the recording sits from A = 440 Hz, in semitones
+    # The pitch an octave off, where the tracker is nearly as sure of that; else NaN.
+    other_octave: np.ndarray | None = None
     # In harmonies, how likely each of _PITCHES is sung, 0-1; elsewhere zeros.
     voices: np.ndarray | None = None
 
@@ -147,6 +152,20 @@ def measure_attack(vocals: np.ndarray, frames: int) -> np.ndarray:
     attack = np.zeros(frames)
     attack[2 : 2 + len(rise)] = rise[: max(0, frames - 2)]
     return attack
+
+
+def hear_other_octave(
+    likelihoods: np.ndarray, bin_notes: np.ndarray, midi: np.ndarray, confidence: np.ndarray
+) -> np.ndarray:
+    """SungCurve.other_octave, from the tracker's likelihood of each of bin_notes a frame."""
+    other = np.full(len(midi), np.nan)
+    likeliest = np.maximum(_EITHER_OCTAVE * confidence, 1e-9)
+    for octave in (midi - 12, midi + 12):
+        near = np.abs(bin_notes[None] - octave[:, None]) <= _VOICE_REACH
+        likelihood = np.where(near, likelihoods, 0.0).max(axis=1)
+        other = np.where(likelihood >= likeliest, octave, other)
+        likeliest = np.maximum(likeliest, likelihood)
+    return other
 
 
 def hear_voices(
@@ -307,6 +326,10 @@ def _best_notes(
     held = _ATTACK_FRAMES
     midi = np.where(np.isfinite(curve.midi), curve.midi, 0.0)
     off = np.minimum(np.abs(midi[:, None] - pitches[None]), _MAX_OFF)
+    if curve.other_octave is not None:
+        # Either octave will do; new notes costing, the search stays on the one held.
+        octave_off = np.abs(curve.other_octave[:, None] - pitches[None])
+        off = np.fmin(off, octave_off)
     harmony = _in_harmony(curve)
     if harmony.any():
         # Any voice of a harmony will do; new notes costing, the search keeps to one.

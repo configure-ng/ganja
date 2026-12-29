@@ -25,6 +25,7 @@ from ganja.lib.note_cutting import (
     SungCurve,
     cut_notes,
     free_sections,
+    hear_other_octave,
     hear_voices,
     loud_enough,
     measure_attack,
@@ -310,6 +311,7 @@ def sung_notes(
         level=level,
         attack=measure_attack(vocals, frames),
         tuning=tuning,
+        other_octave=hear_other_octave(likelihoods, _BIN_NOTES, midi, confidence),
         voices=hear_voices(vocals, likelihoods, _BIN_NOTES, confidence, tuning),
     )
     return cut_notes(curve), free_sections(curve)
