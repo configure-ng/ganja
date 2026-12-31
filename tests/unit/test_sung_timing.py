@@ -195,6 +195,14 @@ def test_the_first_word_left_at_the_line_before_goes_on_to_its_own():
     assert _timings(line) == [("Players ", 10.0, 11.0), ("only", 11.0, 12.0)]
 
 
+def test_the_last_word_is_not_held_over_a_pause_to_the_next_line():
+    line = _line(("the ", 2.0, 2.4), ("crowd", 2.4, 10.1))
+
+    fit_to_singing([line, _line(("Staring", 10.1, 11.9))], CROWD)
+
+    assert _timings(line)[1] == ("crowd", 2.4, 5.0)
+
+
 def test_a_last_word_with_singing_of_its_own_after_a_pause_stays():
     line = _line(("true, ", 2.0, 5.0), ("oh", 10.0, 10.8))
 

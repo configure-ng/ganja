@@ -195,6 +195,8 @@ def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, fl
     followed = {id(a): b["start"] for a, b in zip(line_objects, line_objects[1:])}
     for line in lines:
         before, last = line["words"][-2:]
+        if followed.get(id(line)) is not None:
+            _cut_at_pause(last, stretches)
         if (
             last["start"] - before["end"] < _STRAY_S
             or last["end"] - last["start"] > _STRAY_END_S
@@ -208,6 +210,18 @@ def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, fl
         ]
         if free and free[0][0] - before["end"] < _STRAY_S:
             last["start"], last["end"] = free[0]
+
+
+def _cut_at_pause(last: dict, stretches: list[tuple[float, float]]) -> None:
+    """End a line's last word, held across a pause to the next line, where it stops."""
+    sung = [(a, b) for a, b in stretches if b > last["start"] and a < last["end"]]
+    if (
+        len(sung) > 1
+        and last["end"] - sung[-1][0] < _LEFT_S
+        and sung[-1][0] - sung[-2][1] >= _STRAY_S
+        and sung[-2][1] - last["start"] >= _LEFT_S
+    ):
+        last["end"] = sung[-2][1]
 
 
 def _rejoin_stray_starts(line_objects: list[dict], stretches: list[tuple[float, float]]) -> None:
