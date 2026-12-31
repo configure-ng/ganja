@@ -643,6 +643,20 @@ GARBLED = _words(('!"""""', 0.0, 29.9), ("again", 30.0, 31.0))
 HEARD = _words(("hello", 1.0, 6.0), ("world", 6.0, 13.0), ("again", 30.0, 31.0))
 
 
+# What of HEARD is in the passage GARBLED leaves out, by that passage's own clock.
+PASSAGE = _words(("hello", 0.0, 5.0), ("world", 5.0, 12.0))
+
+
+@pytest.fixture
+def cuts(monkeypatch):
+    """The stretches cut out of the vocals, as (start, end)."""
+    made = []
+    monkeypatch.setattr(
+        lyric_align, "_cut", lambda ctx, phase, audio, piece, start, end: made.append((start, end))
+    )
+    return made
+
+
 def _heard_as(tmp_path, *transcriptions):
     """The words the matcher was given, and how often the vocals were listened to."""
     answers = iter(transcriptions)
@@ -655,16 +669,17 @@ def _heard_as(tmp_path, *transcriptions):
     return words, len(workers.whisper.calls)
 
 
-def test_singing_that_came_back_garbled_is_listened_to_again(tmp_path):
-    assert _heard_as(tmp_path, GARBLED, HEARD) == (HEARD, 2)
+def test_a_passage_that_went_unheard_is_listened_to_on_its_own(tmp_path, cuts):
+    assert _heard_as(tmp_path, GARBLED, PASSAGE) == (HEARD, 2)
+    assert cuts == [(1.0, 13.0)]
 
 
-def test_singing_without_words_is_not_listened_to_forever(tmp_path, caplog):
-    assert _heard_as(tmp_path, GARBLED, GARBLED) == (GARBLED, 2)
+def test_singing_without_words_is_not_listened_to_forever(tmp_path, cuts, caplog):
+    assert _heard_as(tmp_path, GARBLED, _words(("...", 0.0, 12.0))) == (GARBLED, 2)
     assert "no words heard from 0:01 to 0:13" in caplog.text
 
 
-def test_a_crash_while_listening_again_keeps_what_was_heard(tmp_path):
+def test_a_crash_while_listening_again_keeps_what_was_heard(tmp_path, cuts):
     def crash(audio, language):
         if len(workers.whisper.calls) == 1:
             return GARBLED
@@ -677,6 +692,19 @@ def test_a_crash_while_listening_again_keeps_what_was_heard(tmp_path):
     words = LyricAlignStage(workers, PipelineConfig())._transcribe(ctx, Path("v.wav"), "en")
 
     assert words == GARBLED
+
+
+def test_a_word_whisper_gives_no_time_does_not_shift_those_after_it(tmp_path):
+    align = _words(("Hello", 1.0, 1.5), ("-", 1.5, 1.6), ("world", 2.0, 2.5))
+    stage = LyricAlignStage(_Workers(whisper={"align": align}), PipelineConfig())
+
+    words = stage._align(_ctx(tmp_path), Path("v.wav"), ["x"], ["Hello - big world"], "en")
+
+    assert [(w["word"], w["start"]) for w in words] == [
+        ("Hello", 1.0),
+        ("big", 1.5),
+        ("world", 2.0),
+    ]
 
 
 def test_a_job_whose_worker_crashed_is_tried_again():
@@ -908,7 +936,7 @@ def test_a_doubtful_stretch_is_realigned_in_the_songs_time(tmp_path, monkeypatch
     sheet = sheet_from_lines(["Hello world"], "lrclib")
     span = {"lid_lo": 0, "lid_hi": 0, "t0": 30.0, "t1": 35.0}
 
-    stage._realign_span(_ctx(tmp_path), sheet, tmp_path / "v.wav", "en", span, 0, [])
+    stage._realign_span(_ctx(tmp_path), sheet, tmp_path / "v.wav", "en", span, [])
 
     assert [w["start"] for w in replayed] == [31.0, 31.5]
 

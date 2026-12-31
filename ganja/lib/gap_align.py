@@ -1,0 +1,159 @@
+"""Lines the matcher could not place, aligned again where they must be.
+
+A line left out between two that were placed is sung between them, if it is
+sung at all. Aligned with those two alone, over just the vocals they span,
+Whisper has little room to go wrong. A line put where a cue says, its words
+evenly spaced, gets the words' own times the same way.
+
+This module is pure logic: which stretches to align, and what of the answer
+to believe. The aligning is done by the lyric_align stage.
+"""
+
+from dataclasses import dataclass
+from statistics import median
+
+from ganja.lib import japanese
+from ganja.lib.chart import Note
+from ganja.lib.duet import letter_count
+from ganja.lib.sung_timing import fit_to_singing, sung_stretches
+from ganja.lib.token_align import _normalize_token
+
+# How far from its cue a line may be sung: they are not timed to the word.
+_CUE_SLACK_S = 2.5
+# A placed neighbour aligned again this close to where it was is the same singing.
+_SAME_PLACE_S = 1.5
+# A line sung this much faster than the song's others was squeezed in where it is not sung.
+_LEAST_PACE = 0.4
+# One held this much longer than its cue leaves it was stretched over another's singing.
+_MOST_HELD = 2.5
+# A Japanese character is about a syllable, as are this many letters.
+_LETTERS_A_SYLLABLE = 2.5
+# The least share of a line that has to be on singing.
+_LEAST_SUNG = 0.5
+# The vocals around a stretch, so that its first and last words are whole.
+_PAD_S = 0.3
+
+
+@dataclass
+class Gap:
+    """Lines ``first`` to ``last``, neighbours included, sung from ``start`` to ``end``."""
+
+    first: int
+    last: int
+    wanted: list[int]
+    start: float
+    end: float
+
+
+def find_gaps(line_objects: list[dict], cue_source: str, duration: float) -> list[Gap]:
+    """The stretches with lines not placed, or placed by a cue (``cue_source``) alone.
+
+    ``line_objects`` has an entry for every line, in order.
+    """
+    wanted = [i for i, obj in enumerate(line_objects) if _is_unsure(obj, cue_source)]
+    runs: list[list[int]] = []
+    for i in wanted:
+        if runs and runs[-1][-1] == i - 1:
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+    gaps = []
+    for run in runs:
+        first, last = max(0, run[0] - 1), min(len(line_objects) - 1, run[-1] + 1)
+        start = line_objects[first]["start"] - _PAD_S if first < run[0] else 0.0
+        end = line_objects[last]["end"] + _PAD_S if last > run[-1] else duration
+        # At either end of the song a cue is all that says where to look.
+        if first == run[0] and line_objects[first].get("words"):
+            start = line_objects[first]["start"] - _CUE_SLACK_S
+        if last == run[-1] and line_objects[last].get("words"):
+            end = line_objects[last]["end"] + _CUE_SLACK_S
+        start, end = max(0.0, start), min(duration, end)
+        if end - start >= 1.0:
+            gaps.append(Gap(first, last, run, start, end))
+    return gaps
+
+
+def _is_unsure(obj: dict, cue_source: str) -> bool:
+    return not obj.get("words") or obj.get("source") == cue_source
+
+
+def close_gap(
+    line_objects: list[dict],
+    gap: Gap,
+    words: list[dict],
+    lines: list[str],
+    align_lines: list[str],
+    notes: list[Note],
+) -> list[dict]:
+    """``line_objects`` with the gap's lines where ``words``, one for each token of
+    its lines in song time, put them, as far as that can be believed."""
+    aligned = _by_line(gap, words, lines, align_lines)
+    fit_to_singing(list(aligned.values()), notes)
+    sung = sung_stretches(notes)
+    pace = _seconds_per_syllable(line_objects)
+    out = list(line_objects)
+    for i in gap.wanted:
+        new, old = aligned.get(i), line_objects[i]
+        if new is None or _length(new) < _LEAST_PACE * pace * _syllables(lines[i]):
+            continue
+        if _share_sung(new, sung) < _LEAST_SUNG:
+            continue
+        if old.get("words") and (
+            abs(new["start"] - old["start"]) > _CUE_SLACK_S
+            or _length(new) > _MOST_HELD * _length(old)
+        ):
+            continue
+        out[i] = new
+    # A neighbour that was held over the missing lines makes way for them.
+    for i in {gap.first, gap.last} - set(gap.wanted):
+        new, old = aligned.get(i), line_objects[i]
+        if new is None or not any(out[k] is aligned.get(k) for k in gap.wanted):
+            continue
+        near = "start" if i == gap.first else "end"
+        if abs(new[near] - old[near]) <= _SAME_PLACE_S and _length(new) < _length(old):
+            out[i] = {**new, "source": old.get("source")}
+    return out
+
+
+def _by_line(
+    gap: Gap, words: list[dict], lines: list[str], align_lines: list[str]
+) -> dict[int, dict]:
+    placed, at = {}, 0
+    for i in range(gap.first, gap.last + 1):
+        count = sum(1 for token in align_lines[i].split() if _normalize_token(token))
+        mine = words[at : at + count]
+        at += count
+        timed = sum(1 for w in mine if w["end"] > w["start"])
+        if mine and timed >= len(mine) / 2:
+            placed[i] = {
+                "line_id": i,
+                "text": lines[i],
+                "words": mine,
+                "start": mine[0]["start"],
+                "end": mine[-1]["end"],
+                "source": "align",
+            }
+    return placed
+
+
+def _length(obj: dict) -> float:
+    return obj["end"] - obj["start"]
+
+
+def _syllables(text: str) -> float:
+    own = sum(japanese.is_japanese(c) for c in text)
+    return own + (letter_count(text) - own) / _LETTERS_A_SYLLABLE
+
+
+def _seconds_per_syllable(line_objects: list[dict]) -> float:
+    paces = [
+        _length(obj) / _syllables(obj["text"])
+        for obj in line_objects
+        if obj.get("words") and _syllables(obj["text"]) > 0
+    ]
+    return median(paces) if paces else 0.0
+
+
+def _share_sung(obj: dict, sung: list[tuple[float, float]]) -> float:
+    covered = sum(max(0.0, min(obj["end"], b) - max(obj["start"], a)) for a, b in sung)
+    return covered / max(_length(obj), 1e-9)

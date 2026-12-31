@@ -134,6 +134,31 @@ class TestMatching:
         )
         assert found.videos[0].lyrics is None
 
+    def test_a_singer_known_there_by_another_name_is_found_by_the_title(self):
+        def found_by(query: str) -> list[dict]:
+            named = {"title": "それが大事", "artist": "Daijiman Brothers Band"}
+            return [entry(1, 137.0, **named), entry(2, 324.0, **named)] if " " not in query else []
+
+        found = match_song(
+            song(title="それが大事", artist="大事MANブラザーズバンド"),
+            True,
+            MagicMock(),
+            search_videos=lambda query: [video("それが大事", "5:23")],
+            search_lyrics=found_by,
+        )
+        assert found.videos[0].lyrics["lrclib_id"] == 2
+
+    def test_lyrics_for_a_remix_do_not_say_how_long_the_song_is(self):
+        remix = "Dreams (Club Remix)"
+        videos = [video(f"Fleetwood Mac - {remix}", "2:48"), video("Fleetwood Mac Dreams", "4:18")]
+        entries = [entry(1, 169.0, remix), entry(2, 169.0, remix), entry(3, 258.0)]
+        assert matched(song(), videos, entries).videos[0].duration == "4:18"
+
+    @pytest.mark.parametrize("cover", ["【うたスキ動画】Dreams", "Dreams (Covered by Ana)"])
+    def test_a_cover_gives_way_to_the_recording(self, cover):
+        videos = [video(f"Fleetwood Mac {cover}", "4:18"), video("Fleetwood Mac Dreams", "4:19")]
+        assert matched(song(), videos).videos[0].duration == "4:19"
+
     def test_genius_is_the_fallback_and_must_name_the_song(self):
         hits = [GeniusHit(1, "Songbird", "Eva"), GeniusHit(2, "Dreams", "Fleetwood Mac")]
         videos = [video("Fleetwood Mac Dreams", "4:18")]

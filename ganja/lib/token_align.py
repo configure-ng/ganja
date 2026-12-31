@@ -3,8 +3,8 @@
 Two layers the matchers share:
 
   * Normalization — ``_normalize_token`` (lowercase, NFKC, ASCII-fold,
-    strip non-word chars) and ``fold_to_ascii`` (homoglyph + diacritic
-    folding) so lyric text and whisper output compare on equal footing.
+    strip non-word chars, Japanese by its reading) so lyric text and
+    whisper output compare on equal footing.
     ``_match_simple`` adds cheap contraction-aware equivalence.
   * ``_walk_align`` — a two-pointer lockstep aligner with bounded
     lookahead that pairs an ordered token sequence to a whisper word
@@ -20,29 +20,16 @@ selected window to assign per-word timings; the joint matcher
 
 import re
 import unicodedata
+from functools import lru_cache
+
+from ganja.lib import japanese
+from ganja.lib.text_folding import fold_to_ascii
 
 # ---------------------------------------------------------------------------
 # Normalization
 # ---------------------------------------------------------------------------
 
 _STRIP_NONWORD_RE = re.compile(r"[^\w]", re.UNICODE)
-
-# Cyrillic lookalikes of Latin letters. Lyric sites watermark fetched
-# text with these ("wеre" with U+0435), which silently breaks token
-# equality against whisper output.
-_CONFUSABLES = str.maketrans("аеіоруѕсхј", "aeiopyscxj")
-
-
-def fold_to_ascii(text: str) -> str:
-    """Fold homoglyphs and diacritics to plain ASCII letters.
-
-    Whisper writes accented words unaccented ("souffle" for "soufflé"),
-    so both comparison sides are folded before matching. Expects
-    lowercased input (the confusable table is lowercase-only).
-    """
-    text = unicodedata.normalize("NFKD", text.translate(_CONFUSABLES))
-    return "".join(ch for ch in text if not unicodedata.combining(ch))
-
 
 _CONTRACTIONS = {
     "im": "i am",
@@ -76,8 +63,11 @@ _CONTRACTIONS = {
 }
 
 
+@lru_cache(maxsize=10_000)
 def _normalize_token(token: str) -> str:
-    """Lowercase, NFKC-normalize, ASCII-fold, strip non-word chars."""
+    """Lowercase, NFKC-normalize, ASCII-fold, strip non-word chars. A Japanese
+    word is taken as it sounds: Whisper picks other kanji than the lyrics do."""
+    token = japanese.spoken(token)
     token = fold_to_ascii(unicodedata.normalize("NFKC", token).lower())
     return _STRIP_NONWORD_RE.sub("", token)
 

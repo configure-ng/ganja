@@ -92,6 +92,13 @@ class TestPickEntry:
 
         assert lyrics.pick_entry(results, "夜に駆ける - YOASOBI", 270)["duration"] == 268.0
 
+    @pytest.mark.parametrize("unknown", [None, 0.0])
+    def test_an_entry_of_unknown_length_gives_way_to_one_as_long_as_the_video(self, unknown):
+        unsaid, right = _entry("Song", duration=unknown), _entry("Song", duration=261.0)
+        other_cut = _entry("Song", duration=300.0)
+        assert lyrics.pick_entry([unsaid, right], "Song", 262) is right
+        assert lyrics.pick_entry([other_cut, unsaid], "Song", 262) is unsaid
+
     def test_a_few_lines_in_another_script_give_way_to_an_entry_without(self):
         """Most singers of "Bohemian Rhapsody" cannot read its "Bismillah" in Arabic."""
         english = "".join(f"[00:{second}.00]Is this the real life?\n" for second in range(10, 30))
@@ -130,6 +137,12 @@ class TestPickEntry:
 
         assert lyrics.pick_entry([both, english], "Song - YOASOBI", 262) is both
 
+    def test_lyrics_going_on_past_the_songs_end_are_for_another_recording(self):
+        longer = _entry("Song", duration=248.0, lrc="[00:01.00]Baby\n[09:01.00]Baby")
+        right = _entry("Song", duration=250.0, lrc="[00:01.00]Baby\n[04:01.00]Baby")
+
+        assert lyrics.pick_entry([longer, right], "Song - YOASOBI", 248) is right
+
     def test_a_different_song_is_no_match(self):
         assert lyrics.pick_entry([_entry("アイドル")], "夜に駆ける - YOASOBI", None) is None
 
@@ -158,6 +171,13 @@ class TestAlignmentOffset:
         karaoke = np.roll(original[30:], 2, axis=1)  # starts 3 s in, two semitones up
 
         assert lyrics.alignment_offset(karaoke, original) == pytest.approx(-3.0)
+
+    def test_a_song_that_repeats_itself_is_not_lined_up_a_verse_away(self):
+        verse = _song_chroma(60, seed=1)
+        original = np.vstack([_song_chroma(50, seed=2), verse])
+        karaoke = np.vstack([verse, _song_chroma(50, seed=3)])
+
+        assert lyrics.alignment_offset(karaoke, original) is None
 
     def test_a_different_song_does_not_align(self):
         assert lyrics.alignment_offset(_song_chroma(120, 1), _song_chroma(120, 5)) is None

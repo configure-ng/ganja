@@ -52,11 +52,15 @@ _MAX_STRAY_SHARE = 0.1
 _UNWANTED_SCRIPT_GAP_S = 2.0
 # The same for a duet's entry that does not say who sings what, if another does.
 _UNNAMED_SINGERS_GAP_S = 2.0
+# What an entry that does not say how long its recording runs counts as being off.
+_UNKNOWN_LENGTH_GAP_S = 5.0
 # Two entries are of one song when their words are this alike, 0-1.
 _SAME_WORDS = 0.8
 
 # How far apart the karaoke video and the original may start, either way.
 _MAX_OFFSET_S = 60.0
+# How much more than their lengths differ two recordings may start apart.
+_OFFSET_SLACK_S = 15.0
 # The original found on YouTube must be within this of the lyrics' duration,
 # or it is a different cut and its timings would not carry over.
 _ORIGINAL_DURATION_SLACK_S = 4.0
@@ -220,16 +224,22 @@ def _all_words(entry: dict) -> str:
 
 
 def _length_gap(entry: dict, duration: float | None) -> float:
-    if not duration or not entry.get("duration"):
+    if not duration:
         return 0.0
-    return abs(entry["duration"] - duration)
+    if not entry.get("duration"):
+        return _UNKNOWN_LENGTH_GAP_S
+    sung = [start for start, text in parse_lrc(entry.get("syncedLyrics") or "") if text]
+    # Timed to another recording than it says, if it goes on past its end.
+    return max(abs(entry["duration"] - duration), max(sung, default=0) - duration)
 
 
 def alignment_offset(karaoke: np.ndarray, original: np.ndarray) -> float | None:
     """Seconds the karaoke track runs behind the original, or None if they do not match.
 
     Both are chroma from pitch.backing_chroma. Every transposition is tried,
-    since karaoke tracks are sometimes in a different key from the record.
+    since karaoke tracks are sometimes in a different key from the record. One
+    starting much later than the other must be longer too: a song that repeats
+    itself lines up with itself a verse away as well.
     """
     a, b = _comparable(karaoke), _comparable(original)
     if len(a) == 0 or len(b) == 0:
@@ -243,6 +253,8 @@ def alignment_offset(karaoke: np.ndarray, original: np.ndarray) -> float | None:
     elsewhere = best_scores[np.abs(lags - best_lag) > _PEAK_WIDTH_ROWS]
     peak = best_scores.max()
     if peak <= 0 or (len(elsewhere) and peak < _MIN_PEAK_RATIO * max(elsewhere.max(), 1e-9)):
+        return None
+    if (abs(best_lag) - abs(len(a) - len(b))) * pitch.CHROMA_HOP_S > _OFFSET_SLACK_S:
         return None
     return round(float(best_lag * pitch.CHROMA_HOP_S), 2)
 

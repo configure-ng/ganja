@@ -28,6 +28,7 @@ from pathlib import Path
 
 from ganja.lib import japanese
 from ganja.lib.chart import Note
+from ganja.lib.gap_align import close_gap, find_gaps
 from ganja.lib.joint_match import match_words_to_lines_joint_with_stats
 from ganja.lib.lyrics import in_thread
 from ganja.lib.srt_prior import apply_srt_prior
@@ -50,8 +51,8 @@ from ganja.pipeline.stages.results import LyricsMismatch, WrongLyrics, sung_note
 from ganja.pipeline.workers.calls import Workers, model_call
 from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
 
-# A graphics card shared with a game can garble half a minute of what is heard,
-# differently each time: how often to listen again for the words missed.
+# Whisper can miss half a minute of singing, and a graphics card shared with a game
+# garble it: how often to listen again for the words missed.
 _LISTEN_AGAIN = 3
 # No more of a pause than this counts as time words could have been heard in.
 _LONG_PAUSE_S = 10.0
@@ -63,9 +64,10 @@ def regroup_words(words: list[dict], tokens: list[str]) -> list[dict]:
     """Whisper's timed words, cut again at other word boundaries over the
     same text: one timed word per token, in order.
 
-    For Japanese, which Whisper times in its own sub-word pieces. The text is
-    matched character by character (spaces ignored), so pieces Whisper drops
-    leave their characters' tokens to be timed by their neighbours.
+    Whisper times Japanese in its own sub-word pieces, and leaves some words
+    out in any language. The text is matched character by character (spaces
+    and case ignored), so pieces Whisper drops leave their characters' tokens
+    to be timed by their neighbours.
     """
     chars: list[tuple[str, float, float]] = []
     for w in words:
@@ -77,7 +79,8 @@ def regroup_words(words: list[dict], tokens: list[str]) -> list[dict]:
     wanted = "".join("".join(t.split()) for t in tokens)
     timed = "".join(c for c, _, _ in chars)
     at: dict[int, int] = {}
-    matcher = difflib.SequenceMatcher(None, wanted, timed, autojunk=False)
+    folded = [[c.lower() for c in text] for text in (wanted, timed)]
+    matcher = difflib.SequenceMatcher(None, *folded, autojunk=False)
     for block in matcher.get_matching_blocks():
         for k in range(block.size):
             at[block.a + k] = block.b + k
@@ -133,13 +136,7 @@ class LyricAlignStage:
             language = sung_language(self._workers, ctx)
 
         if sheet is None or not sheet.lines:
-            lines = self._hear(
-                ctx,
-                lambda: self._call(
-                    ctx, Phase.TRANSCRIBE, "transcribe_lines", audio=str(vocals), language=language
-                ),
-                words_of=lambda lines: [w for line in lines for w in line["words"]],
-            )
+            lines = self._hear(ctx, "transcribe_lines", vocals, language)
             if language == "ja":
                 for line in lines:
                     line["words"] = regroup_words(line["words"], japanese.split_words(line["text"]))
@@ -166,34 +163,55 @@ class LyricAlignStage:
             logging.warning(f"Lyrics: not checked against the singing, its pitch failed: {e}")
             return []
 
-    def _hear(
-        self, ctx: StageContext, listen: Callable[[], list[dict]], words_of: Callable
-    ) -> list[dict]:
-        """What listen() hears, listening again while singing goes unheard."""
+    def _hear(self, ctx: StageContext, op: str, audio: Path, language: str) -> list[dict]:
+        """What a transcribing job hears, as words or as lines, listening again to
+        the passages where singing goes unheard, each on its own."""
         notes = self._notes(ctx)
 
-        def missed(result: list[dict]) -> list[tuple[float, float]]:
-            return unheard_singing(words_of(result), notes)
+        def missed(heard: list[dict]) -> list[tuple[float, float]]:
+            words = [w for item in heard for w in item.get("words", [item])]
+            return unheard_singing(words, notes)
 
-        heard = listen()
+        heard = self._call(ctx, Phase.TRANSCRIBE, op, audio=str(audio), language=language)
         for _ in range(_LISTEN_AGAIN):
-            if not missed(heard):
+            passages = missed(heard)
+            if not passages:
                 break
             logging.info("Lyrics: some of the singing was not heard, listening again")
             try:
-                again = listen()
+                for start, end in passages:
+                    again = self._hear_passage(ctx, op, audio, language, start, end)
+                    if again:
+                        others = [w for w in heard if _is_text(w) and not start <= w["start"] < end]
+                        heard = sorted(others + again, key=lambda w: w["start"])
             except (WorkerError, WorkerDied) as e:
                 logging.warning(f"Lyrics: could not listen again, keeping what was heard: {e}")
                 break
-            if again == heard:  # wordless singing, not a garbled passage
+            if missed(heard) == passages:  # wordless singing, not a garbled passage
                 break
-            heard = min(heard, again, key=lambda r: sum(b - a for a, b in missed(r)))
         for start, end in missed(heard):
             logging.warning(
                 f"Lyrics: no words heard from {_clock(start)} to {_clock(end)}, "
                 "the lines there may be mistimed"
             )
         return heard
+
+    def _hear_passage(
+        self, ctx: StageContext, op: str, audio: Path, language: str, start: float, end: float
+    ) -> list[dict]:
+        """What is heard in one passage. Whisper takes its half minutes as they come,
+        and hears nothing in some that begin with a pause: this one begins as it is sung."""
+        piece = ctx.tmp_dir / "passage.wav"
+        try:
+            _cut(ctx, Phase.TRANSCRIBE, audio, piece, start, end)
+            heard = self._call(ctx, Phase.TRANSCRIBE, op, audio=str(piece), language=language)
+        finally:
+            piece.unlink(missing_ok=True)
+        for item in heard:
+            for timed in [item, *item.get("words", [])]:
+                timed["start"] += start
+                timed["end"] += start
+        return [item for item in heard if _is_text(item)]
 
     def _align(
         self,
@@ -204,18 +222,14 @@ class LyricAlignStage:
         language: str,
     ) -> list[dict]:
         """Forced alignment: one timed word per matched token of align_lines."""
-        is_japanese = language == "ja"
-        text = "\n".join(lines if is_japanese else align_lines)
+        text = "\n".join(lines if language == "ja" else align_lines)
         words = self._call(
             ctx, Phase.ALIGN, "align", audio=str(audio), text=text, language=language
         )
-        if is_japanese:
-            words = [
-                w
-                for w in regroup_words(words, [t for l in align_lines for t in l.split()])
-                if _normalize_token(w["word"])
-            ]
-        return words
+        # Whisper times Japanese in pieces of words, times a dash as a word, and leaves
+        # out words it gives no time to: from there on, words would be taken for others.
+        tokens = [t for line in align_lines for t in line.split() if _normalize_token(t)]
+        return regroup_words(words, tokens)
 
     def _transcribe(self, ctx: StageContext, audio: Path, language: str) -> list[dict]:
         """What is heard, word by word; once a run, whichever lyrics are tried."""
@@ -225,13 +239,7 @@ class LyricAlignStage:
         return heard[audio, language]
 
     def _listen(self, ctx: StageContext, audio: Path, language: str) -> list[dict]:
-        words = self._hear(
-            ctx,
-            lambda: self._call(
-                ctx, Phase.TRANSCRIBE, "transcribe", audio=str(audio), language=language
-            ),
-            words_of=lambda words: words,
-        )
+        words = self._hear(ctx, "transcribe", audio, language)
         if language == "ja" and words:
             words = regroup_words(words, japanese.split_words("".join(w["word"] for w in words)))
         return words
@@ -290,6 +298,7 @@ class LyricAlignStage:
                 logging.info(f"Lyrics: {sheet.origin} timing {_describe_prior(prior)}")
             except Exception:  # a refinement must never fail the song
                 logging.exception(f"Lyrics: the {sheet.origin} timing failed, keeping the audio's")
+        line_objects = self._close_gaps(ctx, sheet, vocals, language, line_objects)
         placed = _placed(line_objects)
         # The lines they came with times for are better shown at those.
         if sheet.cues and placed < _LEAST_PLACED * len(sheet.lines):
@@ -407,10 +416,65 @@ class LyricAlignStage:
             return line_objects
         logging.info(f"Lyrics: re-aligning {len(todo)} of {len(spans)} stretches")
         results = [
-            self._realign_span(ctx, sheet, vocals, language, span, k, transcribe_words)
-            for k, span in enumerate(todo)
+            self._realign_span(ctx, sheet, vocals, language, span, transcribe_words)
+            for span in todo
         ]
         return merge_spans(line_objects, todo, results, len(sheet.lines), align_words)
+
+    def _close_gaps(
+        self,
+        ctx: StageContext,
+        sheet: LyricSheet,
+        vocals: Path,
+        language: str,
+        line_objects: list[dict],
+    ) -> list[dict]:
+        """The lines still missing or timed by a cue alone, aligned between their neighbours."""
+        notes = self._notes(ctx)
+        if not notes or not _placed(line_objects):
+            return line_objects
+        before = line_objects
+        for gap in find_gaps(line_objects, sheet.origin, _wav_duration(vocals)):
+            words = self._align_stretch(
+                ctx, sheet, vocals, language, (gap.first, gap.last), (gap.start, gap.end)
+            )
+            if words:
+                line_objects = close_gap(
+                    line_objects, gap, words, sheet.lines, sheet.align_lines, notes
+                )
+        logging.info(
+            f"Lyrics: {_placed(line_objects) - _placed(before)} missing lines found between "
+            f"others, {_placed(line_objects)}/{len(sheet.lines)} in all"
+        )
+        return line_objects
+
+    def _align_stretch(
+        self,
+        ctx: StageContext,
+        sheet: LyricSheet,
+        vocals: Path,
+        language: str,
+        lids: tuple[int, int],
+        times: tuple[float, float],
+    ) -> list[dict]:
+        """The words of some lines, first to last, aligned over a stretch of the vocals
+        alone, in the song's time; none if that fails."""
+        some = slice(lids[0], lids[1] + 1)
+        piece = ctx.tmp_dir / "stretch.wav"
+        try:
+            _cut(ctx, Phase.REALIGN, vocals, piece, *times)
+            words = self._align(ctx, piece, sheet.lines[some], sheet.align_lines[some], language)
+        except PipelineCancelled:
+            raise
+        except Exception as e:  # a refinement must never fail the song
+            logging.warning(f"Lyrics: re-aligning lines {lids[0]}-{lids[1]} failed: {e}")
+            return []
+        finally:
+            piece.unlink(missing_ok=True)
+        for w in words:
+            w["start"] += times[0]
+            w["end"] += times[0]
+        return words
 
     def _realign_span(
         self,
@@ -419,43 +483,13 @@ class LyricAlignStage:
         vocals: Path,
         language: str,
         span: dict,
-        index: int,
         transcribe_words: list[dict],
     ):
         """One stretch re-aligned on its own; None keeps the first pass for it."""
-        sub_align = span_align_lines(span, sheet.align_lines)
-        if sub_align is None:
+        if span_align_lines(span, sheet.align_lines) is None:
             return None
-        sub_lines = sheet.lines[span["lid_lo"] : span["lid_hi"] + 1]
-        piece = ctx.tmp_dir / f"stretch{index:02d}.wav"
-        try:
-            # Seeking as an input option is sample-exact on a WAV.
-            run_ffmpeg(
-                [
-                    "-ss",
-                    f"{span['t0']:.3f}",
-                    "-to",
-                    f"{span['t1']:.3f}",
-                    "-i",
-                    str(vocals),
-                    str(piece),
-                ],
-                ctx.cancel,
-                Phase.REALIGN,
-            )
-            words = self._align(ctx, piece, sub_lines, sub_align, language)
-        except PipelineCancelled:
-            raise
-        except Exception as e:  # a refinement must never fail the song
-            logging.warning(
-                f"Lyrics: re-aligning lines {span['lid_lo']}-{span['lid_hi']} failed: {e}"
-            )
-            return None
-        finally:
-            piece.unlink(missing_ok=True)
-        for w in words:
-            w["start"] += span["t0"]
-            w["end"] += span["t0"]
+        lids, times = (span["lid_lo"], span["lid_hi"]), (span["t0"], span["t1"])
+        words = self._align_stretch(ctx, sheet, vocals, language, lids, times)
         return replay_span(
             span,
             words,
@@ -466,6 +500,20 @@ class LyricAlignStage:
             margin_s=self._config.joint_margin_s,
             max_edit_ratio=self._config.joint_max_edit_ratio,
         )
+
+
+def _is_text(heard: dict) -> bool:
+    """Whether a word or line has any: Whisper writes punctuation alone for what it
+    could make nothing of."""
+    return any(c.isalnum() for c in heard.get("text", heard.get("word", "")))
+
+
+def _cut(
+    ctx: StageContext, phase: Phase, audio: Path, piece: Path, start: float, end: float
+) -> None:
+    """A stretch of a WAV as one of its own: seeking as an input option is sample-exact."""
+    stretch = ["-ss", f"{start:.3f}", "-to", f"{end:.3f}", "-i", str(audio), str(piece)]
+    run_ffmpeg(stretch, ctx.cancel, phase)
 
 
 def _clock(seconds: float) -> str:

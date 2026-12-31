@@ -13,7 +13,7 @@ import time
 
 import requests
 
-from ganja.lib.token_align import fold_to_ascii
+from ganja.lib.text_folding import fold_to_ascii
 
 SEARCH_URL = "https://lrclib.net/api/search"
 ENTRY_URL = "https://lrclib.net/api/get"
@@ -24,6 +24,8 @@ _TIMEOUT_S = 15
 _POLITE_SLEEP_S = 0.3
 
 _LRC_TAG = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
+# A header of the file that someone gave a time, like "ar: Queen"; nothing sung.
+_LRC_HEADER = re.compile(r"\[?(?:(?:ar|al|ti|au|by|re|ve|length|offset):|.*\.lrc\b)", re.IGNORECASE)
 # Straight/curly apostrophes, backtick, acute accent.
 _APOSTROPHES = re.compile("['‘’`´]")
 _HTML_TAG = re.compile(r"<[^>]+>")
@@ -54,7 +56,7 @@ def parse_lrc(lrc: str) -> list[tuple[float, str]]:
     """(start seconds, text) per line, in time order; an empty text is a break.
 
     A line with several time tags repeats at each. Where a time has two lines
-    (a translation under the original), the first is kept.
+    (a translation under the original), the first is kept. Headers are left out.
     """
     lines: dict[float, str] = {}
     for raw in lrc.splitlines():
@@ -62,6 +64,8 @@ def parse_lrc(lrc: str) -> list[tuple[float, str]]:
         if not tags:
             continue
         text = raw[tags[-1].end() :].strip()
+        if _LRC_HEADER.match(text):
+            continue
         for tag in tags:
             start = round(int(tag.group(1)) * 60 + float(tag.group(2)), 2)
             lines.setdefault(start, text)

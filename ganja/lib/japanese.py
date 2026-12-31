@@ -12,7 +12,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 
-from ganja.lib.token_align import fold_to_ascii
+from ganja.lib.text_folding import fold_to_ascii
 
 _KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 _KANJI = re.compile(r"[㐀-䶿一-鿿豈-﫿々]")
@@ -145,6 +145,13 @@ def _sung_reading(
 def split_words(line: str) -> list[str]:
     """A line's words as written, for lining them up with sung audio one by one."""
     return [w.surface for w in _get_tagger()(line) if w.surface.strip()]
+
+
+def spoken(word: str) -> str:
+    """A word as it sounds, in hiragana; one not Japanese as it is."""
+    if not _JAPANESE_RUN.search(word):
+        return word
+    return to_hiragana(to_kana(word))
 
 
 def _convert(line: str, japanese: Callable[[str], str], other: Callable[[str], str]) -> str:

@@ -16,6 +16,9 @@ class TestParseLrc:
 
         assert lrclib.parse_lrc(lrc) == [(9.01, "沈むように"), (15.5, "二人だけの"), (62.5, "")]
 
+    def test_a_header_given_a_time_is_no_line(self):
+        assert lrclib.parse_lrc("[00:00.05]ar: Yuki Kajiura\n[00:01.00]la") == [(1.0, "la")]
+
     def test_a_repeated_line_shows_at_each_of_its_times(self):
         assert lrclib.parse_lrc("[00:01.00][00:30.00]chorus") == [(1.0, "chorus"), (30.0, "chorus")]
 

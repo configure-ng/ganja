@@ -34,11 +34,15 @@ _MAX_TEXT = 200
 _VIDEOS_OFFERED = 6
 # Lyrics must name this share of the words asked for to be taken as the song's.
 _MIN_COVERAGE = 0.6
+# Lyrics found by the title alone must run within this of a video found.
+_SAME_LENGTH_S = 3
 
 # What a video that is not the plain recording says in its title.
 _VARIANT = re.compile(
-    r"\b(?:live|cover|remix|acoustic|unplugged|reaction|tutorial|lesson|nightcore|sped up"
-    r"|slowed|8d|mashup|tribute|performed by|concert|rehearsal|medley|traduc\w*|translat\w*)\b|歌ってみた",
+    r"\b(?:live|cover(?:ed)?|remix|acoustic|unplugged|reaction|tutorial|lesson|nightcore"
+    r"|sped up|slowed|8d|mashup|tribute|performed by|concert|festival|rehearsal|medley"
+    r"|the first take|traduc\w*|translat\w*)\b"
+    r"|歌ってみた|弾いてみた|踊ってみた|うたスキ|カバー|ライブ",
     re.IGNORECASE,
 )
 
@@ -184,8 +188,9 @@ def match_song(
         videos = search_videos(query if karaoke else f'{query} "karaoke"')
 
     entries = _entries_for(query, search_lyrics(query)) if karaoke and query else []
-    lengths = [e["duration"] for e in entries if e.get("duration")]
-    usual = median(lengths) if lengths else None
+    if karaoke and song["artist"] and song["title"] and not entries:
+        entries = _entries_by_title(song["title"], videos, search_lyrics)
+    usual = _usual_length(query, entries)
     ranked = sorted(
         enumerate(videos), key=lambda ranked: ranked[0] + _cost(ranked[1], query, karaoke, usual)
     )
@@ -212,14 +217,42 @@ def _entries_for(query: str, entries: list[dict]) -> list[dict]:
     ]
 
 
+def _entries_by_title(
+    title: str, videos: list[SearchResult], search_lyrics: Callable[[str], list[dict]]
+) -> list[dict]:
+    """Entries with this very title that run as long as one of the videos: LRCLIB
+    has some Japanese singers by their names in Latin letters alone."""
+    lengths = [seconds for v in videos if (seconds := duration_seconds(v.duration))]
+    wanted = normalize_for_comparison(title)
+    return [
+        e
+        for e in search_lyrics(title)
+        if normalize_for_comparison(e["trackName"]) == wanted
+        and any(abs((e.get("duration") or 0) - length) <= _SAME_LENGTH_S for length in lengths)
+    ]
+
+
+def _variants(query: str, text: str) -> set[str]:
+    """What a title says it is other than the plain recording, unless asked for."""
+    return {v.lower() for v in _VARIANT.findall(text)} - {
+        v.lower() for v in _VARIANT.findall(query)
+    }
+
+
+def _usual_length(query: str, entries: list[dict]) -> float | None:
+    """How long the plain recording runs, going by the lyrics there are for it."""
+    timed = [e for e in entries if e.get("duration")]
+    plain = [e for e in timed if not _variants(query, e["trackName"])]
+    return median(e["duration"] for e in plain or timed) if timed else None
+
+
 def _cost(video: SearchResult, query: str, karaoke: bool, usual: float | None) -> float:
     """How unlikely a video is to be the recording wanted."""
     cost = _MISSING_WORDS_COST * (1 - _coverage(query, f"{video.title} {video.channel}"))
     # Karaoke is made from the singer's own recording; as is, from a karaoke video.
     if bool(NO_VOCALS_TITLE.search(video.title)) == karaoke:
         cost += _WRONG_VOCALS_COST
-    asked_for = {v.lower() for v in _VARIANT.findall(query)}
-    if {v.lower() for v in _VARIANT.findall(video.title)} - asked_for:
+    if _variants(query, video.title):
         cost += _VARIANT_COST
     seconds = duration_seconds(video.duration)
     if usual is not None:
