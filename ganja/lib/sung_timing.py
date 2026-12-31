@@ -221,6 +221,10 @@ def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, fl
         ]
         if free and free[0][0] - before["end"] < _STRAY_S:
             last["start"], last["end"] = free[0]
+        elif not free and last["start"] - before["end"] >= _BREAK_S:
+            # Sung in one breath with the word before it, which had it all.
+            last["start"], last["end"] = (before["start"] + before["end"]) / 2, before["end"]
+            before["end"] = last["start"]
 
 
 def _cut_at_pause(
