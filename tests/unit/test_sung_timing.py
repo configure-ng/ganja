@@ -236,6 +236,24 @@ def test_a_last_word_put_after_the_break_shares_the_singing_before_it():
     assert _timings(line) == [("pull ", 4.0, 4.5), ("it", 4.5, 5.0)]
 
 
+def test_a_last_word_heard_up_to_the_next_line_is_sung_at_its_start():
+    notes = [Note(1.0, 4.0, 60), Note(5.5, 6.0, 60), Note(12.0, 2.0, 60)]
+    line = _line(("most ", 1.0, 3.0), ("important", 3.0, 12.3))
+
+    fit_to_singing([line, _line(("Better", 12.3, 14.0))], notes)
+
+    assert _timings(line) == [("most ", 1.0, 3.0), ("important", 3.0, 5.0)]
+
+
+def test_a_last_word_put_just_before_the_next_verse_goes_to_the_singing_before_the_break():
+    notes = [Note(1.0, 1.0, 60), Note(2.5, 0.5, 60), Note(12.0, 3.0, 60)]
+    line = _line(("stop ", 1.0, 2.0), ("Hi", 11.9, 12.1))
+
+    fit_to_singing([line, _line(("Sleep", 12.3, 14.0))], notes)
+
+    assert _timings(line) == [("stop ", 1.0, 2.0), ("Hi", 2.5, 3.0)]
+
+
 def test_the_last_words_are_not_held_over_a_break_to_the_next_line():
     line = _line(("the ", 2.0, 2.4), ("wild ", 2.4, 10.4), ("dogs", 10.4, 10.6))
 

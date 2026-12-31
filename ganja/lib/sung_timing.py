@@ -172,7 +172,7 @@ def _containing(stretches: list[tuple[float, float]], t: float) -> tuple[float, 
 
 
 def _fit_word(
-    start: float, end: float, stretches: list[tuple[float, float]]
+    start: float, end: float, stretches: list[tuple[float, float]], ends_line: bool
 ) -> tuple[float, float]:
     if _containing(stretches, end) is None:
         # Ended in silence: it ended where the singing stopped.
@@ -186,6 +186,16 @@ def _fit_word(
     # Singing resumes inside the word: what came before the pause was the word before.
     resumed = [a for a, _ in stretches if start < a < end]
     if resumed:
+        began = _containing(stretches, start)
+        if (
+            ends_line
+            and end - start >= _BREAK_S
+            and end - resumed[-1] < _STRAY_END_S
+            and began is not None
+            and began[1] - start >= _STRAY_END_S
+        ):
+            # Far too long: it was sung at its start, and only held up to the next line.
+            return start, began[1]
         start = resumed[-1]
     return start, end
 
@@ -235,7 +245,7 @@ def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, fl
         if (
             last["start"] - before["end"] < _STRAY_S
             or last["end"] - last["start"] > longest
-            or not _is_stray_end(last, followed.get(id(line)), stretches)
+            or not _is_stray_end(before, last, followed.get(id(line)), stretches)
         ):
             continue
         free = [
@@ -346,7 +356,7 @@ def _rejoin_early_start(words: list[dict], stretches: list[tuple[float, float]])
 
 
 def _is_stray_end(
-    last: dict, next_line: float | None, stretches: list[tuple[float, float]]
+    before: dict, last: dict, next_line: float | None, stretches: list[tuple[float, float]]
 ) -> bool:
     singing = next(((a, b) for a, b in stretches if a < last["end"] and b > last["start"]), None)
     if singing is None:
@@ -355,8 +365,9 @@ def _is_stray_end(
         return False
     # The singing it is on starts with it and is the next line's.
     begins = singing[0] >= last["start"] - _LEFT_S
+    apart = _PAUSE_S if last["start"] - before["end"] >= _BREAK_S else _TOUCH_S
     return next_line <= last["start"] or (
-        begins and next_line - last["end"] < _TOUCH_S and singing[1] > next_line
+        begins and next_line - last["end"] < apart and singing[1] > next_line
     )
 
 
@@ -407,8 +418,11 @@ def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
     for line in line_objects:
         _rejoin_stray_words(line.get("words") or [], stretches)
     words = [w for line in line_objects for w in line.get("words") or []]
+    ends = {id(ws[-1]) for line in line_objects if len(ws := line.get("words") or []) > 1}
     for word in words:
-        word["start"], word["end"] = _fit_word(word["start"], word["end"], stretches)
+        word["start"], word["end"] = _fit_word(
+            word["start"], word["end"], stretches, id(word) in ends
+        )
     for word, after, later in zip(words, words[1:], words[2:] + [None]):
         # Both moved onto the same singing, which was the first's.
         if after["start"] == word["start"] < word["end"]:
