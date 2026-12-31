@@ -33,6 +33,7 @@ from ganja.lib.joint_match import match_words_to_lines_joint_with_stats
 from ganja.lib.lyrics import in_thread
 from ganja.lib.srt_prior import apply_srt_prior
 from ganja.lib.sung_timing import sung_stretches, unheard_singing
+from ganja.lib.text_language import language_of
 from ganja.lib.token_align import _normalize_token
 from ganja.lib.windowed_realign import (
     analyze_pass1,
@@ -54,6 +55,8 @@ from ganja.pipeline.workers.protocol import WorkerDied, WorkerError
 # Whisper can miss half a minute of singing, and a graphics card shared with a game
 # garble it: how often to listen again for the words missed.
 _LISTEN_AGAIN = 3
+# Lyrics with this share of their lines in Japanese are Japanese.
+_LEAST_JAPANESE = 0.35
 # No more of a pause than this counts as time words could have been heard in.
 _LONG_PAUSE_S = 10.0
 # With fewer of the lines placed than this, the lyrics do not match what is heard.
@@ -130,10 +133,10 @@ class LyricAlignStage:
     def run(self, ctx: StageContext) -> None:
         sheet: LyricSheet | None = ctx.artifacts.get("sheet")
         vocals = Path(ctx.artifacts["vocals_wav"])
-        if sheet is not None and sheet.japanese:
-            language = ctx.artifacts["language"] = "ja"
-        else:
-            language = sung_language(self._workers, ctx)
+        written_in = _language_written(sheet) if sheet is not None else None
+        if written_in:
+            ctx.artifacts["language"] = written_in
+        language = sung_language(self._workers, ctx)
 
         if sheet is None or not sheet.lines:
             lines = self._hear(ctx, "transcribe_lines", vocals, language)
@@ -500,6 +503,15 @@ class LyricAlignStage:
             margin_s=self._config.joint_margin_s,
             max_edit_ratio=self._config.joint_max_edit_ratio,
         )
+
+
+def _language_written(sheet: LyricSheet) -> str | None:
+    """The language the lyrics are in; None if they do not tell. A song mostly in
+    another language with some lines in Japanese is listened to in the other."""
+    own = sum(japanese.is_japanese(line) for line in sheet.lines)
+    if own and own >= _LEAST_JAPANESE * len(sheet.lines):
+        return "ja"
+    return language_of(sheet.lines)
 
 
 def _is_text(heard: dict) -> bool:

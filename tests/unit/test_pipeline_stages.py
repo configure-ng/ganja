@@ -637,6 +637,18 @@ def test_japanese_lyrics_are_timed_without_asking_the_language(tmp_path):
     assert ctx.artifacts["line_objects"][0]["start"] == 1.0
 
 
+def test_the_lyrics_tell_the_language_before_the_voice_does(tmp_path):
+    italian = ["che non il sole", "con te che non sei", "per mari che non so", "io lo so"] * 3
+    stage = LyricAlignStage(_Workers(whisper={"align": HELLO, "transcribe": HELLO}), None)
+    stage._joint = lambda ctx, sheet, vocals, language: []
+    ctx = _ctx(tmp_path)
+    ctx.artifacts.update(sheet=sheet_from_lines(italian, "lrclib"), vocals_wav="v.wav")
+
+    stage.run(ctx)
+
+    assert ctx.artifacts["language"] == "it"
+
+
 # Sung throughout the first 12 seconds and the last 2, as [start, length, pitch].
 SUNG = {"notes": [[1.0, 12.0, 60.0], [30.0, 2.0, 60.0]], "free": []}
 GARBLED = _words(('!"""""', 0.0, 29.9), ("again", 30.0, 31.0))

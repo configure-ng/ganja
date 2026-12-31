@@ -24,8 +24,12 @@ _TIMEOUT_S = 15
 _POLITE_SLEEP_S = 0.3
 
 _LRC_TAG = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
-# A header of the file that someone gave a time, like "ar: Queen"; nothing sung.
-_LRC_HEADER = re.compile(r"\[?(?:(?:ar|al|ti|au|by|re|ve|length|offset):|.*\.lrc\b)", re.IGNORECASE)
+# A header of the file that someone gave a time, like "ar: Queen", or the heading
+# of an act ("第一幕 Chapter 1"); nothing sung.
+_LRC_HEADER = re.compile(
+    r"\[?(?:(?:ar|al|ti|au|by|re|ve|length|offset):|.*\.lrc\b|(?:第\w{1,2}|終)[幕章]\b)",
+    re.IGNORECASE,
+)
 # Straight/curly apostrophes, backtick, acute accent.
 _APOSTROPHES = re.compile("['‘’`´]")
 _HTML_TAG = re.compile(r"<[^>]+>")
