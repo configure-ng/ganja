@@ -30,6 +30,10 @@ _BRACKET_CONTENT_RE = re.compile(r"\[[^\]]*\]")
 _PAREN_CONTENT_RE = re.compile(r"\([^)]*\)")
 _MUSICAL_NOTE_RE = re.compile(r"[♪♫♬♩]")
 _HAS_LETTER_RE = re.compile(r"[^\W\d_]")  # any Unicode letter (keeps non-Latin lyrics)
+# "CHORUS: I've become so numb": which part of the song it is, not sung.
+_SECTION_LABEL_RE = re.compile(
+    r"^\W*(?:pre-?\s?chorus|chorus|verse|bridge|intro|outro|hook|refrain)\s*\d*\s*:", re.IGNORECASE
+)
 _CURLY_QUOTES_TABLE = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
 
 
@@ -55,11 +59,12 @@ def clean_srt_line(text: str) -> str:
     """SRT-route line cleanup. Applies :func:`normalize_lyric_line`,
     then drops ``(stage direction)`` content — SRT parens in our corpus
     are exclusively non-lyric annotations (``(gentle music)``,
-    ``(laughs)``). Returns ``""`` for lines that contain no letters
+    ``(laughs)``) — and a section's name before its lines. Returns ``""`` for lines that contain no letters
     after cleanup so the caller can drop them.
     """
     text = normalize_lyric_line(text)
     text = _PAREN_CONTENT_RE.sub("", text)
+    text = _SECTION_LABEL_RE.sub("", text)
     text = " ".join(text.split())
     if not _HAS_LETTER_RE.search(text):
         return ""

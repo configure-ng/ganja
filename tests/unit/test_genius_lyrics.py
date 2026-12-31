@@ -122,6 +122,11 @@ class TestCleanSrtLine:
         assert clean_srt_line("(aircraft engine rumbling)") == ""
         assert clean_srt_line("Hello (laughs) world") == "Hello world"
 
+    def test_strips_the_name_of_a_section(self):
+        assert clean_srt_line("CHORUS: I've become so numb") == "I've become so numb"
+        assert clean_srt_line("Verse 2:") == ""
+        assert clean_srt_line("They say: chorus") == "They say: chorus"
+
     def test_strips_html_tags_and_notes(self):
         assert clean_srt_line("<i>♪ Hello world ♪</i>") == "Hello world"
 
