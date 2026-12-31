@@ -156,6 +156,24 @@ describe("drawing a mic's pitch", () => {
   });
 });
 
+describe("the lane's pages", () => {
+  const { guidePageStart } = loadGuide();
+
+  it("stand still while the line crosses them, then turn at once", () => {
+    const start = guidePageStart(100, 0);
+    expect(guidePageStart(start + 0.01, 0)).toBeCloseTo(start);
+    expect(guidePageStart(start + 3.2, 0)).toBeCloseTo(start);
+    expect(guidePageStart(start + 3.23, 0)).toBeCloseTo(start + 3.22);
+  });
+
+  it("wait for the sung line to reach the end, but not for long", () => {
+    const start = guidePageStart(100, 0);
+    expect(guidePageStart(start + 3.3, 0.15)).toBeCloseTo(start);
+    expect(guidePageStart(start + 3.4, 0.15)).toBeCloseTo(start + 3.22);
+    expect(guidePageStart(start + 3.5, 1)).toBeCloseTo(start + 3.22);
+  });
+});
+
 describe("the lyrics wipe", () => {
   const { guideLineProgress } = loadGuide();
 

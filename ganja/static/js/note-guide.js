@@ -1,16 +1,21 @@
-// The note guide, laid out as JOYSOUND's: the melody as thin bars, one a syllable,
-// scrolling past a "now" line in the middle of a lane across the top of the TV,
-// each mic's pitch drawn over them as it is sung, giving off stars where it hits
-// them, and over the lane a map of the half minute being sung. In a duet the bars have
-// the colour of the singer they are for, which is also that of the mic taking their
-// part: the one with their number, or with the parts swapped the other.
+// The note guide, laid out as JOYSOUND's on the Switch: the melody as thin bars, one
+// a syllable, standing still in a lane across the top of the TV while a "now" line
+// sweeps over them from left to right; at the end the lane turns to the next page.
+// Each mic's pitch is drawn over the bars as it is sung and stays until the page
+// turns, giving off stars where it hits them. In a duet the bars have the colour of
+// the singer they are for, which is also that of the mic taking their part: the one
+// with their number, or with the parts swapped the other.
 //
 // Bars come from the song's note chart (made with the chart add-on); without
 // one, the lane still draws each singer's pitch. The chart is in the time of
 // the recording it was made from, so the lyrics' offset places it on the video.
 
-// The lane shows this much of the song either side of "now".
-const GUIDE_REACH_S = 1.6;
+// A page of the lane is this much of the song, whatever its tempo, as measured on
+// JOYSOUND.
+const GUIDE_PAGE_S = 3.22;
+// The page turns once the sung line, which runs a little behind "now", has reached
+// its end too, but waits no longer than this: the next page's notes are sounding.
+const GUIDE_TURN_WAIT_S = 0.25;
 // Bars end this long before the next begins, so each syllable shows as its own...
 const GUIDE_BAR_GAP_S = 0.07;
 // ...but keep this share of their length.
@@ -21,17 +26,12 @@ const GUIDE_MARGIN = 2;
 const GUIDE_SPAN = 26;
 // Semitones from one line of the lane to the next.
 const GUIDE_LINE_EVERY = 2;
-// The map shows this much of the song, then turns the page.
-const GUIDE_MAP_S = 30;
-// Where the map is, as shares of the canvas's width and height; the lane is below.
-const GUIDE_MAP = { left: 0.33, right: 0.94, height: 0.13 };
-const GUIDE_LANE_TOP = 0.16;
 // Without a chart, a range a singing voice sits in.
 const GUIDE_DEFAULT_RANGE = { low: 52, high: 76 };
 // A sung note within this of a bar, octaves aside, hits it.
 const GUIDE_HIT_TOLERANCE = 1.0;
-// Pitch frames are kept this long, enough to cross the visible past.
-const GUIDE_TRAIL_S = 3;
+// Pitch frames are kept this long, enough for the whole page.
+const GUIDE_TRAIL_S = GUIDE_PAGE_S + 2 * GUIDE_TURN_WAIT_S;
 // Without a chart, the lane shows only while someone has sung this recently.
 const GUIDE_IDLE_S = 3;
 // A bar's thickness, as a share of the lane's height.
@@ -62,13 +62,14 @@ const GUIDE_LAG_JUMP_S = 0.5;
 const GUIDE_LAG_MAX_S = 1.0;
 // The line reaches its tip when sung this shortly before.
 const GUIDE_FRAME_REACH_S = 0.05;
-// The marker at the line's tip fades in and out over about this long.
+// The dots ahead of the line's tip fade in and out over about this long.
 const GUIDE_HEAD_FADE_S = 0.12;
 // The size of a free section's label, as a share of the lane's height.
 const GUIDE_LABEL_SHARE = 0.2;
-// Stars given off while a bar is being hit, which stay where they were sung.
-const GUIDE_STAR_LIFE_S = 1.6;
-const GUIDE_STAR_EVERY_S = 0.045;
+// Stars given off while a bar is being hit, which stay where they were sung, fading
+// over about a page.
+const GUIDE_STAR_LIFE_S = GUIDE_PAGE_S;
+const GUIDE_STAR_EVERY_S = 0.09;
 
 // Index of the note sounding at `time`, or -1. notes are [start, length, pitch]
 // in video time, sorted by start.
@@ -222,6 +223,10 @@ const guideLagFor = (delays) => {
   return Math.min(GUIDE_LAG_MAX_S, Math.max(0, p90) + GUIDE_LAG_MARGIN_S);
 };
 
+// Where the page shown at `time` starts, with the sung line drawn `lag` behind.
+const guidePageStart = (time, lag) =>
+  Math.floor((time - Math.min(lag, GUIDE_TURN_WAIT_S)) / GUIDE_PAGE_S) * GUIDE_PAGE_S;
+
 const NoteGuide = (() => {
   let canvas = null;
   let getTime = () => 0;
@@ -246,7 +251,7 @@ const NoteGuide = (() => {
   // line is drawn (null until measured).
   let delays = [];
   let lag = null;
-  // Per mic: the marker at the line's tip, and when it last gave off a star.
+  // Per mic: the dots ahead of the line's tip, and when it last gave off a star.
   let heads = {};
   let stars = [];
   let colors = null;
@@ -395,27 +400,24 @@ const NoteGuide = (() => {
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const top = height * GUIDE_LANE_TOP;
-    const laneHeight = height - top;
-    const x = (t) => (0.5 + (t - time) / (2 * GUIDE_REACH_S)) * width;
-    const barHeight = laneHeight * GUIDE_BAR_SHARE;
-    // The middle of a pitch's bar, those out of range pinned to the lane's edges.
-    const y = (pitch) => top + barHeight + (laneHeight - 2 * barHeight) * depth(pitch);
-    const from = time - GUIDE_REACH_S;
-    const to = time + GUIDE_REACH_S;
     // Singing is drawn up to here: just behind "now", where it has arrived.
     const tip = time - (lag || 0);
+    const from = guidePageStart(time, lag || 0);
+    const to = from + GUIDE_PAGE_S;
+    const x = (t) => ((t - from) / GUIDE_PAGE_S) * width;
+    const barHeight = height * GUIDE_BAR_SHARE;
+    // The middle of a pitch's bar, those out of range pinned to the lane's edges.
+    const y = (pitch) => barHeight + (height - 2 * barHeight) * depth(pitch);
 
     ctx.fillStyle = rgba(colors.panel, 0.7);
-    ctx.fillRect(0, top, width, laneHeight);
+    ctx.fillRect(0, 0, width, height);
     drawLines(ctx, width, y);
-    drawFreeSections(ctx, { from, to, x, top, laneHeight });
-    drawBars(ctx, { time, from, to, x, y, barHeight });
+    drawFreeSections(ctx, { from, to, x, height });
+    drawBars(ctx, { from, to, x, y, barHeight });
     ctx.fillStyle = rgba(colors.now, 0.9);
-    ctx.fillRect(width / 2 - 1, top, 2, laneHeight);
-    drawTrails(ctx, { tip, from, x, y, barHeight, dt, nowMs });
+    ctx.fillRect(x(time) - 1.5, 0, 3, height);
+    drawTrails(ctx, { time, tip, from, x, y, barHeight, dt, nowMs });
     drawStars(ctx, { x, y, barHeight, nowMs });
-    drawMap(ctx, { time, width, height });
   };
 
   // How far down the range a pitch is, 0-1.
@@ -431,43 +433,22 @@ const NoteGuide = (() => {
     }
   };
 
-  // The map: the bars of the half minute being sung, and where in it the song is.
-  const drawMap = (ctx, { time, width, height }) => {
-    const [left, right] = [GUIDE_MAP.left * width, GUIDE_MAP.right * width];
-    const mapHeight = GUIDE_MAP.height * height;
-    const from = Math.floor(time / GUIDE_MAP_S) * GUIDE_MAP_S;
-    const x = (t) => left + Math.min(1, Math.max(0, (t - from) / GUIDE_MAP_S)) * (right - left);
-    ctx.fillStyle = rgba(colors.panel, 0.7);
-    ctx.fillRect(left, 0, right - left, mapHeight);
-    ctx.strokeStyle = rgba(colors.line, 0.35);
-    ctx.lineWidth = 1;
-    ctx.strokeRect(left + 0.5, 0.5, right - left - 1, mapHeight - 1);
-    bars.forEach(([start, end, pitch], i) => {
-      if (start > from + GUIDE_MAP_S || end < from) return;
-      ctx.fillStyle = rgba(barColor(i), 0.9);
-      const barTop = mapHeight * (0.12 + 0.7 * depth(pitch));
-      ctx.fillRect(x(start), barTop, Math.max(1, x(end) - x(start)), Math.max(1.5, mapHeight * 0.09));
-    });
-    ctx.fillStyle = rgba(colors.now, 1);
-    ctx.fillRect(x(time) - 1, 0, 2, mapHeight);
-  };
-
   // A free section: a panel across the lane, its label kept in the middle of
   // what shows of it.
-  const drawFreeSections = (ctx, { from, to, x, top, laneHeight }) => {
+  const drawFreeSections = (ctx, { from, to, x, height }) => {
     for (const [start, end] of guideFreeInView(free, from, to)) {
       const [left, right] = [x(start), x(end)];
       ctx.save();
       ctx.beginPath();
-      ctx.rect(left, top, right - left, laneHeight);
+      ctx.rect(left, 0, right - left, height);
       ctx.fillStyle = rgba(colors.bar, 0.2);
       ctx.fill();
       ctx.clip();
-      ctx.font = `700 ${Math.round(laneHeight * GUIDE_LABEL_SHARE)}px ${colors.font}`;
+      ctx.font = `700 ${Math.round(height * GUIDE_LABEL_SHARE)}px ${colors.font}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = rgba(colors.line, 0.95);
-      ctx.fillText(GanjaConfig.translations.freeSection, (left + right) / 2, top + laneHeight / 2);
+      ctx.fillText(GanjaConfig.translations.freeSection, (left + right) / 2, height / 2);
       ctx.restore();
     }
   };
@@ -484,29 +465,22 @@ const NoteGuide = (() => {
     return singer === 3 ? colors.together : colors.mics[singer - 1];
   };
 
-  // The bars, lit along their top edge; the part already sung is dimmed.
-  const drawBars = (ctx, { time, from, to, x, y, barHeight }) => {
+  // The bars, lit along their top edge.
+  const drawBars = (ctx, { from, to, x, y, barHeight }) => {
     bars.forEach(([start, end, pitch], i) => {
       if (start > to || end < from) return;
       const top = y(pitch) - barHeight / 2;
-      const color = barColor(i);
-      const stretch = (a, b, alpha, light) => {
-        if (b <= a) return;
-        ctx.fillStyle = rgba(color, alpha);
-        ctx.fillRect(x(a), top, x(b) - x(a), barHeight);
-        ctx.fillStyle = rgba(colors.line, light);
-        ctx.fillRect(x(a), top, x(b) - x(a), barHeight * 0.35);
-      };
-      stretch(start, Math.min(end, time), 0.5, 0.1);
-      stretch(Math.max(start, time), end, 1, 0.55);
+      ctx.fillStyle = rgba(barColor(i), 1);
+      ctx.fillRect(x(start), top, x(end) - x(start), barHeight);
+      ctx.fillStyle = rgba(colors.line, 0.4);
+      ctx.fillRect(x(start), top, x(end) - x(start), barHeight * 0.3);
     });
   };
 
   // Each mic's pitch, folded onto the bar it is singing against: a thin smooth
-  // line up to a star at its tip.
-  const drawTrails = (ctx, { tip, from, x, y, barHeight, dt, nowMs }) => {
+  // line, with dots from its tip to the "now" line.
+  const drawTrails = (ctx, { time, tip, from, x, y, barHeight, dt, nowMs }) => {
     const lineWidth = Math.max(2, barHeight * 0.36);
-    const tipX = x(tip);
     Object.keys(trails).forEach((mic) => {
       const color = micColor(Number(mic));
       const head = heads[mic];
@@ -528,7 +502,7 @@ const NoteGuide = (() => {
       }
       ctx.restore();
 
-      // The marker rides the tip, fading in and out as singing starts and stops.
+      // The dots ride ahead of the tip, fading in and out as singing starts and stops.
       const fadeStep = dt / GUIDE_HEAD_FADE_S;
       head.alpha = Math.max(0, Math.min(1, head.alpha + (atTip !== null ? fadeStep : -fadeStep)));
       if (atTip !== null) {
@@ -544,8 +518,10 @@ const NoteGuide = (() => {
       }
       if (head.alpha <= 0 || head.y === null) return;
       ctx.fillStyle = rgba(colors.star, head.alpha);
-      starPath(ctx, tipX, head.y, barHeight * 0.9);
-      ctx.fill();
+      const dot = lineWidth * 0.8;
+      for (const share of [1 / 3, 2 / 3]) {
+        ctx.fillRect(x(tip + (time - tip) * share) - dot / 2, head.y - dot / 2, dot, dot);
+      }
     });
   };
 
@@ -636,5 +612,6 @@ if (typeof module !== "undefined" && module.exports) {
     guideLines,
     guideBars,
     guideLagFor,
+    guidePageStart,
   };
 }

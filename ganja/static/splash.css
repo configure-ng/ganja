@@ -174,18 +174,18 @@ video {
 }
 #note-lane {
   position: absolute;
-  top: 12.5vh;
+  top: 16.8vh;
   left: 0;
   width: 100vw;
-  height: 27vh;
+  height: 22.7vh;
   pointer-events: none;
   transition: opacity 0.4s ease;
   /* Read by note-guide.js, which draws the lane. */
   --note-panel: var(--screen);
   --note-line: #ffffff;
-  --note-bar: #1c78d8;
-  --note-now: #6fd3d0;
-  --note-voice: #ffe21f;
+  --note-bar: #0a78f0;
+  --note-now: #22b4ea;
+  --note-voice: #d3efff;
   --note-star: #ffffff;
   --note-together: var(--singer-3);
   --note-mic-1: var(--singer-1);
@@ -194,7 +194,7 @@ video {
   --note-mic-4: #ff9d57;
 }
 
-/* Beside the note lane's map: a row per mic, of a block per section of the song. */
+/* Over the note lane: a row per mic, of a block per section of the song. */
 #section-match {
   position: absolute;
   top: 8vh;
