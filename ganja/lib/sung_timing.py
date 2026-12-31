@@ -34,7 +34,8 @@ _STRAY_TAIL_S = 1.0
 _LEAST_WORD_S = 0.15
 # Where the matcher (joint_match.py) found a line's words in the vocals.
 _HEARD = ("align", "transcribe")
-# Such a word at the end of a line is short, and runs into the next line.
+# Such a word at the end of a line is short, and runs into the next line; past a
+# break, it may be twice this.
 _STRAY_END_S = 1.0
 # Less singing than this left after a word is its own end, not the next word.
 _LEFT_S = 0.3
@@ -228,11 +229,12 @@ def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, fl
     followed = {id(a): b["start"] for a, b in zip(line_objects, line_objects[1:])}
     for line in lines:
         before, last = line["words"][-2:]
+        longest = _STRAY_END_S * (2 if last["start"] - before["end"] >= _BREAK_S else 1)
         if (next_line := followed.get(id(line))) is not None:
             _cut_at_pause(line["words"], next_line, stretches)
         if (
             last["start"] - before["end"] < _STRAY_S
-            or last["end"] - last["start"] > _STRAY_END_S
+            or last["end"] - last["start"] > longest
             or not _is_stray_end(last, followed.get(id(line)), stretches)
         ):
             continue

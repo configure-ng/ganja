@@ -229,9 +229,9 @@ def test_a_line_put_by_its_cue_ends_before_the_next_that_was_heard():
 
 
 def test_a_last_word_put_after_the_break_shares_the_singing_before_it():
-    line = _line(("pull ", 4.0, 5.0), ("it", 10.0, 10.2))
+    line = _line(("pull ", 4.0, 5.0), ("it", 10.0, 11.4))
 
-    fit_to_singing([line, _line(("Is", 10.2, 11.9))], CROWD)
+    fit_to_singing([line, _line(("Is", 11.4, 11.9))], CROWD)
 
     assert _timings(line) == [("pull ", 4.0, 4.5), ("it", 4.5, 5.0)]
 
