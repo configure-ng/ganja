@@ -28,10 +28,11 @@ from pathlib import Path
 
 from ganja.lib import japanese
 from ganja.lib.chart import Note
-from ganja.lib.gap_align import close_gap, find_gaps
+from ganja.lib.gap_align import close_gap, drop_overlaid, drop_squeezed, find_gaps
+from ganja.lib.heard_lines import lines_heard
 from ganja.lib.joint_match import match_words_to_lines_joint_with_stats
 from ganja.lib.lyrics import in_thread
-from ganja.lib.srt_prior import apply_srt_prior
+from ganja.lib.srt_prior import apply_srt_prior, fill_by_neighbours
 from ganja.lib.sung_timing import sung_stretches, unheard_singing
 from ganja.lib.text_language import language_of
 from ganja.lib.token_align import _normalize_token
@@ -143,7 +144,7 @@ class LyricAlignStage:
             if language == "ja":
                 for line in lines:
                     line["words"] = regroup_words(line["words"], japanese.split_words(line["text"]))
-            ctx.artifacts["line_objects"] = lines
+            ctx.artifacts["line_objects"] = lines_heard(lines)
             ctx.artifacts["singers"] = []
             ctx.artifacts["lyric_method"] = "transcribe"
             return
@@ -282,6 +283,8 @@ class LyricAlignStage:
                 raise
             except Exception:  # a refinement must never fail the song
                 logging.exception("Lyrics: re-aligning stretches failed, keeping the first pass")
+        line_objects = drop_squeezed(line_objects)
+        prior: dict = {}
         if cfg.joint_timing_prior and sheet.cues:
             notes = self._notes(ctx)
             try:
@@ -301,7 +304,12 @@ class LyricAlignStage:
                 logging.info(f"Lyrics: {sheet.origin} timing {_describe_prior(prior)}")
             except Exception:  # a refinement must never fail the song
                 logging.exception(f"Lyrics: the {sheet.origin} timing failed, keeping the audio's")
+        line_objects = drop_overlaid(line_objects)
         line_objects = self._close_gaps(ctx, sheet, vocals, language, line_objects)
+        if prior.get("bailed"):
+            line_objects = fill_by_neighbours(
+                line_objects, sheet.lines, sheet.align_lines, sheet.cues, sheet.origin
+            )
         placed = _placed(line_objects)
         # The lines they came with times for are better shown at those.
         if sheet.cues and placed < _LEAST_PLACED * len(sheet.lines):
@@ -437,14 +445,20 @@ class LyricAlignStage:
         if not notes or not _placed(line_objects):
             return line_objects
         before = line_objects
-        for gap in find_gaps(line_objects, sheet.origin, _wav_duration(vocals)):
-            words = self._align_stretch(
-                ctx, sheet, vocals, language, (gap.first, gap.last), (gap.start, gap.end)
-            )
-            if words:
-                line_objects = close_gap(
-                    line_objects, gap, words, sheet.lines, sheet.align_lines, notes
+        duration, tried = _wav_duration(vocals), []
+        # Lines found may bound the ones beside them better: those are tried once more.
+        for _ in range(2):
+            for gap in find_gaps(line_objects, sheet.origin, duration):
+                if gap in tried:
+                    continue
+                tried.append(gap)
+                words = self._align_stretch(
+                    ctx, sheet, vocals, language, (gap.first, gap.last), (gap.start, gap.end)
                 )
+                if words:
+                    line_objects = close_gap(
+                        line_objects, gap, words, sheet.lines, sheet.align_lines, notes
+                    )
         logging.info(
             f"Lyrics: {_placed(line_objects) - _placed(before)} missing lines found between "
             f"others, {_placed(line_objects)}/{len(sheet.lines)} in all"

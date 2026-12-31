@@ -3,7 +3,7 @@
 import pytest
 
 from ganja.lib.chart import Note
-from ganja.lib.gap_align import Gap, close_gap, find_gaps
+from ganja.lib.gap_align import Gap, close_gap, drop_overlaid, drop_squeezed, find_gaps
 
 LINES = ["one two three", "four five six", "seven eight nine"]
 
@@ -83,3 +83,23 @@ def test_a_line_aligned_far_from_its_cue_stays_at_the_cue():
     words = _words(_line(0, 10.0, 11.0), _line(1, 16.0, 18.0), _line(2, 18.0, 19.0))
 
     assert close_gap(placed, GAP, words, LINES, LINES, SUNG) == placed
+
+
+def test_a_line_squeezed_into_no_time_is_not_placed():
+    squeezed = drop_squeezed([_line(0, 10.0, 13.0), _line(1, 13.0, 13.1), _line(2, 13.1, 16.0)])
+
+    assert [bool(obj["words"]) for obj in squeezed] == [True, False, True]
+
+
+def test_a_line_of_a_verse_left_out_does_not_lie_over_another():
+    line = _line(0, 20.0, 23.0)  # like the refrain at 10 s, whose verse is not sung here
+    placed = [_line(0, 10.0, 13.0), _line(1, 13.0, 16.0), _missing(2), _line(0, 13.2, 15.8)]
+
+    assert [bool(o["words"]) for o in drop_overlaid(placed)] == [True, True, False, False]
+    assert drop_overlaid([*placed[:3], line]) == [*placed[:3], line]
+
+
+def test_two_voices_at_once_both_stay():
+    both = [_line(0, 10.0, 13.0), _line(1, 10.0, 13.0), _line(2, 13.0, 16.0)]
+
+    assert drop_overlaid(both) == both

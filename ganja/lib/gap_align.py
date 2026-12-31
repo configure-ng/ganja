@@ -1,4 +1,4 @@
-"""Lines the matcher could not place, aligned again where they must be.
+"""Lines the matcher could not place, or not believably, aligned again where they must be.
 
 A line left out between two that were placed is sung between them, if it is
 sung at all. Aligned with those two alone, over just the vocals they span,
@@ -30,6 +30,8 @@ _MOST_HELD = 2.5
 _LETTERS_A_SYLLABLE = 2.5
 # The least share of a line that has to be on singing.
 _LEAST_SUNG = 0.5
+# A line this much under others that belong together was not sung there.
+_MOST_SHARED = 0.7
 # The vocals around a stretch, so that its first and last words are whole.
 _PAD_S = 0.3
 
@@ -43,6 +45,55 @@ class Gap:
     wanted: list[int]
     start: float
     end: float
+
+
+def drop_squeezed(line_objects: list[dict]) -> list[dict]:
+    """``line_objects`` without a time for the lines squeezed into next to none."""
+    pace = _seconds_per_syllable(line_objects)
+    return [
+        _unplaced(obj) if obj.get("words") and _is_squeezed(obj, pace) else obj
+        for obj in line_objects
+    ]
+
+
+def drop_overlaid(line_objects: list[dict]) -> list[dict]:
+    """``line_objects`` without a time for the lines put on the singing of others.
+
+    A recording that leaves out a verse still has words like its, a refrain's say, so
+    a line of it is heard there. It has fewer of its own neighbours beside it than
+    the lines whose place it is.
+    """
+    out = list(line_objects)
+    while (line := _least_supported(out)) is not None:
+        out[line] = _unplaced(out[line])
+    return out
+
+
+def _least_supported(line_objects: list[dict]) -> int | None:
+    """The line of the shortest run placed that lies under lines of longer ones."""
+    runs: list[list[int]] = []
+    for i, obj in enumerate(line_objects):
+        if not obj.get("words"):
+            continue
+        if runs and runs[-1][-1] == i - 1:
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+    for run in sorted(runs, key=len):
+        longer = [line_objects[k] for other in runs if len(other) > len(run) for k in other]
+        spans = [(obj["start"], obj["end"]) for obj in longer]
+        for i in run:
+            if _share_sung(line_objects[i], spans) >= _MOST_SHARED:
+                return i
+    return None
+
+
+def _unplaced(obj: dict) -> dict:
+    return {**obj, "text": "", "words": [], "source": "interp"}
+
+
+def _is_squeezed(obj: dict, pace: float) -> bool:
+    return _length(obj) < _LEAST_PACE * pace * syllables(obj["text"])
 
 
 def find_gaps(line_objects: list[dict], cue_source: str, duration: float) -> list[Gap]:
@@ -94,7 +145,7 @@ def close_gap(
     out = list(line_objects)
     for i in gap.wanted:
         new, old = aligned.get(i), line_objects[i]
-        if new is None or _length(new) < _LEAST_PACE * pace * _syllables(lines[i]):
+        if new is None or _is_squeezed(new, pace):
             continue
         if _share_sung(new, sung) < _LEAST_SUNG:
             continue
@@ -140,16 +191,17 @@ def _length(obj: dict) -> float:
     return obj["end"] - obj["start"]
 
 
-def _syllables(text: str) -> float:
+def syllables(text: str) -> float:
+    """How many syllables text has, near enough."""
     own = sum(japanese.is_japanese(c) for c in text)
     return own + (letter_count(text) - own) / _LETTERS_A_SYLLABLE
 
 
 def _seconds_per_syllable(line_objects: list[dict]) -> float:
     paces = [
-        _length(obj) / _syllables(obj["text"])
+        _length(obj) / syllables(obj["text"])
         for obj in line_objects
-        if obj.get("words") and _syllables(obj["text"]) > 0
+        if obj.get("words") and syllables(obj["text"]) > 0
     ]
     return median(paces) if paces else 0.0
 

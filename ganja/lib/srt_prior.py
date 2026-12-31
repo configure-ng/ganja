@@ -60,6 +60,8 @@ PRIOR_MAX_MAD_S = 0.75
 # the cue-side gross rate at 2.6%, so snapping a >2 s disagreement to
 # cue+offset is overwhelmingly likely to improve it.
 SNAP_DISAGREE_S = 2.0
+# With captions that wander, the lines around one say how far off its cue is.
+_NEIGHBOURS = 4
 # Alignment and transcription time a word they agree on at most this far apart.
 _SAME_WORD_S = 0.5
 
@@ -253,6 +255,36 @@ def apply_srt_prior(
         len(filled),
     )
     return out, stats
+
+
+def fill_by_neighbours(
+    line_objects: list[dict],
+    lines: list[str],
+    align_lines: list[str],
+    cues: dict[int, tuple[float, float]],
+    source: str,
+) -> list[dict]:
+    """The lines still unplaced at their cues, by what the cues nearby are off by.
+
+    For when the prior bailed: with no one offset for the song nothing is moved, but
+    a line with no time at all is given one if that falls between those around it.
+    """
+    placed = [(o["line_id"], o["start"]) for o in line_objects if o.get("words")]
+    leads = [(lid, start - cues[lid][0]) for lid, start in placed if lid in cues]
+    out = []
+    for obj in line_objects:
+        lid = obj["line_id"]
+        filled = None
+        if not obj.get("words") and lid in cues and len(leads) >= _NEIGHBOURS:
+            near = sorted(leads, key=lambda lead: abs(lead[0] - lid))[:_NEIGHBOURS]
+            offset = median(lead for _, lead in near)
+            t0, t1 = (max(0.0, t + offset) for t in cues[lid])
+            after = max((start for other, start in placed if other < lid), default=0.0)
+            before = min((start for other, start in placed if other > lid), default=float("inf"))
+            if after < t0 < before:
+                filled = _fill_line(lid, lines[lid], align_lines[lid], t0, min(t1, before), source)
+        out.append(filled or obj)
+    return out
 
 
 def _singing_at(start: float, end: float, sung: list[tuple[float, float]] | None) -> float | None:

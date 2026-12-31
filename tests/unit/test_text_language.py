@@ -18,7 +18,11 @@ def test_italian_with_an_english_refrain_is_italian():
 
 
 def test_english_is_english():
-    lines = ["I'm standing on the bridge", "I'm waiting in the dark", "I thought that you'd be here"]
+    lines = [
+        "I'm standing on the bridge",
+        "I'm waiting in the dark",
+        "I thought that you'd be here",
+    ]
 
     assert language_of(lines * 2) == "en"
 

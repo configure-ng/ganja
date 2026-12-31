@@ -2,7 +2,7 @@
 
 import pytest
 
-from ganja.lib.srt_prior import apply_srt_prior, cue_spans_from_srt
+from ganja.lib.srt_prior import apply_srt_prior, cue_spans_from_srt, fill_by_neighbours
 
 KNOBS = dict(margin_s=0.3, max_edit_ratio=0.75)
 
@@ -73,6 +73,21 @@ class TestOffsetFit:
         out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
         assert stats["bailed"] == "wide_spread"
         assert out is objs
+
+
+def test_with_cues_that_wander_a_missing_line_goes_by_those_beside_it():
+    lines = ["one", "two", "three", "four", "five"]
+    cues = {i: (10.0 * i - i, 10.0 * i - i + 2.0) for i in range(5)}  # a second more off each
+    objs = [
+        {"line_id": i, "words": [{"word": lines[i]}], "start": 10.0 * i, "end": 10.0 * i + 2}
+        for i in range(5)
+    ]
+    objs[2] = {"line_id": 2, "text": "", "words": [], "start": 12, "end": 30, "source": "interp"}
+
+    out = fill_by_neighbours(objs, lines, lines, cues, "lrclib")
+
+    assert out[:2] == objs[:2] and out[3:] == objs[3:]
+    assert (out[2]["text"], out[2]["start"], out[2]["source"]) == ("three", 20.0, "lrclib")
 
 
 class TestSnapRepair:

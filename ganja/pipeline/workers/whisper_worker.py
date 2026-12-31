@@ -19,6 +19,7 @@ import logging
 import os
 import threading
 import warnings
+from collections import Counter
 from dataclasses import asdict
 
 import numpy as np
@@ -174,26 +175,22 @@ def _end_job() -> None:
 
 
 def detect_language(state: _State, audio: str) -> str:
-    """The language sung in the loudest 30 seconds of the vocals."""
+    """The language the vocals are most likely sung in over the whole song, the
+    louder half minutes counting for more: any one alone may be shouts or an English hook.
+    """
     import whisper
 
     samples = whisper.load_audio(audio)
     window = whisper.audio.N_SAMPLES
-    if len(samples) > window:
-        second = whisper.audio.SAMPLE_RATE
-        blocks = len(samples) // second
-        energy = np.convolve(
-            np.square(samples[: blocks * second]).reshape(blocks, second).sum(axis=1),
-            np.ones(window // second),
-            mode="valid",
-        )
-        start = int(np.argmax(energy)) * second
-        samples = samples[start : start + window]
-    mel = whisper.log_mel_spectrogram(whisper.pad_or_trim(samples), state.model.dims.n_mels).to(
-        state.model.device
-    )
-    _, probs = state.model.detect_language(mel)
-    return max(probs, key=probs.get)
+    likely: Counter = Counter()
+    for start in range(0, len(samples), window):
+        piece = samples[start : start + window]
+        mel = whisper.log_mel_spectrogram(whisper.pad_or_trim(piece), state.model.dims.n_mels)
+        _, probs = state.model.detect_language(mel.to(state.model.device))
+        loudness = float(np.sqrt(np.square(piece).sum() / window))
+        for language, probability in probs.items():
+            likely[language] += loudness * probability
+    return likely.most_common(1)[0][0]
 
 
 def _handle(state: _State, job: dict, cancel: threading.Event):
