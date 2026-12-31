@@ -152,6 +152,13 @@ class TestPickEntry:
 
         assert lyrics.pick_entry([half, *whole], "Song - YOASOBI", 268) is whole[0]
 
+    def test_lyrics_rushed_through_at_the_end_give_way(self):
+        lines = "".join(f"[03:3{i // 5}.{i % 5 * 2}0]Baby\n" for i in range(8))
+        rushed = _entry("Song", duration=222.0, lrc="[00:18.00]Baby\n" + lines)
+        edit = _entry("Song", duration=225.0, lrc="[00:18.00]" + "Baby " * 9)
+
+        assert lyrics.pick_entry([rushed, edit], "Song - YOASOBI", 222) is edit
+
     def test_a_different_song_is_no_match(self):
         assert lyrics.pick_entry([_entry("アイドル")], "夜に駆ける - YOASOBI", None) is None
 

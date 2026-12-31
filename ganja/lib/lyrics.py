@@ -60,6 +60,11 @@ _UNKNOWN_LENGTH_GAP_S = 5.0
 _WHOLE = 0.85
 _SAME_RECORDING_S = 4.0
 _VERSES_MISSING_GAP_S = 5.0
+# And for one that has this many lines no longer than this: whoever timed it ran
+# out of song, as with an edit's length given to the whole song's lyrics.
+_RUSHED_LINES = 5
+_RUSHED_S = 0.5
+_RUSHED_GAP_S = 5.0
 # Two entries are of one song when their words are this alike, 0-1.
 _SAME_WORDS = 0.8
 
@@ -163,6 +168,7 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
             + (_UNWANTED_SCRIPT_GAP_S if unwanted else 0)
             + (_UNNAMED_SINGERS_GAP_S if unnamed else 0)
             + (_VERSES_MISSING_GAP_S if in_part else 0)
+            + (_RUSHED_GAP_S if _is_rushed(entry) else 0)
         )
 
     named = [
@@ -188,6 +194,12 @@ def _has_stray_script(lrc: str) -> bool:
 
 def _is_romaji(lrc: str) -> bool:
     return japanese.is_romaji(" ".join(text for _, text in parse_lrc(lrc)))
+
+
+def _is_rushed(entry: dict) -> bool:
+    starts = [start for start, text in parse_lrc(entry.get("syncedLyrics") or "") if text]
+    rushed = sum(0 < after - start < _RUSHED_S for start, after in zip(starts, starts[1:]))
+    return rushed >= _RUSHED_LINES
 
 
 def _length_sung(entry: dict) -> float:
