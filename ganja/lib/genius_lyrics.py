@@ -34,6 +34,13 @@ _HAS_LETTER_RE = re.compile(r"[^\W\d_]")  # any Unicode letter (keeps non-Latin 
 _SECTION_LABEL_RE = re.compile(
     r"^\W*(?:pre-?\s?chorus|chorus|verse|bridge|intro|outro|hook|refrain)\s*\d*\s*:", re.IGNORECASE
 )
+# "Music, Lyrics, Arrange : n-buna": who made it, on the video's title card.
+_CREDIT_RE = re.compile(
+    r"^(?:(?:music|lyrics?|words|arrange(?:d|ment)?|compose[dr]|written|produce[dr]|vocals?|video"
+    r"|director|directed|movie|illustration|mix|subtitles?|作詞|作曲|編曲|歌|唄|映像|動画|字幕)"
+    r"[\s,、・&/]*)+(?:by\s*)?[:：]",
+    re.IGNORECASE,
+)
 _CURLY_QUOTES_TABLE = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
 
 
@@ -53,6 +60,11 @@ def normalize_lyric_line(text: str) -> str:
     text = _MUSICAL_NOTE_RE.sub("", text)
     text = text.translate(_CURLY_QUOTES_TABLE)
     return " ".join(text.split())
+
+
+def is_credit(text: str) -> bool:
+    """Whether a caption says who made the song or its video; nothing sung."""
+    return _CREDIT_RE.match(normalize_lyric_line(text)) is not None
 
 
 def clean_srt_line(text: str) -> str:

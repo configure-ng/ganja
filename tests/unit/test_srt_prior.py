@@ -346,3 +346,17 @@ class TestCueSpansFromSrt:
         texts, spans = cue_spans_from_srt(srt_text)
         assert texts == ["Hello world"]
         assert spans == [(2.5, 4.0)]
+
+    def test_the_title_card_is_not_lyrics(self):
+        cards = [
+            "Say it",
+            "『Say it』 The Band",
+            "Music, Lyrics : Someone",
+            "Vocal：Another",
+            "Hey",
+        ]
+        srt_text = "\n".join(
+            f"{i}\n00:00:0{i},000 --> 00:00:0{i},500\n{card}\n" for i, card in enumerate(cards, 1)
+        )
+
+        assert cue_spans_from_srt(srt_text)[0] == ["Say it", "Hey"]

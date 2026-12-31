@@ -37,7 +37,7 @@ from statistics import median
 
 import srt
 
-from ganja.lib.genius_lyrics import clean_srt_line
+from ganja.lib.genius_lyrics import clean_srt_line, is_credit
 from ganja.lib.joint_match import _tokenise_lines, _transcribe_match_and_count_in_window
 from ganja.lib.token_align import _normalize_token
 from ganja.lib.windowed_realign import ANCHOR_MIN_RATIO, analyze_pass1
@@ -81,13 +81,19 @@ def cue_spans_from_srt(srt_text: str) -> tuple[list[str], list[tuple[float, floa
     """Cleaned cue texts and their ``(start, end)`` spans in seconds.
 
     Applies the same per-cue cleanup as the lyric-align stage's SRT
-    load (clean + drop empty), so the returned texts are positionally
+    load (clean + drop empty, and the title card: credits, and the
+    song's name in 『』 over them), so the returned texts are positionally
     identical to the lyric lines the matcher consumed — the spans are
     the timing that load step throws away.
     """
     texts: list[str] = []
     spans: list[tuple[float, float]] = []
     for sub in srt.parse(srt_text):
+        if is_credit(sub.content):
+            if texts and texts[-1].startswith("『"):
+                texts.pop()
+                spans.pop()
+            continue
         cleaned = clean_srt_line(sub.content)
         if cleaned:
             texts.append(cleaned)
