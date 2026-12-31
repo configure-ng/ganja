@@ -722,6 +722,21 @@ def test_a_song_renamed_while_waiting_is_still_processed(room):
     assert room.manager.status(RENAMED) == "ready"
 
 
+def test_the_lyrics_picked_for_a_waiting_song_outlast_a_restart(room, tmp_path):
+    room.manager.reprocess(SONG, {"source": "captions"})
+
+    restarted = _Room(tmp_path)
+    restarted.manager.request(SONG)
+    restarted.work()
+    restarted.manager.reprocess(SONG)
+    restarted.work()
+
+    assert [choice for stage, _, choice in restarted.runs if stage == "lyrics"] == [
+        {"source": "captions"},
+        None,
+    ]
+
+
 def test_a_song_renamed_while_being_processed_starts_again(room):
     separate = room.manager._separate.effect
 

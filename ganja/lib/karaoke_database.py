@@ -1,5 +1,6 @@
 """SQLite database layer for persistent song library storage."""
 
+import json
 import os
 import sqlite3
 import threading
@@ -7,7 +8,7 @@ import threading
 from ganja.lib.get_platform import get_data_directory
 
 # Bump when the schema changes and add a branch to _migrate().
-_SCHEMA_VERSION = 12
+_SCHEMA_VERSION = 13
 
 # Columns added since 1.20.0: (the version that added it, table, column, type).
 _MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
@@ -38,6 +39,7 @@ _MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
     (8, "plays", "score", "INTEGER"),
     (8, "plays", "score_details", "TEXT"),
     (11, "songs", "processing_problem", "TEXT"),
+    (13, "songs", "lyrics_choice", "TEXT"),
 )
 
 _SCHEMA = """
@@ -97,6 +99,9 @@ CREATE TABLE IF NOT EXISTS songs (
     processing_status TEXT,
     -- What stopped it, if anything did (processing_problem.py).
     processing_problem TEXT,
+    -- Where its lyrics are to come from if someone picked, as JSON (see
+    -- StageContext); NULL once it is processed.
+    lyrics_choice TEXT,
     -- 1 for a song picked to be made karaoke: only these get lyrics, a note
     -- chart and the pipeline, and play on a plain background. 0 plays as is.
     karaoke INTEGER NOT NULL DEFAULT 0,
@@ -646,6 +651,22 @@ class KaraokeDatabase:
                 "SELECT processing_problem FROM songs WHERE file_path = ?", (file_path,)
             ).fetchone()
         return row[0] if row else None
+
+    def set_lyrics_choice(self, file_path: str, choice: dict | None) -> None:
+        """Store where a song's lyrics are to come from when it is next processed."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE songs SET lyrics_choice = ? WHERE file_path = ?",
+                (json.dumps(choice) if choice else None, file_path),
+            )
+
+    def get_lyrics_choice(self, file_path: str) -> dict | None:
+        """Where a song's lyrics are to come from; None if nobody picked."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT lyrics_choice FROM songs WHERE file_path = ?", (file_path,)
+            ).fetchone()
+        return json.loads(row[0]) if row and row[0] else None
 
     def set_duration(self, file_path: str, seconds: float) -> None:
         """Store a duration in whole seconds, only if the row has none yet.

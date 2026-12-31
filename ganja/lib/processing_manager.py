@@ -135,7 +135,6 @@ class _Active:
     song: str
     cancel: CancelToken
     estimate: ProcessingEstimate
-    lyrics_choice: dict | None = None
     only: Part | None = None
     started: float = field(default_factory=time.time)
 
@@ -200,7 +199,6 @@ class ProcessingManager:
         self._chart = NoteChartStage(db, workers)
         self._rates = StepRates(db)
         self._pending: list[str] = []
-        self._choices: dict[str, dict] = {}
         # Songs processed already that only need this part made.
         self._only: dict[str, Part] = {}
         # Failed songs and charts tried again this run, so each is tried once more.
@@ -219,9 +217,6 @@ class ProcessingManager:
         """Carry a renamed song's processing over to its new path; a run under
         way starts again, keeping the vocals if it had separated them."""
         active = self._active if self._is_active(old_path) else None
-        choice = active.lyrics_choice if active else self._choices.pop(old_path, None)
-        if choice is not None:
-            self._choices[new_path] = choice
         only = active.only if active else self._only.pop(old_path, None)
         if only is not None:
             self._only[new_path] = only
@@ -289,7 +284,7 @@ class ProcessingManager:
         self._db.set_processing_status(song_path, None)
         self._only.pop(song_path, None)
         if lyrics_choice:
-            self._choices[song_path] = lyrics_choice
+            self._db.set_lyrics_choice(song_path, lyrics_choice)
         self._enqueue(song_path)
         return True
 
@@ -342,7 +337,7 @@ class ProcessingManager:
         if song_path in self._pending:
             self._pending.remove(song_path)
         self._only.pop(song_path, None)
-        self._choices[song_path] = lyrics_choice
+        self._db.set_lyrics_choice(song_path, lyrics_choice)
         # One downloaded again may have been processed with other lyrics.
         self._db.set_processing_status(song_path, None)
 
@@ -350,7 +345,7 @@ class ProcessingManager:
         """Stop processing a song, or take it out of the queue."""
         if song_path in self._pending:
             self._pending.remove(song_path)
-            self._choices.pop(song_path, None)
+            self._db.set_lyrics_choice(song_path, None)
             self._only.pop(song_path, None)
             self._db.set_processing_status(song_path, self._stopped_status(song_path))
             self._changed()
@@ -479,29 +474,27 @@ class ProcessingManager:
             while self._pending:
                 song = next_in_line(self._pending, self._get_now_playing(), self._queue_position)
                 try:
-                    self._process(song, self._choices.pop(song, None))
+                    self._process(song)
                 except Exception:  # one bad song must not stop the rest
                     logging.exception(f"Processing: could not process {song}")
         finally:
             self._working = False
             self._greenlet = None
 
-    def _process(self, song_path: str, lyrics_choice: dict | None) -> None:
+    def _process(self, song_path: str) -> None:
         name = self._display_name(song_path)
         record = {"song": song_path, "title": name, "lyrics": None, "chart": None, "problem": None}
         only = self._only.pop(song_path, None)
         song_seconds = self._get_duration(song_path)
         steps = self._steps(song_path, only)
         estimate = ProcessingEstimate(self._rates.expected(steps, song_seconds))
-        self._active = _Active(
-            song_path, CancelToken(on_phase=self._on_phase), estimate, lyrics_choice, only
-        )
+        self._active = _Active(song_path, CancelToken(on_phase=self._on_phase), estimate, only)
         self.log.percent = None
         waits = self._song_server.waits
         self._changed()
         logging.info(f"Processing: {name}")
         try:
-            record.update(self._run(song_path, lyrics_choice, only))
+            record.update(self._run(song_path, only))
             if FAILED not in (record["status"], record["lyrics"], record["chart"]):
                 estimate.finish()
                 # How long the server was away says nothing of the next song.
@@ -522,6 +515,7 @@ class ProcessingManager:
             self._active = None
         problem = record["problem"]
         self._db.set_processing_status(song_path, record["status"], problem and problem.value)
+        self._db.set_lyrics_choice(song_path, None)
         record["finished"] = time.time()
         self._recent.appendleft(record)
         logging.info(f"Processing: {name} {record['status']}")
@@ -563,7 +557,8 @@ class ProcessingManager:
             self._active.estimate.bar_moved(self.log.percent)
         self._changed()
 
-    def _run(self, song_path: str, lyrics_choice: dict | None, only: Part | None) -> dict:
+    def _run(self, song_path: str, only: Part | None) -> dict:
+        lyrics_choice = self._db.get_lyrics_choice(song_path)
         if not only and not lyrics_choice and NO_VOCALS_TITLE.search(os.path.basename(song_path)):
             logging.info("Processing: the title says it is already a karaoke track")
             return {"status": INSTRUMENTAL}
