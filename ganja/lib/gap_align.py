@@ -27,6 +27,9 @@ _LEAST_PACE = 0.4
 _MOST_HELD = 2.5
 # The least share of a line that has to be on singing.
 _LEAST_SUNG = 0.5
+# One with less than this on singing was put in a rest, if singing with no line is near.
+_SILENT = 0.15
+_FREE_S = 1.0
 # A line this much under others that belong together was not sung there.
 _MOST_SHARED = 0.7
 # The vocals around a stretch, so that its first and last words are whole.
@@ -63,6 +66,26 @@ def drop_overlaid(line_objects: list[dict]) -> list[dict]:
     out = list(line_objects)
     while (line := _least_supported(out)) is not None:
         out[line] = _unplaced(out[line])
+    return out
+
+
+def drop_silent(line_objects: list[dict], notes: list[Note]) -> list[dict]:
+    """``line_objects`` without a time for the lines put in a rest beside singing that
+    no line has: a solo's length early, say. Where nothing is free, they may be spoken."""
+    sung = sung_stretches(notes)
+    placed = [i for i, obj in enumerate(line_objects) if obj.get("words")]
+    out = list(line_objects)
+    for before, i, after in zip([None, *placed], placed, [*placed[1:], None]):
+        if _share_sung(line_objects[i], sung) >= _SILENT:
+            continue
+        start = 0.0 if before is None else line_objects[before]["end"]
+        end = float("inf") if after is None else line_objects[after]["start"]
+        own = line_objects[i]
+        # What it lies on is the end of its neighbour's.
+        free = [(max(a, own["end"], start), min(b, end)) for a, b in sung]
+        free += [(max(a, start), min(b, own["start"])) for a, b in sung]
+        if any(b - a >= _FREE_S for a, b in free):
+            out[i] = _unplaced(own)
     return out
 
 

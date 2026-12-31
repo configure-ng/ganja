@@ -28,7 +28,13 @@ from pathlib import Path
 
 from ganja.lib import japanese
 from ganja.lib.chart import Note
-from ganja.lib.gap_align import close_gap, drop_overlaid, drop_squeezed, find_gaps
+from ganja.lib.gap_align import (
+    close_gap,
+    drop_overlaid,
+    drop_silent,
+    drop_squeezed,
+    find_gaps,
+)
 from ganja.lib.heard_lines import lines_heard
 from ganja.lib.joint_match import match_words_to_lines_joint_with_stats
 from ganja.lib.lyrics import in_thread
@@ -305,11 +311,17 @@ class LyricAlignStage:
             except Exception:  # a refinement must never fail the song
                 logging.exception(f"Lyrics: the {sheet.origin} timing failed, keeping the audio's")
         line_objects = drop_overlaid(line_objects)
+        first_placed = line_objects
         line_objects = self._close_gaps(ctx, sheet, vocals, language, line_objects)
         if prior.get("bailed"):
             line_objects = fill_by_neighbours(
                 line_objects, sheet.lines, sheet.align_lines, sheet.cues, sheet.origin
             )
+        # A line taken out of a rest goes back there if no better place was found.
+        line_objects = [
+            old if old.get("words") and not new.get("words") else new
+            for new, old in zip(line_objects, first_placed)
+        ]
         placed = _placed(line_objects)
         # The lines they came with times for are better shown at those.
         if sheet.cues and placed < _LEAST_PLACED * len(sheet.lines):
@@ -444,7 +456,7 @@ class LyricAlignStage:
         notes = self._notes(ctx)
         if not notes or not _placed(line_objects):
             return line_objects
-        before = line_objects
+        line_objects = before = drop_silent(line_objects, notes)
         duration, tried = _wav_duration(vocals), []
         # Lines found may bound the ones beside them better: those are tried once more.
         for _ in range(2):

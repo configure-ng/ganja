@@ -3,7 +3,14 @@
 import pytest
 
 from ganja.lib.chart import Note
-from ganja.lib.gap_align import Gap, close_gap, drop_overlaid, drop_squeezed, find_gaps
+from ganja.lib.gap_align import (
+    Gap,
+    close_gap,
+    drop_overlaid,
+    drop_silent,
+    drop_squeezed,
+    find_gaps,
+)
 
 LINES = ["one two three", "four five six", "seven eight nine"]
 
@@ -89,6 +96,15 @@ def test_a_line_squeezed_into_no_time_is_not_placed():
     squeezed = drop_squeezed([_line(0, 10.0, 13.0), _line(1, 13.0, 13.1), _line(2, 13.1, 16.0)])
 
     assert [bool(obj["words"]) for obj in squeezed] == [True, False, True]
+
+
+def test_a_line_put_in_a_solo_before_it_is_sung_is_looked_for_again():
+    lines = [_line(0, 0.0, 4.0), _line(1, 4.0, 8.0), _line(2, 33.0, 36.0)]
+    notes = [Note(0.0, 4.2, 60), Note(30.0, 2.5, 60), Note(33.0, 3.0, 60)]
+
+    assert not drop_silent(lines, notes)[1]["words"]
+    # With no singing left over, it may be spoken.
+    assert drop_silent(lines, [notes[0], notes[2]]) == lines
 
 
 def test_a_line_of_a_verse_left_out_does_not_lie_over_another():
