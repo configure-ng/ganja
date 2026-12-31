@@ -21,6 +21,11 @@ _UNHEARD_S = 10.0
 _STRAY_S = 2.0
 # The first word of a line, this long before the second, was timed in a pause.
 _STRAY_START_S = 1.0
+# One this long before was heard in an "ooh" of the break, unless it is a call that
+# stands alone: "Tonight, ... love is rationed".
+_EARLY_START_S = 3.0
+_LONGEST_START_S = 1.0
+_CALLS = {"oh", "ooh", "ah", "hey", "yeah", "whoa"}
 # Words this long after the one before them, past the next line's start, were
 # not sung there; each takes this long at least.
 _STRAY_TAIL_S = 1.0
@@ -279,6 +284,25 @@ def _rejoin_stray_starts(line_objects: list[dict], stretches: list[tuple[float, 
         word["start"], word["end"] = resumed[0], min(resumed[1], after["start"])
 
 
+def _rejoin_early_start(words: list[dict], stretches: list[tuple[float, float]]) -> None:
+    """Move a line's first word, sung long before the rest, on to the rest, in place."""
+    if len(words) < 2:
+        return
+    word, after = words[:2]
+    text = word["word"].strip()
+    if (
+        after["start"] - word["end"] < _EARLY_START_S
+        or not text[-1:].isalnum()
+        or text.lower() in _CALLS
+    ):
+        return
+    sung = _containing(stretches, after["start"])
+    start = sung[0] if sung else after["start"]
+    if after["start"] - start < _LEFT_S:
+        after["start"] = (start + after["end"]) / 2
+    word["start"], word["end"] = max(start, after["start"] - _LONGEST_START_S), after["start"]
+
+
 def _is_stray_end(
     last: dict, next_line: float | None, stretches: list[tuple[float, float]]
 ) -> bool:
@@ -357,5 +381,6 @@ def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
             )
     for line in line_objects:
         if line.get("words"):
+            _rejoin_early_start(line["words"], stretches)
             line["start"] = line["words"][0]["start"]
             line["end"] = line["words"][-1]["end"]

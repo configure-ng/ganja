@@ -195,6 +195,22 @@ def test_the_first_word_left_at_the_line_before_goes_on_to_its_own():
     assert _timings(line) == [("Players ", 10.0, 11.0), ("only", 11.0, 12.0)]
 
 
+def test_the_first_word_heard_in_the_break_goes_on_to_the_rest():
+    line = _line(("The ", 2.0, 3.0), ("wild ", 10.0, 11.0), ("dogs", 11.0, 12.0))
+
+    fit_to_singing([line], CROWD)
+
+    assert _timings(line) == [("The ", 10.0, 10.5), ("wild ", 10.5, 11.0), ("dogs", 11.0, 12.0)]
+
+
+def test_a_call_before_a_rest_stays():
+    line = _line(("Tonight, ", 2.0, 5.0), ("love", 10.0, 12.0))
+
+    fit_to_singing([line], CROWD)
+
+    assert _timings(line)[0] == ("Tonight, ", 2.0, 5.0)
+
+
 def test_the_last_word_is_not_held_over_a_pause_to_the_next_line():
     line = _line(("the ", 2.0, 2.4), ("crowd", 2.4, 10.1))
 
