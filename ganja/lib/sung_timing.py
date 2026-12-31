@@ -26,6 +26,8 @@ _STRAY_START_S = 1.0
 _EARLY_START_S = 3.0
 _LONGEST_START_S = 1.0
 _CALLS = {"oh", "ooh", "ah", "hey", "yeah", "whoa"}
+# A pause this long is a break in the song, which few lines are sung across.
+_BREAK_S = 5.0
 # Words this long after the one before them, past the next line's start, were
 # not sung there; each takes this long at least.
 _STRAY_TAIL_S = 1.0
@@ -204,8 +206,8 @@ def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, fl
     followed = {id(a): b["start"] for a, b in zip(line_objects, line_objects[1:])}
     for line in lines:
         before, last = line["words"][-2:]
-        if followed.get(id(line)) is not None:
-            _cut_at_pause(last, stretches)
+        if (next_line := followed.get(id(line))) is not None:
+            _cut_at_pause(line["words"], next_line, stretches)
         if (
             last["start"] - before["end"] < _STRAY_S
             or last["end"] - last["start"] > _STRAY_END_S
@@ -221,16 +223,28 @@ def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, fl
             last["start"], last["end"] = free[0]
 
 
-def _cut_at_pause(last: dict, stretches: list[tuple[float, float]]) -> None:
-    """End a line's last word, held across a pause to the next line, where it stops."""
-    sung = [(a, b) for a, b in stretches if b > last["start"] and a < last["end"]]
-    if (
-        len(sung) > 1
-        and last["end"] - sung[-1][0] < _LEFT_S
-        and sung[-1][0] - sung[-2][1] >= _STRAY_S
-        and sung[-2][1] - last["start"] >= _LEFT_S
-    ):
-        last["end"] = sung[-2][1]
+def _cut_at_pause(
+    words: list[dict], next_line: float, stretches: list[tuple[float, float]]
+) -> None:
+    """End a line whose last words are held across a pause to the next line where the
+    singing stops, in place."""
+    for i, word in enumerate(words):
+        sung = [(a, b) for a, b in stretches if b > word["start"] and a < word["end"] + _TOUCH_S]
+        if len(sung) < 2 or sung[-1][0] - sung[-2][1] < _STRAY_S:
+            continue
+        stopped, resumed = sung[-2][1], sung[-1][0]
+        rest = words[i:]
+        left = _STRAY_END_S if resumed - stopped >= _BREAK_S else _LEFT_S
+        each = (stopped - word["start"]) / len(rest)
+        if (
+            each >= _LEFT_S
+            and words[-1]["end"] - resumed < left
+            and next_line - words[-1]["end"] < _STRAY_S
+        ):
+            for at, held in enumerate(rest):
+                held["start"] = word["start"] + at * each
+                held["end"] = held["start"] + each
+            return
 
 
 def _rejoin_stray_tails(line_objects: list[dict], stretches: list[tuple[float, float]]) -> None:

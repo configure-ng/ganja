@@ -280,6 +280,17 @@ class TestCoverageFill:
         assert out[4] is objs[4]
 
 
+def test_a_line_before_a_break_is_not_spread_over_it():
+    lines, objs, transcribe, cues = _anchor_song(lead_s=1.0)
+    lines.append("na na na")
+    cues[4] = (49.0, 69.0)
+    sung = [(o["start"], o["end"]) for o in objs] + [(50.0, 53.0)]
+    out, _ = apply_srt_prior(
+        [*objs, _interp_obj(4, 45.0, 45.0)], transcribe, lines, lines, cues, sung=sung, **KNOBS
+    )
+    assert (out[4]["start"], out[4]["end"]) == (50.0, 53.0)
+
+
 class TestOverlongLine:
     def test_a_line_heard_across_its_neighbours_goes_to_its_cue(self):
         lines, objs, transcribe, cues = _anchor_song()

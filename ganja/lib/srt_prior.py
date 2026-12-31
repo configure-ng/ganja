@@ -62,6 +62,8 @@ PRIOR_MAX_MAD_S = 0.75
 SNAP_DISAGREE_S = 2.0
 # With captions that wander, the lines around one say how far off its cue is.
 _NEIGHBOURS = 4
+# A silence this long within a cue comes after its line, which is over by then.
+_BREAK_S = 5.0
 # A line that lasts this long, and twice as long as until the next cue, is not one line.
 _OVERLONG_S = 10.0
 # To find the offset by vote, a line of this many words is heard where this share of
@@ -255,6 +257,8 @@ def apply_srt_prior(
         else:
             later = [start for other, start in kept if other > lid and start > target]
             end = min([cue[1] + offset, *later])
+            if is_sung:
+                end = _until_break(target, end, sung)
             fill = _fill_line(lid, lines[lid], align_lines[lid], target, end, source)
             if fill is not None:
                 out.append(fill)
@@ -389,6 +393,15 @@ def _singing_at(start: float, end: float, sung: list[tuple[float, float]] | None
     if sung is None:
         return start
     return next((max(a, start) for a, b in sung if b > start and a < end), None)
+
+
+def _until_break(start: float, end: float, sung: list[tuple[float, float]] | None) -> float:
+    """Where a line from start to end stops: at the first long rest, if it has one."""
+    within = [(a, min(b, end)) for a, b in sung or [] if b > start and a < end]
+    for (_, stopped), resumed in zip(within, [a for a, _ in within[1:]] + [end]):
+        if resumed - stopped >= _BREAK_S:
+            return stopped
+    return end
 
 
 def _shift_line(obj: dict, delta: float, source: str) -> dict:

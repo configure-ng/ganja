@@ -219,6 +219,14 @@ def test_the_last_word_is_not_held_over_a_pause_to_the_next_line():
     assert _timings(line)[1] == ("crowd", 2.4, 5.0)
 
 
+def test_the_last_words_are_not_held_over_a_break_to_the_next_line():
+    line = _line(("the ", 2.0, 2.4), ("wild ", 2.4, 10.4), ("dogs", 10.4, 10.6))
+
+    fit_to_singing([line, _line(("Staring", 10.6, 11.9))], CROWD)
+
+    assert _timings(line)[1:] == [("wild ", 2.4, 3.7), ("dogs", 3.7, 5.0)]
+
+
 def test_words_put_after_the_next_line_began_go_back_before_it():
     # "For | the longest time", the rest of it heard in the next one.
     line = _line(("For ", 1.0, 2.0), ("the ", 10.5, 10.7), ("time", 11.0, 11.5))
