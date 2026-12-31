@@ -280,6 +280,24 @@ class TestCoverageFill:
         assert out[4] is objs[4]
 
 
+class TestOverlongLine:
+    def test_a_line_heard_across_its_neighbours_goes_to_its_cue(self):
+        lines, objs, transcribe, cues = _anchor_song()
+        lid = len(lines)
+        lines += ["take on me", "take me on"]
+        start = objs[-1]["end"] + 10.0
+        cues[lid], cues[lid + 1] = (start - 1.0, start + 3.0), (start + 3.0, start + 7.0)
+        long = _placed_obj(lid, lines[lid], start - 5.0)
+        long["words"][-1]["end"] = long["end"] = start + 9.0
+        transcribe = transcribe + long["words"]
+        missing = _interp_obj(lid + 1, start + 9.0, start + 9.0)
+        out, stats = apply_srt_prior(
+            [*objs, long, missing], transcribe, lines, lines, cues, **KNOBS
+        )
+        assert stats["filled_line_ids"] == [lid, lid + 1]
+        assert out[lid]["end"] <= out[lid + 1]["start"]
+
+
 class TestOffsetByVote:
     """A song of one chorus over and over has no line sung only once to go by."""
 

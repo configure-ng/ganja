@@ -62,6 +62,8 @@ PRIOR_MAX_MAD_S = 0.75
 SNAP_DISAGREE_S = 2.0
 # With captions that wander, the lines around one say how far off its cue is.
 _NEIGHBOURS = 4
+# A line that lasts this long, and twice as long as until the next cue, is not one line.
+_OVERLONG_S = 10.0
 # To find the offset by vote, a line of this many words is heard where this share of
 # them are; the winning offset has this share of the lines, and this many times
 # those of any other.
@@ -167,6 +169,7 @@ def apply_srt_prior(
 
     if voted:
         line_objects = _without_strays(line_objects, cue_starts, offset)
+    line_objects = _without_overlong(line_objects, cue_spans_by_line, offset)
 
     def heard_ratio(lid: int, start: float, end: float) -> float:
         """The share of a line's words transcribed between start and end."""
@@ -295,6 +298,22 @@ def _without_strays(
     if len(strays) <= len(placed) / 2:
         return line_objects
     return [{**o, "words": []} if o["line_id"] in strays else o for o in line_objects]
+
+
+def _without_overlong(
+    line_objects: list[dict], cues: dict[int, tuple[float, float]], offset: float
+) -> list[dict]:
+    """``line_objects`` with no time for the lines away from their cues that last over
+    others': their words were heard, but some of them in the lines around."""
+
+    def overlong(obj: dict) -> bool:
+        if not obj.get("words") or obj["line_id"] not in cues:
+            return False
+        start, end = cues[obj["line_id"]]
+        away = abs(obj["start"] - start - offset) > SNAP_DISAGREE_S
+        return away and obj["end"] - obj["start"] > max(2 * (end - start), _OVERLONG_S)
+
+    return [{**o, "words": []} if overlong(o) else o for o in line_objects]
 
 
 def _residuals_by_vote(
