@@ -21,6 +21,10 @@ _UNHEARD_S = 10.0
 _STRAY_S = 2.0
 # The first word of a line, this long before the second, was timed in a pause.
 _STRAY_START_S = 1.0
+# Words this long after the one before them, past the next line's start, were
+# not sung there; each takes this long at least.
+_STRAY_TAIL_S = 1.0
+_LEAST_WORD_S = 0.15
 # Such a word at the end of a line is short, and runs into the next line.
 _STRAY_END_S = 1.0
 # Less singing than this left after a word is its own end, not the next word.
@@ -224,6 +228,32 @@ def _cut_at_pause(last: dict, stretches: list[tuple[float, float]]) -> None:
         last["end"] = sung[-2][1]
 
 
+def _rejoin_stray_tails(line_objects: list[dict], stretches: list[tuple[float, float]]) -> None:
+    """Move the words of a line put after the next line's start back before it, in place."""
+    lines = [line for line in line_objects if line.get("words")]
+    for line, following in zip(lines, lines[1:]):
+        words, until = line["words"], following["words"][0]["start"]
+        at = next(
+            (
+                i
+                for i, (word, after) in enumerate(zip(words, words[1:]), start=1)
+                if after["start"] >= max(until, word["end"] + _STRAY_TAIL_S)
+            ),
+            None,
+        )
+        if at is None:
+            continue
+        since = words[at - 1]["end"]
+        sung = [(max(a, since), min(b, until)) for a, b in stretches if a < until and b > since]
+        if not sung:
+            continue
+        each = (sung[-1][1] - sung[0][0]) / len(words[at:])
+        if each >= _LEAST_WORD_S:
+            for i, word in enumerate(words[at:]):
+                word["start"] = sung[0][0] + i * each
+                word["end"] = word["start"] + each
+
+
 def _rejoin_stray_starts(line_objects: list[dict], stretches: list[tuple[float, float]]) -> None:
     """Move the first word of a line, begun as the line before ended and ended in
     the pause after it, on to where the singing resumes with the rest, in place."""
@@ -305,6 +335,7 @@ def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
     if not stretches:
         return
     _rejoin_stray_ends(line_objects, stretches)
+    _rejoin_stray_tails(line_objects, stretches)
     _rejoin_stray_starts(line_objects, stretches)
     for line in line_objects:
         _rejoin_stray_words(line.get("words") or [], stretches)

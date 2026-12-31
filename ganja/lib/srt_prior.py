@@ -235,7 +235,9 @@ def apply_srt_prior(
             else:
                 out.append(obj)
         else:
-            fill = _fill_line(lid, lines[lid], align_lines[lid], target, cue[1] + offset, source)
+            later = [start for other, start in kept if other > lid and start > target]
+            end = min([cue[1] + offset, *later])
+            fill = _fill_line(lid, lines[lid], align_lines[lid], target, end, source)
             if fill is not None:
                 out.append(fill)
                 filled.append(lid)

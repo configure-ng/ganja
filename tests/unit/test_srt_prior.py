@@ -249,6 +249,15 @@ class TestCoverageFill:
         assert stats["filled_line_ids"] == filled
         assert [o["start"] for o in out[5:]] == [o["start"] for o in objs[5:]]
 
+    def test_a_filled_line_ends_where_the_next_begins(self):
+        lines, objs, transcribe, cues = _anchor_song(lead_s=0.0)
+        lines += ["quebec romeo sierra tango", "uniform victor whiskey"]
+        objs += [_interp_obj(4, 42.0, 50.0), _placed_obj(5, lines[5], 53.0)]
+        transcribe += objs[5]["words"]
+        cues |= {4: (50.0, 55.0), 5: (56.0, 58.0)}
+        out, _ = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
+        assert (out[4]["start"], out[4]["end"]) == (50.0, 53.0)
+
     def test_negative_lead_fill_clamps_to_zero(self):
         # Captions lag the audio by 3 s (offset -3); an early cue would
         # land before t=0 without the clamp.
