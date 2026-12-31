@@ -143,6 +143,15 @@ class TestPickEntry:
 
         assert lyrics.pick_entry([longer, right], "Song - YOASOBI", 248) is right
 
+    def test_lyrics_with_a_verse_missing_give_way_to_whole_ones(self):
+        half = _entry("Song", duration=268.0, lrc="[00:55.00]Baby")
+        whole = [
+            _entry("Song", duration=length, lrc="[00:31.00]Baby\n[04:22.00]Baby")
+            for length in (266.0, 270.0)
+        ]
+
+        assert lyrics.pick_entry([half, *whole], "Song - YOASOBI", 268) is whole[0]
+
     def test_a_different_song_is_no_match(self):
         assert lyrics.pick_entry([_entry("アイドル")], "夜に駆ける - YOASOBI", None) is None
 

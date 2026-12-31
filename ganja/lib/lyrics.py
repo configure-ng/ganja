@@ -20,6 +20,7 @@ import zlib
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from statistics import median
 
 import numpy as np
 from gevent import get_hub, sleep, spawn
@@ -54,6 +55,11 @@ _UNWANTED_SCRIPT_GAP_S = 2.0
 _UNNAMED_SINGERS_GAP_S = 2.0
 # What an entry that does not say how long its recording runs counts as being off.
 _UNKNOWN_LENGTH_GAP_S = 5.0
+# The same for one with verses missing: less of the words than this, next to the
+# usual entry for a recording this near in length.
+_WHOLE = 0.85
+_SAME_RECORDING_S = 4.0
+_VERSES_MISSING_GAP_S = 5.0
 # Two entries are of one song when their words are this alike, 0-1.
 _SAME_WORDS = 0.8
 
@@ -126,7 +132,7 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
     a few lines in a script the rest is not in, which most cannot sing from,
     gives way to one of nearly the same length without. So does one in romaji to
     one in Japanese, which is what is heard in the vocals and has romaji made for it,
-    and a duet's to one that names its singers.
+    a duet's to one that names its singers, and one with verses missing to a whole one.
     """
     query_norm = normalize_for_comparison(query)
 
@@ -151,10 +157,12 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
         lrc = entry.get("syncedLyrics", "")
         unwanted = _has_stray_script(lrc) or (in_japanese and _is_romaji(lrc))
         unnamed = is_duet and not _names_singers(entry)
+        in_part = _length_sung(entry) < _WHOLE * usual_length
         return (
             _length_gap(entry, duration)
             + (_UNWANTED_SCRIPT_GAP_S if unwanted else 0)
             + (_UNNAMED_SINGERS_GAP_S if unnamed else 0)
+            + (_VERSES_MISSING_GAP_S if in_part else 0)
         )
 
     named = [
@@ -164,6 +172,8 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
     ]
     in_japanese = any(japanese.is_japanese(r.get("syncedLyrics", "")) for r in named)
     is_duet = any(map(_names_singers, named))
+    as_long = [r for r in named if _length_gap(r, duration) <= _SAME_RECORDING_S]
+    usual_length = median(map(_length_sung, as_long)) if as_long else 0
     candidates = [(not matches_artist(r), misfit(r), i, r) for i, r in enumerate(named)]
     return min(candidates, key=lambda c: c[:3])[3] if candidates else None
 
@@ -178,6 +188,11 @@ def _has_stray_script(lrc: str) -> bool:
 
 def _is_romaji(lrc: str) -> bool:
     return japanese.is_romaji(" ".join(text for _, text in parse_lrc(lrc)))
+
+
+def _length_sung(entry: dict) -> float:
+    """How much an entry has to sing, in syllables or so, whichever script it is in."""
+    return sum(japanese.syllables(text) for _, text in parse_lrc(entry.get("syncedLyrics") or ""))
 
 
 def _credits(entry: dict) -> str:

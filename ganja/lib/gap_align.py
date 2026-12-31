@@ -14,7 +14,6 @@ from statistics import median
 
 from ganja.lib import japanese
 from ganja.lib.chart import Note
-from ganja.lib.duet import letter_count
 from ganja.lib.sung_timing import fit_to_singing, sung_stretches
 from ganja.lib.token_align import _normalize_token
 
@@ -26,8 +25,6 @@ _SAME_PLACE_S = 1.5
 _LEAST_PACE = 0.4
 # One held this much longer than its cue leaves it was stretched over another's singing.
 _MOST_HELD = 2.5
-# A Japanese character is about a syllable, as are this many letters.
-_LETTERS_A_SYLLABLE = 2.5
 # The least share of a line that has to be on singing.
 _LEAST_SUNG = 0.5
 # A line this much under others that belong together was not sung there.
@@ -93,7 +90,7 @@ def _unplaced(obj: dict) -> dict:
 
 
 def _is_squeezed(obj: dict, pace: float) -> bool:
-    return _length(obj) < _LEAST_PACE * pace * syllables(obj["text"])
+    return _length(obj) < _LEAST_PACE * pace * japanese.syllables(obj["text"])
 
 
 def find_gaps(line_objects: list[dict], cue_source: str, duration: float) -> list[Gap]:
@@ -191,17 +188,11 @@ def _length(obj: dict) -> float:
     return obj["end"] - obj["start"]
 
 
-def syllables(text: str) -> float:
-    """How many syllables text has, near enough."""
-    own = sum(japanese.is_japanese(c) for c in text)
-    return own + (letter_count(text) - own) / _LETTERS_A_SYLLABLE
-
-
 def _seconds_per_syllable(line_objects: list[dict]) -> float:
     paces = [
-        _length(obj) / syllables(obj["text"])
+        _length(obj) / japanese.syllables(obj["text"])
         for obj in line_objects
-        if obj.get("words") and syllables(obj["text"]) > 0
+        if obj.get("words") and japanese.syllables(obj["text"]) > 0
     ]
     return median(paces) if paces else 0.0
 

@@ -88,10 +88,22 @@ _DONE = "\0"
 
 _tagger = None
 
+# How many letters of a word in Latin letters, and how many syllables a kanji, make on average.
+_LETTERS_A_SYLLABLE = 2.5
+_KANJI_SYLLABLES = 1.7
+
 
 def is_japanese(text: str) -> bool:
     """Whether text is Japanese: kana, which Chinese lacks, settles it."""
     return bool(_KANA.search(text))
+
+
+def syllables(text: str) -> float:
+    """How many syllables text has, near enough, in Japanese or Latin letters."""
+    letters = [c for c in text if c.isalnum()]
+    kanji = sum("\u4e00" <= c <= "\u9fff" for c in letters)
+    own = sum(c > "\u2e7f" for c in letters) - kanji  # kana, and Korean
+    return own + _KANJI_SYLLABLES * kanji + (len(letters) - own - kanji) / _LETTERS_A_SYLLABLE
 
 
 def is_romaji(text: str) -> bool:

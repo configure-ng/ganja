@@ -3,7 +3,6 @@
 import re
 
 from ganja.lib import japanese
-from ganja.lib.gap_align import syllables
 
 # What Whisper writes for music without words, from the subtitles it learnt by.
 _NOT_SUNG = re.compile(
@@ -23,13 +22,11 @@ def lines_heard(lines: list[dict]) -> list[dict]:
 
 def _cut(line: dict) -> list[dict]:
     words = line["words"]
-    if syllables(line["text"]) <= _LONGEST_SYLLABLES:
+    if japanese.syllables(line["text"]) <= _LONGEST_SYLLABLES:
         return [line]
-    sung = [syllables(w["word"]) for w in words]
+    sung = [japanese.syllables(w["word"]) for w in words]
     places = [
-        i
-        for i in range(1, len(words))
-        if min(sum(sung[:i]), sum(sung[i:])) >= _SHORTEST_SYLLABLES
+        i for i in range(1, len(words)) if min(sum(sung[:i]), sum(sung[i:])) >= _SHORTEST_SYLLABLES
     ]
     if not places:
         return [line]
