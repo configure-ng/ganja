@@ -261,6 +261,35 @@ def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, fl
             before["end"] = last["start"]
 
 
+def _rejoin_stray_endings(line_objects: list[dict], stretches: list[tuple[float, float]]) -> None:
+    """Move the last few words of a line, put past a break just before the next line,
+    back to what is left of the singing before the break, in place."""
+    lines = [line["words"] for line in line_objects if line.get("words")]
+    for words, following in zip(lines, lines[1:]):
+        at = next(
+            (
+                i
+                for i in range(len(words) - 2, len(words) // 2, -1)
+                if words[i]["start"] - words[i - 1]["end"] >= _BREAK_S
+            ),
+            None,
+        )
+        if at is None:
+            continue
+        ending, since = words[at:], words[at - 1]["end"]
+        if (
+            ending[-1]["end"] - ending[0]["start"] > _STRAY_END_S
+            or following[0]["start"] - ending[-1]["end"] >= _PAUSE_S
+        ):
+            continue
+        left = next(((max(a, since), b) for a, b in stretches if b >= since + _LEFT_S), None)
+        if left is None or left[0] - since >= _STRAY_S:
+            continue
+        each = (min(left[1], ending[0]["start"]) - left[0]) / len(ending)
+        for i, word in enumerate(ending):
+            word["start"], word["end"] = left[0] + i * each, left[0] + (i + 1) * each
+
+
 def _cut_at_pause(
     words: list[dict], next_line: float, stretches: list[tuple[float, float]]
 ) -> None:
@@ -413,6 +442,7 @@ def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
         return
     _end_before_next(line_objects)
     _rejoin_stray_ends(line_objects, stretches)
+    _rejoin_stray_endings(line_objects, stretches)
     _rejoin_stray_tails(line_objects, stretches)
     _rejoin_stray_starts(line_objects, stretches)
     for line in line_objects:

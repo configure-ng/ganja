@@ -254,6 +254,16 @@ def test_a_last_word_put_just_before_the_next_verse_goes_to_the_singing_before_t
     assert _timings(line) == [("stop ", 1.0, 2.0), ("Hi", 2.5, 3.0)]
 
 
+def test_the_last_words_put_past_a_break_go_back_to_the_singing_before_it():
+    notes = [Note(1.0, 5.0, 60), Note(12.0, 5.0, 60)]
+    line = _line(("I ", 1.0, 2.0), ("smelt ", 2.0, 3.0), ("rain ", 3.0, 5.0))
+    line["words"] += _line(("fall", 12.0, 12.3), ("ing", 12.3, 12.6))["words"]
+
+    fit_to_singing([line, _line(("Clear", 12.6, 14.0))], notes)
+
+    assert _timings(line)[2:] == [("rain ", 3.0, 5.0), ("fall", 5.0, 5.5), ("ing", 5.5, 6.0)]
+
+
 def test_the_last_words_are_not_held_over_a_break_to_the_next_line():
     line = _line(("the ", 2.0, 2.4), ("wild ", 2.4, 10.4), ("dogs", 10.4, 10.6))
 
