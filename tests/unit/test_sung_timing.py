@@ -219,6 +219,15 @@ def test_the_last_word_is_not_held_over_a_pause_to_the_next_line():
     assert _timings(line)[1] == ("crowd", 2.4, 5.0)
 
 
+def test_a_line_put_by_its_cue_ends_before_the_next_that_was_heard():
+    line = {**_line(("I ", 1.0, 2.0), ("think ", 2.0, 3.0), ("so", 3.0, 5.0)), "source": "lrclib"}
+    after = {**_line(("Now", 3.0, 5.0)), "source": "align"}
+
+    fit_to_singing([line, after], CROWD)
+
+    assert _timings(line) == [("I ", 1.0, 1.5), ("think ", 1.5, 2.0), ("so", 2.0, 3.0)]
+
+
 def test_a_last_word_put_after_the_break_shares_the_singing_before_it():
     line = _line(("pull ", 4.0, 5.0), ("it", 10.0, 10.2))
 

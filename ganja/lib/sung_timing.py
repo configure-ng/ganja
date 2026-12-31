@@ -32,6 +32,8 @@ _BREAK_S = 5.0
 # not sung there; each takes this long at least.
 _STRAY_TAIL_S = 1.0
 _LEAST_WORD_S = 0.15
+# Where the matcher (joint_match.py) found a line's words in the vocals.
+_HEARD = ("align", "transcribe")
 # Such a word at the end of a line is short, and runs into the next line.
 _STRAY_END_S = 1.0
 # Less singing than this left after a word is its own end, not the next word.
@@ -197,6 +199,26 @@ def _rejoin_stray_words(words: list[dict], stretches: list[tuple[float, float]])
                 ((a, b) for a, b in stretches if a >= word["end"]), (after["start"],) * 2
             )
             word["start"], word["end"] = (min(t, after["start"]) for t in resumes)
+
+
+def _end_before_next(line_objects: list[dict]) -> None:
+    """Quicken the lines placed by the lyrics' own times that run into the next line, in
+    place: it was heard where it is, and they were only thought to last that long."""
+    lines = [line for line in line_objects if line.get("words")]
+    for line, following in zip(lines, lines[1:]):
+        words, until = line["words"], following["words"][0]["start"]
+        start, end = words[0]["start"], words[-1]["end"]
+        if (
+            line.get("source") in _HEARD
+            or following.get("source") not in _HEARD
+            or end - until < _STRAY_TAIL_S
+            or until - start < _LEAST_WORD_S * len(words)
+        ):
+            continue
+        pace = (until - start) / (end - start)
+        for word in words:
+            word["start"] = start + (word["start"] - start) * pace
+            word["end"] = start + (word["end"] - start) * pace
 
 
 def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, float]]) -> None:
@@ -376,6 +398,7 @@ def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
     stretches = sung_stretches(notes)
     if not stretches:
         return
+    _end_before_next(line_objects)
     _rejoin_stray_ends(line_objects, stretches)
     _rejoin_stray_tails(line_objects, stretches)
     _rejoin_stray_starts(line_objects, stretches)
