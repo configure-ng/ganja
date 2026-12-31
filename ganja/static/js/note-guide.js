@@ -480,7 +480,7 @@ const NoteGuide = (() => {
   // Each mic's pitch, folded onto the bar it is singing against: a thin smooth
   // line, with dots from its tip to the "now" line.
   const drawTrails = (ctx, { time, tip, from, x, y, barHeight, dt, nowMs }) => {
-    const lineWidth = Math.max(2, barHeight * 0.36);
+    const lineWidth = Math.max(2, barHeight * 0.7);
     Object.keys(trails).forEach((mic) => {
       const color = micColor(Number(mic));
       const head = heads[mic];
@@ -518,7 +518,7 @@ const NoteGuide = (() => {
       }
       if (head.alpha <= 0 || head.y === null) return;
       ctx.fillStyle = rgba(colors.star, head.alpha);
-      const dot = lineWidth * 0.8;
+      const dot = lineWidth * 0.6;
       for (const share of [1 / 3, 2 / 3]) {
         ctx.fillRect(x(tip + (time - tip) * share) - dot / 2, head.y - dot / 2, dot, dot);
       }
