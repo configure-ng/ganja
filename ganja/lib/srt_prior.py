@@ -62,6 +62,13 @@ PRIOR_MAX_MAD_S = 0.75
 SNAP_DISAGREE_S = 2.0
 # With captions that wander, the lines around one say how far off its cue is.
 _NEIGHBOURS = 4
+# To find the offset by vote, a line of this many words is heard where this share of
+# them are; the winning offset has this share of the lines, and this many times
+# those of any other.
+_VOTER_WORDS = 3
+_VOTE_RATIO = 0.7
+_VOTES_SHARE = 0.35
+_VOTES_LEAD = 1.5
 # Alignment and transcription time a word they agree on at most this far apart.
 _SAME_WORD_S = 0.5
 
@@ -132,6 +139,15 @@ def apply_srt_prior(
         for a in anchors
         if a["lid"] in cue_spans_by_line
     ]
+    line_tokens = [[norm for norm, _raw in toks] for toks in _tokenise_lines(align_lines)]
+    heard_tokens = [_normalize_token(w["word"]) for w in transcribe_words]
+    heard_starts = [w["start"] for w in transcribe_words]
+    cue_starts = {lid: start for lid, (start, _) in cue_spans_by_line.items()}
+    voted: list[float] = []
+    if not _agree(residuals):
+        # Every line of some songs is sung again and again, and none is an anchor.
+        voted = _residuals_by_vote(line_tokens, heard_tokens, heard_starts, cue_starts)
+        residuals = voted or residuals
     stats: dict = {"n_anchors_fit": len(residuals), "bailed": None}
     if len(residuals) < PRIOR_MIN_ANCHORS:
         stats["bailed"] = "few_anchors"
@@ -149,9 +165,8 @@ def apply_srt_prior(
         logger.info("SRT prior bailed: anchor residual MAD %.2fs > %.2fs", mad, PRIOR_MAX_MAD_S)
         return line_objects, stats
 
-    line_tokens = [[norm for norm, _raw in toks] for toks in _tokenise_lines(align_lines)]
-    heard_tokens = [_normalize_token(w["word"]) for w in transcribe_words]
-    heard_starts = [w["start"] for w in transcribe_words]
+    if voted:
+        line_objects = _without_strays(line_objects, cue_starts, offset)
 
     def heard_ratio(lid: int, start: float, end: float) -> float:
         """The share of a line's words transcribed between start and end."""
@@ -257,6 +272,67 @@ def apply_srt_prior(
         len(filled),
     )
     return out, stats
+
+
+def _agree(residuals: list[float]) -> bool:
+    if len(residuals) < PRIOR_MIN_ANCHORS:
+        return False
+    middle = median(residuals)
+    return median(abs(r - middle) for r in residuals) <= PRIOR_MAX_MAD_S
+
+
+def _without_strays(
+    line_objects: list[dict], cue_starts: dict[int, float], offset: float
+) -> list[dict]:
+    """``line_objects`` with no time for the lines far from their cues, if most are:
+    the matcher then took one chorus for another, and the rest went along."""
+    placed = [o for o in line_objects if o.get("words") and o["line_id"] in cue_starts]
+    strays = {
+        o["line_id"]
+        for o in placed
+        if abs(o["start"] - cue_starts[o["line_id"]] - offset) > SNAP_DISAGREE_S
+    }
+    if len(strays) <= len(placed) / 2:
+        return line_objects
+    return [{**o, "words": []} if o["line_id"] in strays else o for o in line_objects]
+
+
+def _residuals_by_vote(
+    line_tokens: list[list[str]],
+    heard_tokens: list[str],
+    heard_starts: list[float],
+    cue_starts: dict[int, float],
+) -> list[float]:
+    """How far off its cue each line was heard, at the one offset at which most lines
+    are; empty unless that is most of the song and far more than at any other.
+
+    A line sung again is heard at other offsets too, but not the whole song.
+    """
+    leads: list[tuple[float, int]] = []
+    voters = [lid for lid in cue_starts if len(line_tokens[lid]) >= _VOTER_WORDS]
+    for lid in voters:
+        tokens = line_tokens[lid]
+        for at in range(len(heard_tokens) - len(tokens) + 1):
+            same = sum(a == b for a, b in zip(tokens, heard_tokens[at:]))
+            if same >= _VOTE_RATIO * len(tokens):
+                leads.append((heard_starts[at] - cue_starts[lid], lid))
+
+    def votes(offset: float) -> dict[int, float]:
+        near = [(abs(lead - offset), lid, lead) for lead, lid in leads]
+        return {
+            lid: lead for off, lid, lead in sorted(near, reverse=True) if off <= PRIOR_MAX_MAD_S
+        }
+
+    counted = {lead: len(votes(lead)) for lead, _ in leads}
+    if not counted:
+        return []
+    best = max(counted, key=lambda lead: counted[lead])
+    others = [n for lead, n in counted.items() if abs(lead - best) > SNAP_DISAGREE_S]
+    if counted[best] < max(_VOTES_SHARE * len(voters), PRIOR_MIN_ANCHORS):
+        return []
+    if counted[best] < _VOTES_LEAD * max(others, default=0):
+        return []
+    return list(votes(best).values())
 
 
 def fill_by_neighbours(

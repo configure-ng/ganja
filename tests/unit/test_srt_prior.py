@@ -280,6 +280,34 @@ class TestCoverageFill:
         assert out[4] is objs[4]
 
 
+class TestOffsetByVote:
+    """A song of one chorus over and over has no line sung only once to go by."""
+
+    CHORUS = ["alpha bravo charlie", "delta echo foxtrot", "golf hotel india"]
+    STARTS = [40.0, 50.0, 60.0, 100.0, 110.0, 120.0, 200.0, 210.0, 220.0]
+
+    def _song(self, placed_at: list[float]):
+        lines = self.CHORUS * 3
+        cues = {i: (start - 1.0, start + 4.0) for i, start in enumerate(self.STARTS)}
+        sung = [_placed_obj(i, lines[i], start) for i, start in enumerate(self.STARTS)]
+        transcribe = [w for o in sung for w in o["words"]]
+        objs = [_placed_obj(i, lines[i], start) for i, start in enumerate(placed_at)]
+        return lines, objs, transcribe, cues
+
+    def test_a_song_taken_a_chorus_early_goes_to_its_cues(self):
+        early = [0.0, 5.0, 10.0, *self.STARTS[:3], *self.STARTS[3:6]]
+        lines, objs, transcribe, cues = self._song(early)
+        out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
+        assert stats["offset_s"] == 1.0
+        assert [o["start"] for o in out] == self.STARTS
+
+    def test_no_offset_is_taken_where_two_do_as_well(self):
+        lines, objs, transcribe, cues = self._song(self.STARTS)
+        cues = {i: (i % 3 * 10.0, i % 3 * 10.0 + 5.0) for i in cues}
+        _, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
+        assert stats["bailed"] is not None
+
+
 class TestCueSpansFromSrt:
     def test_cleanup_and_spans_stay_parallel(self):
         srt_text = (
