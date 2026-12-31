@@ -171,6 +171,28 @@ def test_a_word_left_behind_in_an_instrumental_break_rejoins_its_line():
     assert line["words"][0]["end"] <= 130.9
 
 
+# "Making a way through the crowd", held, and the next line after a piano break.
+CROWD = [Note(1.0, 4.0, 60), Note(10.0, 2.0, 62)]
+
+
+def test_the_last_word_put_at_the_next_lines_start_goes_back_to_its_own():
+    line = _line(("the ", 2.0, 2.4), ("crowd", 9.9, 10.1))
+    following = _line(("Staring", 10.1, 11.9))
+
+    fit_to_singing([line, following], CROWD)
+
+    assert _timings(line) == [("the ", 2.0, 2.4), ("crowd", 2.4, 5.0)]
+    assert _timings(following)[0][1] == 10.1
+
+
+def test_a_last_word_with_singing_of_its_own_after_a_pause_stays():
+    line = _line(("true, ", 2.0, 5.0), ("oh", 10.0, 10.8))
+
+    fit_to_singing([line, _line(("Sing", 11.5, 12.0))], CROWD)
+
+    assert _timings(line)[1][1] == 10.0
+
+
 def test_words_in_parentheses_are_the_backings():
     words = [[1.0, 2.0, "Galileo"], [2.0, 3.0, "Galileo,"], [3.0, 4.0, "let"], [4.0, 5.0, "go"]]
     line = {"t": 1.0, "text": "(Galileo) Galileo, (let go)", "words": words}

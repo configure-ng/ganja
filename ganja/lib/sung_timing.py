@@ -19,6 +19,10 @@ _PAUSE_S = 0.3
 _UNHEARD_S = 10.0
 # A word in a silence, this long before the next of its line, was not sung there.
 _STRAY_S = 2.0
+# Such a word at the end of a line is short, and runs into the next line.
+_STRAY_END_S = 1.0
+# Less singing than this left after a word is its own end, not the next word.
+_LEFT_S = 0.3
 # Words sung this long with no lead heard in them were taken for backing vocals.
 _UNLED_S = 0.5
 # A lead note reaching this little into a word or another note only borders on it.
@@ -182,6 +186,43 @@ def _rejoin_stray_words(words: list[dict], stretches: list[tuple[float, float]])
             word["start"], word["end"] = (min(t, after["start"]) for t in resumes)
 
 
+def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, float]]) -> None:
+    """Move the last word of a line, put past a pause at the next line's start,
+    back to the singing that follows the rest of its line, in place."""
+    lines = [line for line in line_objects if len(line.get("words") or []) > 1]
+    followed = {id(a): b["start"] for a, b in zip(line_objects, line_objects[1:])}
+    for line in lines:
+        before, last = line["words"][-2:]
+        if (
+            last["start"] - before["end"] < _STRAY_S
+            or last["end"] - last["start"] > _STRAY_END_S
+            or not _is_stray_end(last, followed.get(id(line)), stretches)
+        ):
+            continue
+        free = [
+            (max(a, before["end"]), b)
+            for a, b in stretches
+            if b >= before["end"] + _LEFT_S and b < last["start"]
+        ]
+        if free and free[0][0] - before["end"] < _STRAY_S:
+            last["start"], last["end"] = free[0]
+
+
+def _is_stray_end(
+    last: dict, next_line: float | None, stretches: list[tuple[float, float]]
+) -> bool:
+    singing = next(((a, b) for a, b in stretches if a < last["end"] and b > last["start"]), None)
+    if singing is None:
+        return True
+    if next_line is None:
+        return False
+    # The singing it is on starts with it and is the next line's.
+    begins = singing[0] >= last["start"] - _LEFT_S
+    return next_line <= last["start"] or (
+        begins and next_line - last["end"] < _TOUCH_S and singing[1] > next_line
+    )
+
+
 def move_silent_lines(
     line_objects: list[dict], notes: list[Note], sounds: Callable[[float, float], bool]
 ) -> None:
@@ -222,6 +263,7 @@ def fit_to_singing(line_objects: list[dict], notes: list[Note]) -> None:
     stretches = sung_stretches(notes)
     if not stretches:
         return
+    _rejoin_stray_ends(line_objects, stretches)
     for line in line_objects:
         _rejoin_stray_words(line.get("words") or [], stretches)
     words = [w for line in line_objects for w in line.get("words") or []]
