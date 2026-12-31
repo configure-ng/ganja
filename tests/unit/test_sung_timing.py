@@ -185,6 +185,16 @@ def test_the_last_word_put_at_the_next_lines_start_goes_back_to_its_own():
     assert _timings(following)[0][1] == 10.1
 
 
+def test_the_first_word_left_at_the_line_before_goes_on_to_its_own():
+    # "Players only love you", after a rest.
+    before = _line(("rain", 2.0, 5.0), ("ing", 5.0, 5.0))
+    line = _line(("Players ", 5.0, 7.0), ("only", 11.0, 12.0))
+
+    fit_to_singing([before, line], CROWD)
+
+    assert _timings(line) == [("Players ", 10.0, 11.0), ("only", 11.0, 12.0)]
+
+
 def test_a_last_word_with_singing_of_its_own_after_a_pause_stays():
     line = _line(("true, ", 2.0, 5.0), ("oh", 10.0, 10.8))
 
