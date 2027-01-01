@@ -168,6 +168,7 @@ class DownloadManager:
         self.pending_downloads: list[dict] = []  # Shadow queue for visibility
         self.download_errors: list[dict] = []  # Track failed downloads
         self.active_download: dict | None = None
+        self._current_request: dict | None = None
         self._worker: Greenlet | None = None
         self._is_downloading: bool = False  # Track if a download is currently in progress
 
@@ -227,6 +228,13 @@ class DownloadManager:
             printed_at is None or monotonic() - printed_at > STALE_PROGRESS_SECONDS
         )
         return active
+
+    def rename_singer(self, old_name: str, new_name: str) -> None:
+        """Queue the songs still to come, and those to retry, under a singer's new name."""
+        active = [self._current_request, self.active_download]
+        for entry in [*self.pending_downloads, *self.download_errors, *active]:
+            if entry and entry["user"].lower() == old_name.lower():
+                entry["user"] = new_name
 
     def remove_error(self, error_id: str) -> bool:
         """Remove an error from the list by ID.
@@ -351,6 +359,7 @@ class DownloadManager:
                 self.pending_downloads.pop(0)
 
             self._is_downloading = True
+            self._current_request = download_request
 
             # Initialize active download state
             attempts = download_request["attempts"]
@@ -373,6 +382,7 @@ class DownloadManager:
                 logging.exception("Error processing download")
             finally:
                 self._is_downloading = False
+                self._current_request = None
                 self.active_download = None
                 self.download_queue.task_done()
 
@@ -525,7 +535,6 @@ class DownloadManager:
 
         video_url = request["video_url"]
         enqueue = request["enqueue"]
-        user = request["user"]
         displayed_title = request["title"] if request["title"] else video_url
 
         # A retry is a quiet safety net, and the queue page already shows it. Repeating
@@ -570,7 +579,7 @@ class DownloadManager:
                     "id": str(uuid.uuid4()),
                     "title": displayed_title,
                     "url": video_url,
-                    "user": user,
+                    "user": request["user"],
                     "enqueue": enqueue,
                     "karaoke": request["karaoke"],
                     "lyrics_choice": request["lyrics_choice"],
@@ -599,7 +608,8 @@ class DownloadManager:
                 request["lyrics_choice"],
             )
             if enqueue:
-                self._queue_manager.enqueue(song_path, user, log_action=False)
+                # Read only now: the singer may have been renamed as it downloaded.
+                self._queue_manager.enqueue(song_path, request["user"], log_action=False)
 
         return rc
 

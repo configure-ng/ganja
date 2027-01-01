@@ -500,6 +500,7 @@ class TestRenameSinger:
         assert mock_karaoke.playback_controller.now_playing_user == "Davey"
         assert mock_karaoke.play_history._current_performer == "Davey"
         mock_karaoke.singer_manager.rename.assert_called_once_with("Dvae", "Davey")
+        mock_karaoke.download_manager.rename_singer.assert_called_once_with("Dvae", "Davey")
 
     def test_nothing_owned_is_adoption(self, mock_karaoke):
         assert mock_karaoke.rename_singer("Dvae", "Davey") == "adopt"

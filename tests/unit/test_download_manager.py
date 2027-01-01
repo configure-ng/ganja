@@ -384,6 +384,28 @@ class TestDownloadManagerExecuteDownload:
         assert [d["attempts"] for d in download_manager.pending_downloads] == [1]
 
 
+class TestDownloadManagerRenameSinger:
+    def test_songs_still_downloading_follow_the_singer(
+        self, download_manager, song_manager, queue_manager
+    ):
+        song_manager.songs.find_by_id.return_value = "/songs/Song---dQw4w9WgXcQ.mp4"
+        waiting = make_request(enqueue=True, user="Dvae")
+        other = make_request(enqueue=True, user="Dave")
+        download_manager.pending_downloads = [waiting, other]
+        current = make_request(enqueue=True, user="Dvae")
+
+        def renamed_meanwhile(_cmd):
+            download_manager._current_request = current
+            download_manager.rename_singer("dvae", "Davey")
+            return 0, "", None
+
+        download_manager._run_ytdl = renamed_meanwhile
+        download_manager._execute_download(current)
+
+        assert queue_manager.enqueue.call_args.args[1] == "Davey"
+        assert (waiting["user"], other["user"]) == ("Davey", "Dave")
+
+
 class TestDownloadManagerSurvivesErrors:
     """What goes wrong around a download must not lose it, or those after it."""
 

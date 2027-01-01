@@ -787,6 +787,7 @@ class Karaoke:
             if old_singer is not None:
                 self.singer_manager.rename(old_name, new_name)
             moved = self.queue_manager.rename_singer(old_name, new_name)
+            self.download_manager.rename_singer(old_name, new_name)
             if now_playing_matches:
                 self.playback_controller.now_playing_user = new_name
             self.play_history.rename_current_performer(old_name, new_name)
@@ -822,6 +823,7 @@ class Karaoke:
             if not self.singer_manager.merge(loser_name, survivor_name):
                 return "unknown"
             self.queue_manager.rename_singer(loser_name, survivor_name)
+            self.download_manager.rename_singer(loser_name, survivor_name)
             if (self.playback_controller.now_playing_user or "").lower() == loser_name.lower():
                 self.playback_controller.now_playing_user = survivor_name
             self.play_history.rename_current_performer(loser_name, survivor_name)
