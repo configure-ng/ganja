@@ -1,6 +1,7 @@
 """Tests for the Add New page: it acquires songs and flags ones already held."""
 
 import json
+import subprocess
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -62,6 +63,23 @@ def _search(client, results, library_matches, karaoke_available=False):
         patch("ganja.routes.search.get_search_results", return_value=results),
     ):
         return client.get("/search?search_string=whatever"), k
+
+
+def test_a_search_that_fails_says_so_on_the_page(client):
+    k = MagicMock()
+    k.processing_manager.available = False
+    with (
+        patch("ganja.routes.search.get_karaoke_instance", return_value=k),
+        patch("ganja.routes.search.get_site_name", return_value="Ganja"),
+        patch(
+            "ganja.routes.search.get_search_results",
+            side_effect=subprocess.CalledProcessError(1, "yt-dlp"),
+        ),
+    ):
+        response = client.get("/search?search_string=whatever")
+
+    assert response.status_code == 200
+    assert b"YouTube could not be searched" in response.data
 
 
 class TestAcquisitionOnly:
