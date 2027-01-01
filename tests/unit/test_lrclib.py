@@ -70,6 +70,14 @@ class TestSearch:
             "artist_name": "Artist",
         }
 
+    @patch("ganja.lib.lrclib.requests.get")
+    def test_a_guest_is_searched_for_however_the_entry_writes_featuring(self, mock_get):
+        mock_get.return_value.json.return_value = []
+
+        lrclib.query_lrclib("Band ft. Guest - Song")
+
+        assert mock_get.call_args.kwargs["params"] == {"q": "Band Guest - Song"}
+
     @patch("ganja.lib.lrclib.requests.get", side_effect=requests.RequestException("boom"))
     def test_network_error_returns_empty(self, _get):
         assert lrclib.search_track("T", "A") == []
