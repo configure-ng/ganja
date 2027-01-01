@@ -617,6 +617,18 @@ def test_lyrics_are_timed_from_the_vocals(tmp_path):
     assert ctx.artifacts["lyric_method"] == "lrclib+joint"
 
 
+def test_a_line_timed_after_the_video_ends_is_left_out(tmp_path):
+    texts = ["Hello world", "One two", "Three four", "Good night"]
+    sung = _words(("hello", 1.0, 1.5), ("world", 1.5, 2.0), ("one", 2.0, 2.5), ("two", 2.5, 3.0))
+    sung += _words(("three", 3.0, 3.5), ("four", 3.5, 4.0), ("good", 6.0, 6.5), ("night", 6.5, 7.0))
+    workers = _Workers(whisper={"language": "en", "align": sung, "transcribe": sung})
+
+    ctx = _align(tmp_path, workers, sheet_from_lines(texts, "lrclib"), seconds=5.0)
+
+    shown = [obj["text"] for obj in ctx.artifacts["line_objects"] if obj["words"]]
+    assert shown == texts[:3]
+
+
 def test_with_no_lyrics_what_is_sung_is_written_down(tmp_path):
     lines = [{"text": "hello world", "start": 1.0, "end": 2.0, "words": HELLO}]
     workers = _Workers(whisper={"language": "en", "transcribe_lines": lines})
@@ -1112,7 +1124,7 @@ def test_a_duets_singers_reach_the_lyrics_and_the_chart(db, tmp_path):
     ctx = _ctx(tmp_path, {"source": "lrclib"})
     source.run(ctx)
 
-    ctx = _align(tmp_path, workers, ctx.artifacts["sheet"])
+    ctx = _align(tmp_path, workers, ctx.artifacts["sheet"], seconds=2.0)
     for stage in (
         FitToSingingStage(workers),
         SaveLyricsStage(db, workers),

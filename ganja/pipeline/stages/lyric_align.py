@@ -326,7 +326,12 @@ class LyricAlignStage:
         # The lines they came with times for are better shown at those.
         if sheet.cues and placed < _LEAST_PLACED * len(sheet.lines):
             raise LyricsMismatch(f"only {placed} of {len(sheet.lines)} lines found in the vocals")
-        return line_objects
+        # Times from a longer recording run on past a video that fades out early.
+        ends = _wav_duration(vocals)
+        return [
+            {**obj, "words": []} if obj.get("words") and obj["words"][0]["start"] > ends else obj
+            for obj in line_objects
+        ]
 
     def _check_words(self, ctx: StageContext, sheet: LyricSheet, heard: str) -> None:
         """Fail on another song's lyrics, whatever their timing, unless someone picked them."""
