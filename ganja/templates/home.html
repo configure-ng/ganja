@@ -627,7 +627,7 @@
 			var list = $(".mic-live-list");
 			list.empty();
 			enabled.forEach(function(dev) {
-				var escaped = $('<span>').text(dev.label).html();
+				var escaped = escapeHtml(dev.label);
 				list.append(
 					'<div class="slider-row">' +
 						'<span class="is-truncated">' + escaped + '</span>' +

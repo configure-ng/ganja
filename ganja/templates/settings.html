@@ -281,7 +281,7 @@
 			}
 			$("#mic-settings-panel").show();
 			devices.forEach(function(dev) {
-				var escaped = $('<span>').text(dev.label).html();
+				var escaped = escapeHtml(dev.label);
 				list.append(
 					'<div class="mic-row">' +
 						'<label class="checkbox">' +

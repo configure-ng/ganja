@@ -18,7 +18,7 @@ import shutil
 import subprocess
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable
 
 import numpy as np
@@ -156,6 +156,21 @@ def _loopback_latency_args(latency_ms: int) -> list[str]:
         f"source_output_properties={buffer}",
         f"sink_input_properties={buffer}",
     ]
+
+
+def _tell_apart(mics: list[dict]) -> list[dict]:
+    """Number mics of the same name: settings and scores are kept by it.
+
+    In the order of their system names, where there are any, so that each keeps
+    its number whichever was plugged in first.
+    """
+    seen: Counter[str] = Counter()
+    for mic in sorted(mics, key=lambda mic: mic.get("paSource", "")):
+        label = mic["label"]
+        seen[label] += 1
+        if seen[label] > 1:
+            mic["label"] = f"{label} {seen[label]}"
+    return mics
 
 
 def _pactl_list_sources() -> list[dict]:
@@ -339,6 +354,9 @@ class SoundManager:
         self._taps: dict[str, _Tap] = {}
         self._gap_checks: set[str] = set()
         self._reconnects: dict[str, int] = {}
+        # Held to open or close mics: a loopback loaded twice for one mic by two at
+        # once would play on for good.
+        self._mics_lock = threading.RLock()
         # Held to start, change or stop the mics' echoes: one left over by two at
         # once would play on, at full volume, for good.
         self._echo_lock = threading.Lock()
@@ -364,7 +382,7 @@ class SoundManager:
 
     def _enumerate_pactl(self) -> list[dict]:
         """Enumerate mic devices via pactl."""
-        self._device_list = _pactl_list_sources()
+        self._device_list = _tell_apart(_pactl_list_sources())
         self._device_index = {d["deviceId"]: d for d in self._device_list}
         logging.info(f"Mic devices enumerated (pactl): {[m['label'] for m in self._device_list]}")
         return self._device_list
@@ -397,7 +415,7 @@ class SoundManager:
                 continue
             mics.append({"deviceId": str(i), "label": dev["name"]})
 
-        self._device_list = mics
+        self._device_list = _tell_apart(mics)
         self._device_index = {d["deviceId"]: d for d in mics}
         logging.info(f"Mic devices enumerated (sounddevice): {[m['label'] for m in mics]}")
         return mics
@@ -502,20 +520,18 @@ class SoundManager:
 
     def _restart_active_mics(self, settings: dict) -> None:
         """Deactivate and re-activate all active mics to apply changed settings."""
-        active_snapshot = [(mic.device_id, mic.volume) for mic in self._active_mics.values()]
-        self._close_all()
-        for device_id, volume in active_snapshot:
-            self._activate_with_settings(device_id, volume, settings)
+        with self._mics_lock:
+            active_snapshot = [(mic.device_id, mic.volume) for mic in self._active_mics.values()]
+            self._close_all()
+            for device_id, volume in active_snapshot:
+                self._activate_with_settings(device_id, volume, settings)
 
     def activate(self, device_id: str, volume: float) -> bool:
         """Start audio passthrough for a microphone device."""
         if not self.available:
             return False
-        if device_id in self._active_mics:
-            self.update_volume(device_id, volume)
-            return True
-
-        return self._activate_with_settings(device_id, volume, self.load_settings())
+        with self._mics_lock:
+            return self._activate_with_settings(device_id, volume, self.load_settings())
 
     def _activate_with_settings(self, device_id: str, volume: float, settings: dict) -> bool:
         """Activate a mic with pre-loaded settings (avoids redundant settings loads)."""
@@ -684,20 +700,21 @@ class SoundManager:
 
     def deactivate(self, device_id: str) -> None:
         """Stop audio passthrough for a microphone device."""
-        self._untap(device_id)
-        active = self._active_mics.pop(device_id, None)
-        if not active:
-            return
+        with self._mics_lock:
+            self._untap(device_id)
+            active = self._active_mics.pop(device_id, None)
+            if not active:
+                return
 
-        if active.loopback_module_id is not None:
-            with self._echo_lock:
-                self._stop_echo(active)
-            self._unload_module(active.loopback_module_id)
-            self._unload_module(active.echo_module_id)
-        else:
-            _close_streams(active.streams)
+            if active.loopback_module_id is not None:
+                with self._echo_lock:
+                    self._stop_echo(active)
+                self._unload_module(active.loopback_module_id)
+                self._unload_module(active.echo_module_id)
+            else:
+                _close_streams(active.streams)
 
-        logging.info(f"Mic deactivated: device={device_id}")
+            logging.info(f"Mic deactivated: device={device_id}")
 
     def update_volume(self, device_id: str, volume: float) -> None:
         """Update gain for an active microphone."""
@@ -724,10 +741,11 @@ class SoundManager:
         re-init, which would cut any open stream anyway, and an unplugged
         mic's stream has to go regardless.
         """
-        self._close_all()
-        self.enumerate_devices()
-        self._activate_saved_mics()
-        return self.get_enriched_devices()
+        with self._mics_lock:
+            self._close_all()
+            self.enumerate_devices()
+            self._activate_saved_mics()
+            return self.get_enriched_devices()
 
     def start(self) -> None:
         """Enumerate devices, re-enable saved mics and watch for hot-plug."""
@@ -878,8 +896,9 @@ class SoundManager:
                     logging.exception(f"Could not score a moment of {tap.label}")
 
     def _close_all(self) -> None:
-        for device_id in list(self._active_mics.keys()):
-            self.deactivate(device_id)
+        with self._mics_lock:
+            for device_id in list(self._active_mics.keys()):
+                self.deactivate(device_id)
 
     def _activate_saved_mics(self) -> None:
         """Activate every enabled mic, first switching on any new USB mics."""

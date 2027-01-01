@@ -318,6 +318,61 @@ def test_pactl_sources_auto_enable_by_bus_not_name(monkeypatch):
     }
 
 
+def _two_alike(first: str, second: str) -> str:
+    return "".join(
+        f"Source #{number}\n\tName: {name}\n\tDescription: USB Karaoke Mic\n"
+        for number, name in ((70, first), (71, second))
+    )
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_two_of_the_same_mic_are_told_apart(tmp_path, monkeypatch, swapped):
+    """And each keeps its name, whichever was plugged in first."""
+    names = ["alsa_input.usb-Mic-00.mono", "alsa_input.usb-Mic-00.mono.2"]
+    monkeypatch.setattr(sm, "_HAS_PACTL", True)
+    listed = _two_alike(*(reversed(names) if swapped else names))
+    monkeypatch.setattr(sm, "_pactl", lambda *args: listed)
+
+    devices = _make_manager(tmp_path, enabled=True).enumerate_devices()
+
+    assert {d["paSource"]: d["label"] for d in devices} == {
+        names[0]: "USB Karaoke Mic",
+        names[1]: "USB Karaoke Mic 2",
+    }
+
+
+def test_two_rescans_at_once_leave_one_loopback(tmp_path, monkeypatch):
+    """The settings page's button can be pressed as a mic is plugged in."""
+    loaded = set()
+
+    def pactl(*args):
+        time.sleep(0.005)  # Lets the other rescan in, as a real call does.
+        if args[:2] == ("load-module", "module-loopback"):
+            loaded.add(module := str(len(calls)))
+            calls.append(module)
+            return module
+        if args[0] == "unload-module":
+            loaded.discard(args[1])
+        return _PACTL_SOURCES if args == ("list", "sources") else ""
+
+    calls = []
+    monkeypatch.setattr(sm, "_HAS_PACTL", True)
+    monkeypatch.setattr(sm, "_pactl", pactl)
+    monkeypatch.setattr(sm, "_find_sink_input", lambda mark: None)
+    manager = _make_manager(tmp_path, enabled=True)
+    monkeypatch.setattr(manager, "_apply_echo", lambda active: None)
+
+    rescans = [threading.Thread(target=manager.rescan) for _ in range(2)]
+    for rescan in rescans:
+        rescan.start()
+    for rescan in rescans:
+        rescan.join()
+
+    assert len(calls) == 2 and loaded == {
+        mic.loopback_module_id for mic in manager._active_mics.values()
+    }
+
+
 def test_pactl_source_names_ignore_our_own_sources(monkeypatch):
     """Loading echo-cancel adds a source; that must not read as a hot-plug and loop."""
     short = (
