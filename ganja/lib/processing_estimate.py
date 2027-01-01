@@ -97,6 +97,8 @@ class ProcessingEstimate:
         """The run has reached a phase. Never goes back a step: the notes are
         first waited for while the lyrics are timed."""
         step = self._step_of(phase)
+        if step not in self._steps:  # vocals kept before that could not be read
+            return
         if self._steps.index(step) <= self._steps.index(self._step):
             return
         self.finish()

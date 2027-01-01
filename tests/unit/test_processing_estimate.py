@@ -32,6 +32,13 @@ def test_a_run_on_schedule_counts_down():
     assert run.at(67, Phase.ALIGN) == (67, 33)
 
 
+def test_separating_again_after_all_does_not_stop_the_run():
+    """The vocals kept before were counted on, but could not be read."""
+    run = _Run({step: s for step, s in EXPECTED.items() if step is not Step.SEPARATE})
+
+    assert run.at(2, Phase.SEPARATE)[0] == 3
+
+
 def test_the_separators_own_bar_corrects_the_estimate():
     run = _Run()
     run.at(2, Phase.SEPARATE)
