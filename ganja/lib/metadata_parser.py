@@ -223,14 +223,14 @@ TRAILING_NOISE_PATTERNS = [
     # A bracket opening right before the keyword goes too, so it cannot strand "(".
     re.compile(rf"\s*[\(\[]?\s*(?:{_KARAOKE_KEYWORDS_ALT}).*$", re.IGNORECASE),
     # Production/metadata labels (any language) — strip at end of string only.
-    # These are NOT karaoke synonyms, just generic video/audio labels.
+    # These are NOT karaoke synonyms, just generic video/audio labels. The Latin
+    # ones must be words of their own, or 10cc would be left as "10".
     re.compile(
-        r"\s*(?:"
+        r"\s*(?:(?<![A-Za-z0-9])(?:"
         r"official\s+(?:music\s+)?video|(?:with\s+)?lyrics?(?:\s+on(?:\s+the)?\s+screen)?|hd|hq"
-        r"|no\s+lead\s+vocal|cc"  # English
-        r"|翻唱|現場|现场|高清|歌詞|歌词|MV|原版"  # Chinese
+        r"|no\s+lead\s+vocal|cc|MV|TJ|MR)"
+        r"|翻唱|現場|现场|高清|歌詞|歌词|原版"  # Chinese
         r"|歌ってみた|カバー"  # Japanese
-        r"|TJ|MR"  # Korean
         r")[\s.!]*$",
         re.IGNORECASE,
     ),

@@ -56,6 +56,9 @@ class TestConvertPreferenceValue:
         assert prefs.convert_value("hello") == "hello"
         assert prefs.convert_value("some text") == "some text"
         assert prefs.convert_value("/path/to/file") == "/path/to/file"
+        # Close to numbers, but not ones Python reads.
+        assert prefs.convert_value("--5") == "--5"
+        assert prefs.convert_value("\u00b2") == "\u00b2"
 
     def test_convert_non_string_passthrough(self):
         """Test that non-string values pass through unchanged."""

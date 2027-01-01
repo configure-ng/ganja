@@ -653,6 +653,10 @@ class TestRegexTidy:
         assert "\u5bb9\u6613\u53d7\u50b7\u7684\u5973\u4eba" in result
         assert "\u738b\u9756\u96ef" in result
 
+    def test_a_label_inside_a_word_is_not_noise(self):
+        assert regex_tidy("I'm Not in Love - 10cc") == "I'm Not in Love - 10cc"
+        assert regex_tidy("I'm Not in Love - 10cc HD") == "I'm Not in Love - 10cc"
+
     def test_no_dangling_open_paren_after_noise_removal(self):
         result = regex_tidy(
             "Paul Kelly - Firewood and Candles (Karaoke Version) with Lyrics HD Vocal-Star Karaoke"

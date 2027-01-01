@@ -5,6 +5,7 @@ from __future__ import annotations
 import configparser
 import logging
 import os
+import re
 import shutil
 from typing import Any
 
@@ -219,10 +220,9 @@ class PreferenceManager:
             return False
 
         # Try numeric conversion: integer first, then float
-        stripped = val.lstrip("-")
-        if stripped.isdigit():
+        if re.fullmatch(r"-?[0-9]+", val):
             return int(val)
-        if stripped.replace(".", "", 1).isdigit():
+        if re.fullmatch(r"-?([0-9]+\.[0-9]*|\.[0-9]+)", val):
             return float(val)
 
         return val
