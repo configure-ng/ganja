@@ -245,7 +245,10 @@ def _rejoin_stray_ends(line_objects: list[dict], stretches: list[tuple[float, fl
         if (
             last["start"] - before["end"] < _STRAY_S
             or last["end"] - last["start"] > longest
-            or not _is_stray_end(before, last, followed.get(id(line)), stretches)
+            or not (
+                _is_stray_end(before, last, followed.get(id(line)), stretches)
+                or (len(line["words"]) == 2 and _sings_on(before, last, stretches))
+            )
         ):
             continue
         free = [
@@ -397,6 +400,18 @@ def _is_stray_end(
     apart = _PAUSE_S if last["start"] - before["end"] >= _BREAK_S else _TOUCH_S
     return next_line <= last["start"] or (
         begins and next_line - last["end"] < apart and singing[1] > next_line
+    )
+
+
+def _sings_on(word: dict, last: dict, stretches: list[tuple[float, float]]) -> bool:
+    """Whether singing that starts with a word goes on after it, when the next word is
+    past a break: a drawn out line, whose end was put on what is sung after the break."""
+    singing = _containing(stretches, word["end"])
+    return (
+        singing is not None
+        and last["start"] - word["end"] >= _BREAK_S
+        and abs(singing[0] - word["start"]) < _STRAY_END_S
+        and singing[1] - word["end"] >= _STRAY_END_S
     )
 
 

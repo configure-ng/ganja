@@ -254,6 +254,15 @@ def test_a_last_word_put_just_before_the_next_verse_goes_to_the_singing_before_t
     assert _timings(line) == [("stop ", 1.0, 2.0), ("Hi", 2.5, 3.0)]
 
 
+def test_a_drawn_out_line_of_two_words_keeps_its_end_from_the_shout_after_the_break():
+    notes = [Note(1.0, 8.0, 60), Note(11.0, 1.5, 60)]
+    line = _line(("気持ち", 0.7, 2.0), ("いー", 12.2, 13.4))
+
+    fit_to_singing([line, _line(("お水", 16.0, 17.0))], notes)
+
+    assert _timings(line) == [("気持ち", 1.0, 2.0), ("いー", 2.0, 9.0)]
+
+
 def test_the_last_words_put_past_a_break_go_back_to_the_singing_before_it():
     notes = [Note(1.0, 5.0, 60), Note(12.0, 5.0, 60)]
     line = _line(("I ", 1.0, 2.0), ("smelt ", 2.0, 3.0), ("rain ", 3.0, 5.0))
