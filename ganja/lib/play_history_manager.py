@@ -441,6 +441,10 @@ class PlayHistoryManager:
                 # Same performance restarting in a new key. Reusing the open row
                 # keeps it to one play, so a transpose cannot inflate rankings.
                 return
+        if self._current_play_id is not None:
+            # The restart never came: its song was dropped from the queue, or
+            # could not be loaded again.
+            self._close_play(completed=False)
 
         self._roll_over_stale_session()
         session = self.get_current_session()
@@ -481,7 +485,10 @@ class PlayHistoryManager:
         self._resuming = False
         if self._current_play_id is None:
             return
-        completed = reason == "complete" or self._is_song_over()
+        self._close_play(completed=reason == "complete" or self._is_song_over())
+
+    def _close_play(self, completed: bool) -> None:
+        """Settle the play in flight, with its score if it was sung through."""
         result = self._get_score() if completed else None
         self.db.execute(
             "UPDATE plays SET ended_at = CURRENT_TIMESTAMP, completed = ?, score = ?, "

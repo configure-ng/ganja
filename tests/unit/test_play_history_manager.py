@@ -491,6 +491,16 @@ class TestTranspose:
 
         assert [p["performer"] for p in history.get_plays(include_skipped=True)] == ["Bob", "Alice"]
 
+    def test_a_restart_that_never_comes_does_not_stay_playing(self, history, events, song_id):
+        history.record_play(song_id, None, "Alice", "A Song")
+        events.emit("song_ended", "transpose")
+        history.record_play(song_id, None, "Bob", "A Song")
+        events.emit("song_ended", "complete")
+
+        bob, alice = history.get_plays(include_skipped=True)
+        assert (bob["has_ended"], bob["completed"]) == (1, 1)
+        assert (alice["has_ended"], alice["completed"]) == (1, 0)
+
     def test_same_song_by_another_performer_is_still_logged(self, history, events, song_id):
         history.record_play(song_id, None, "Alice", "A Song")
         events.emit("song_ended", "transpose")
