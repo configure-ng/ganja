@@ -441,6 +441,26 @@ class TestPlaybackControllerSkip:
         assert result.success is False and result.error is None
         assert pc.now_playing is None
 
+    @patch("ganja.lib.playback_controller.delete_stream_files")
+    def test_a_song_still_being_transcoded_can_be_skipped(self, mock_delete, test_prefs, tmp_path):
+        """Clearing the queue as a song loads stops that song too."""
+        pc = PlaybackController(test_prefs, EventSystem(), lambda x, remove_youtube_id=True: x)
+        song = tmp_path / "song.mp4"
+        song.write_text("fake")
+
+        def transcode(*_args):
+            assert pc.skip() is True
+            return PlaybackResult(success=True, stream_uid=PLAYBACK_UID)
+
+        pc.stream_manager.play_file = transcode
+        pc.stream_manager.kill_ffmpeg = MagicMock()
+
+        result = pc.play_file(str(song), "TestUser")
+
+        assert result.success is False and result.error is None
+        assert pc.playback_id is None and pc.now_playing_filename is None
+        mock_delete.assert_called_once_with(PLAYBACK_UID)
+
 
 class TestPlaybackControllerPause:
     """Tests for PlaybackController.pause method."""

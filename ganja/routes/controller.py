@@ -23,12 +23,10 @@ def skip():
 @controller_bp.route("/api/pause", methods=["POST"])
 def pause():
     """Toggle pause/resume playback."""
-    k = get_karaoke_instance()
-    if k.playback_controller.is_paused:
-        broadcast_event("play")
-    else:
-        broadcast_event("pause")
-    k.playback_controller.pause()
+    playback = get_karaoke_instance().playback_controller
+    # A song still loading refuses, and a player told of it would never start.
+    if playback.pause():
+        broadcast_event("pause" if playback.is_paused else "play")
     return jsonify({"success": True})
 
 

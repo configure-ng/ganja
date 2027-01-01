@@ -77,12 +77,19 @@ def test_transposing_leaves_stopping_the_player_to_the_requeue(client, k):
     k.broadcast.assert_not_called()
 
 
-@pytest.mark.parametrize("paused, event", [(True, "play"), (False, "pause")])
+@pytest.mark.parametrize("paused, event", [(False, "play"), (True, "pause")])
 def test_pausing_toggles(client, k, paused, event):
-    k.playback_controller.is_paused = paused
+    k.playback_controller.pause.return_value = True
+    k.playback_controller.is_paused = paused  # As it is once toggled.
     client.post("/api/pause")
     k.broadcast.assert_called_once_with(event)
     k.playback_controller.pause.assert_called_once_with()
+
+
+def test_a_song_still_loading_is_not_paused_on_the_tv(client, k):
+    k.playback_controller.pause.return_value = False
+    client.post("/api/pause")
+    k.broadcast.assert_not_called()
 
 
 @pytest.mark.parametrize("playing", [True, False])

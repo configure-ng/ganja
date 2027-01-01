@@ -128,6 +128,18 @@ class TestStreamManagerKillFfmpeg:
         mock_process.terminate.assert_called_once()
         mock_process.kill.assert_called_once()
 
+    def test_kill_ffmpeg_leaves_the_next_songs_process_alone(self, test_prefs):
+        """The next song can start its own while the old one is waited for."""
+        sm = StreamManager(test_prefs)
+        old, new = MagicMock(), MagicMock()
+        old.wait.side_effect = lambda timeout: setattr(sm, "ffmpeg_process", new)
+        sm.ffmpeg_process = old
+
+        sm.kill_ffmpeg()
+
+        assert sm.ffmpeg_process is new
+        new.terminate.assert_not_called()
+
     def test_kill_ffmpeg_handles_exception(self, test_prefs):
         """Test that exceptions during termination are handled."""
         sm = StreamManager(test_prefs)

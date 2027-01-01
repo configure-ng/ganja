@@ -189,7 +189,7 @@ class StreamManager:
         else:
             error_message = _("Failed to prepare stream")
             logging.error(error_message)
-            return PlaybackResult(success=False, error=error_message)
+            return PlaybackResult(success=False, stream_uid=str(fr.stream_uid), error=error_message)
 
     def _copy_file(self, src_path: str, dest_path: str) -> bool:
         """Copy a file that doesn't need transcoding.
@@ -255,21 +255,20 @@ class StreamManager:
             cdg_pixel_scaling,
             karaoke,
         )
-        self.ffmpeg_process = ffmpeg_cmd.run_async(pipe_stderr=True, pipe_stdin=True)
+        process = ffmpeg_cmd.run_async(pipe_stderr=True, pipe_stdin=True)
+        self.ffmpeg_process = process
 
         # FFmpeg outputs to stderr - prevent blocking reads
         self.ffmpeg_log = Queue()
         t = Thread(
             target=enqueue_output,
-            args=(self.ffmpeg_process.stderr, self.ffmpeg_log),
+            args=(process.stderr, self.ffmpeg_log),
             daemon=True,
         )
         t.start()
 
         if fr.cdg_stream is not None:
-            Thread(
-                target=feed_stdin, args=(self.ffmpeg_process, fr.cdg_stream), daemon=True
-            ).start()
+            Thread(target=feed_stdin, args=(process, fr.cdg_stream), daemon=True).start()
 
         transcode_max_retries = 2500  # ~2 minutes max
         is_transcoding_complete = False
@@ -280,8 +279,8 @@ class StreamManager:
             self.log_ffmpeg_output()
 
             # Check if FFmpeg has exited
-            if self.ffmpeg_process.poll() is not None:
-                exitcode = self.ffmpeg_process.poll()
+            exitcode = process.poll()
+            if exitcode is not None:
                 if exitcode != 0:
                     logging.error(f"FFmpeg exited with code {exitcode}")
                     break
@@ -429,19 +428,19 @@ class StreamManager:
         Uses SIGTERM first, then SIGKILL if needed.
         Critical for Raspberry Pi to release GPU memory from h264_v4l2m2m encoder.
         """
-        if self.ffmpeg_process:
+        # Taken before the waits below, which let another song start its own.
+        process, self.ffmpeg_process = self.ffmpeg_process, None
+        self._current_fr = None
+        if process:
             logging.debug("Terminating ffmpeg process gracefully")
             try:
-                self.ffmpeg_process.terminate()
-                self.ffmpeg_process.wait(timeout=5)
+                process.terminate()
+                process.wait(timeout=5)
                 logging.debug("FFmpeg process terminated gracefully")
             except subprocess.TimeoutExpired:
                 logging.warning("FFmpeg did not terminate gracefully, forcing kill")
-                self.ffmpeg_process.kill()
-                self.ffmpeg_process.wait()
+                process.kill()
+                process.wait()
                 logging.debug("FFmpeg process force killed")
             except Exception as e:
                 logging.debug(f"FFmpeg termination exception: {e}")
-            finally:
-                self.ffmpeg_process = None
-        self._current_fr = None

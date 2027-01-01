@@ -150,9 +150,12 @@ class PlaybackController:
 
         result = self.stream_manager.play_file(file_path, semitones)
 
-        if not result.success:
+        skipped = self.now_playing_filename != file_path
+        if skipped or not result.success:
             self.now_playing_filename = None
-            return result
+            self.stream_manager.kill_ffmpeg()
+            delete_stream_files(result.stream_uid)
+            return PlaybackResult(success=False, error=None if skipped else result.error)
 
         self.playback_id = result.stream_uid
         self.now_playing = self.filename_from_path(file_path, remove_youtube_id=True)
@@ -319,7 +322,7 @@ class PlaybackController:
         self.events.emit("song_ended", reason)
 
     def skip(self, log_action: bool = True, reason: str = "skip") -> bool:
-        """Skip the currently playing song, or the one a screen is still loading.
+        """Skip the currently playing song, or the one still being loaded.
 
         Args:
             log_action: Whether to log and notify about the skip.
@@ -336,6 +339,11 @@ class PlaybackController:
                 # MSG: Message shown after the song is skipped, will be followed by song name
                 self.events.emit("notification", _("Skip: %s") % self.now_playing, "info")
             self.end_song(reason, self.playback_id)
+            return True
+        elif self.now_playing_filename is not None:
+            logging.info(f"Skipped before it was ready: {self.now_playing_filename}")
+            self.now_playing_filename = None  # play_file gives up on it
+            self.stream_manager.kill_ffmpeg()
             return True
         else:
             logging.warning("Tried to skip, but no file is playing!")
