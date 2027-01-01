@@ -1,12 +1,19 @@
 """Unit tests for ffmpeg module."""
 
+import shutil
+import subprocess
 from unittest.mock import MagicMock, patch
+
+import ffmpeg
+import numpy as np
+import pytest
 
 from ganja.lib.ffmpeg import (
     AudioTracks,
     KaraokeVersion,
     RecordedVoice,
     Stretch,
+    _shift,
     build_ffmpeg_cmd,
     build_recording_cmd,
     get_ffmpeg_version,
@@ -16,6 +23,31 @@ from ganja.lib.ffmpeg import (
     supports_hardware_h264_encoding,
 )
 from ganja.lib.karaoke_file import Stems
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@pytest.mark.parametrize("avsync, heard_at", [(0.5, 1.5), (-0.5, 0.5)])
+def test_the_sound_is_moved_against_the_picture(tmp_path, avsync, heard_at):
+    """Each way, in every channel, and still so once it is in a file."""
+    beep = "if(gte(t,1),0.5*sin(2*PI*1000*t),0)"
+    sound = ffmpeg.input(
+        f"aevalsrc={'|'.join([beep] * 6)}:c=5.1:d=3:s=48000".replace(",", r"\,"), f="lavfi"
+    )
+    picture = ffmpeg.input("color=black:s=64x64:d=3", f="lavfi")
+    song = str(tmp_path / "song.mp4")
+    ffmpeg.output(_shift(sound, 0, avsync), picture, song).run(quiet=True)
+
+    pcm = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", song, "-af", "aresample=async=1:first_pts=0"]
+        + ["-f", "s16le", "-"],
+        capture_output=True,
+        check=True,
+    ).stdout
+    loud = np.abs(np.frombuffer(pcm, np.int16).reshape(-1, 6)) > 3000
+
+    # All but the fourth, whose low notes alone are kept.
+    starts = loud[:, [0, 1, 2, 4, 5]].argmax(axis=0) / 48000
+    assert starts == pytest.approx([heard_at] * 5, abs=0.05)
 
 
 class TestGetFfmpegVersion:

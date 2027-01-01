@@ -84,9 +84,10 @@ def _vocals(tracks: AudioTracks, volume: float) -> Any:
 def _shift(audio: Any, semitones: int, avsync: float) -> Any:
     """Audio moved in time (seconds, later when positive) and in key."""
     if avsync > 0:
-        audio = audio.filter("adelay", f"{avsync * 1000}|{avsync * 1000}")
+        audio = audio.filter("adelay", avsync * 1000, all=1)
     elif avsync < 0:
-        audio = audio.filter("atrim", start=-avsync)
+        # What is left keeps its time in the song until it is told to start at 0.
+        audio = audio.filter("atrim", start=-avsync).filter("asetpts", "PTS-STARTPTS")
     # Pitch shifting: 2^(semitones/12)
     if semitones != 0:
         audio = audio.filter("rubberband", pitch=2 ** (semitones / 12))
