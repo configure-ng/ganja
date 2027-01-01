@@ -59,6 +59,18 @@ describe("which lines show", () => {
     expect(lyricsRows(overlapping, 4.5)).toEqual([2, 1]);
   });
 
+  it("keeps a line sung on over the next up to its end, with the one after in the other row", () => {
+    const over = lyricsLayout([
+      { t: 1, end: 9, text: "a", words: [[1, 9, "a"]] },
+      { t: 3, end: 5, text: "b", words: [[3, 5, "b"]] },
+      { t: 9, end: 11, text: "c", words: [[9, 11, "c"]] },
+    ]);
+    expect(lyricsRows(over, 4)).toEqual([0, 1]);
+    expect(lyricsRows(over, 6)).toEqual([0, 2]);
+    expect(lyricsRows(over, 8.5)).toEqual([0, 2]);
+    expect(lyricsRows(over, 10)).toEqual([null, 2]);
+  });
+
   it("finds breaks by the words' ends when there are some", () => {
     const timed = lyricsLayout([
       { t: 1, end: 3, text: "a", words: [[1, 3, "a"]] },

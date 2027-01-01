@@ -73,6 +73,8 @@ const lyricsPace = (lines) => {
 const lyricsLayout = (raw) => {
   const pace = lyricsPace(raw);
   const lines = [];
+  // When the last line in each row ends, since the last break.
+  let rowEnds = [];
   raw.forEach((line, i) => {
     if (!line.text) return; // an empty line only marks where a break starts
     const following = raw[i + 1];
@@ -88,8 +90,13 @@ const lyricsLayout = (raw) => {
       quiet = following ? following.t : end;
     }
     const previous = lines[lines.length - 1];
-    const opens = !previous || line.t - previous.quiet > LYRICS_BREAK_S;
+    const opens = !previous || line.t - Math.max(previous.quiet, ...rowEnds) > LYRICS_BREAK_S;
     if (previous && !opens) previous.hide = line.t;
+    if (opens) rowEnds = [-Infinity, -Infinity];
+    // Under a line sung on over the next, the one after takes the next one's row.
+    let row = opens ? 0 : 1 - previous.row;
+    if (rowEnds[1 - row] < rowEnds[row]) row = 1 - row;
+    rowEnds[row] = end;
     lines.push({
       ...line,
       timed,
@@ -97,7 +104,7 @@ const lyricsLayout = (raw) => {
       quiet,
       opens,
       hide: quiet + LYRICS_LINGER_S,
-      row: opens ? 0 : 1 - previous.row,
+      row,
     });
   });
   return lines;
@@ -106,22 +113,35 @@ const lyricsLayout = (raw) => {
 // Which line (by index) each of the two rows shows at `time`; null for none.
 const lyricsRows = (lines, time) => {
   const rows = [null, null];
-  const show = (i) => {
-    rows[lines[i].row] = i;
+  let newest = -1;
+  while (newest + 1 < lines.length && lines[newest + 1].t <= time + LYRICS_LEAD_S) newest += 1;
+  let first = newest;
+  while (first > 0 && !lines[first].opens) first -= 1;
+  const next = newest + 1;
+  const follows = next < lines.length && !lines[next].opens;
+  const begun = (row) => {
+    for (let i = newest; i >= first && i >= 0; i -= 1) if (lines[i].row === row) return i;
+    return null;
   };
-  const follows = (i) => i < lines.length && !lines[i].opens;
-  let i = -1;
-  while (i + 1 < lines.length && lines[i + 1].t <= time + LYRICS_LEAD_S) i += 1;
-  if (i >= 0 && time <= Math.max(lines[i].hide, lines[i].t)) {
-    show(i);
-    // A line still being sung when the next begins keeps its row to its end.
-    if (follows(i) && i > 0 && time < Math.min(lines[i - 1].end, lines[i].end)) show(i - 1);
-    else if (follows(i + 1)) show(i + 1);
-  } else if (i + 1 < lines.length && lines[i + 1].t - time <= LYRICS_PREVIEW_S) {
-    show(i + 1);
-    if (follows(i + 2)) show(i + 2);
+  const coming = (row, from) => {
+    for (let i = from; i < from + 2 && i < lines.length; i += 1) {
+      if (i > from && lines[i].opens) return null;
+      if (lines[i].row === row) return i;
+    }
+    return null;
+  };
+  const up = newest >= 0 && time <= Math.max(lines[newest].hide, lines[newest].t);
+  if (!up && !follows && next < lines.length && lines[next].t - time <= LYRICS_PREVIEW_S) {
+    return [coming(0, next), coming(1, next)];
   }
-  return rows;
+  return rows.map((_, row) => {
+    const i = begun(row);
+    // A line still being sung when the next begins keeps its row to its end.
+    if (i !== null && time < lines[i].end) return i;
+    const after = follows ? coming(row, next) : null;
+    if (i === newest && up && after !== next) return i;
+    return up ? after : null;
+  });
 };
 
 // What to show while there is nothing to sing: the song's title before its first
