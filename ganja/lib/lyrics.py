@@ -49,6 +49,8 @@ _LATIN_LETTER = re.compile(r"[a-z\u00c0-\u024f]", re.IGNORECASE)
 _SMALL = {"the", "of", "and", "an", "in", "on", "to", "by", "feat", "ft"}
 # A song with more of its lines than this in another script is sung in both.
 _MAX_STRAY_SHARE = 0.1
+# A few lines of English pass for romaji: "no, no, no".
+_ROMAJI_LINES_SHARE = 0.2
 # How much nearer the video's length an entry in an unwanted script must be to win.
 _UNWANTED_SCRIPT_GAP_S = 2.0
 # The same for a duet's entry that does not say who sings what, if another does.
@@ -193,7 +195,13 @@ def _has_stray_script(lrc: str) -> bool:
 
 
 def _is_romaji(lrc: str) -> bool:
-    return japanese.is_romaji(" ".join(text for _, text in parse_lrc(lrc)))
+    """Whether the Japanese in an entry, which may be mostly English, is in romaji."""
+    texts = [text for _, text in parse_lrc(lrc) if text]
+    if japanese.is_romaji(" ".join(texts)):
+        return True
+    return not japanese.is_japanese(lrc) and sum(
+        map(japanese.is_romaji, texts)
+    ) > _ROMAJI_LINES_SHARE * len(texts)
 
 
 def _is_rushed(entry: dict) -> bool:

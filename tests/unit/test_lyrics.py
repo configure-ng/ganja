@@ -125,6 +125,15 @@ class TestPickEntry:
 
         assert lyrics.pick_entry([plain, named], "Song", 262) is named
 
+    def test_romaji_in_a_mostly_english_song_gives_way_too(self):
+        english = "".join(f"[00:{i}.00]We are living in the city\n" for i in range(10, 17))
+        romaji = _entry("Database", lrc=english + "[00:20.00]sonna mono wa\n[00:30.00]iranai kara")
+        japanese = _entry(
+            "Database", lrc=english + "[00:20.00]そんなものは\n[00:30.00]いらないから"
+        )
+
+        assert lyrics.pick_entry([romaji, japanese], "Database", 237) is japanese
+
     def test_an_english_version_is_not_taken_for_romaji(self):
         english = _entry("Song", lrc="[00:14.00]Even the reason was lost in the tears")
         japanese = _entry("Song", duration=263.0)
