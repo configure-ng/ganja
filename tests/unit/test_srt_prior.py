@@ -1,5 +1,7 @@
 """Tests for the SRT timing prior (lib/srt_prior.py)."""
 
+import time
+
 import pytest
 
 from ganja.lib.srt_prior import apply_srt_prior, cue_spans_from_srt, fill_by_neighbours
@@ -329,6 +331,16 @@ class TestOffsetByVote:
         out, stats = apply_srt_prior(objs, transcribe, lines, lines, cues, **KNOBS)
         assert stats["offset_s"] == 1.0
         assert [o["start"] for o in out] == self.STARTS
+
+    def test_a_song_of_one_line_over_and_over_does_not_hold_up_the_rest(self):
+        starts = [3.0 * i for i in range(150)]
+        sung = [_placed_obj(i, "around the world", start) for i, start in enumerate(starts)]
+        words = [w for o in sung for w in o["words"]]
+        lines = ["around the world"] * len(starts)
+        cues = {i: (start, start + 3.0) for i, start in enumerate(starts)}
+        began = time.monotonic()
+        apply_srt_prior(sung, words, lines, lines, cues, **KNOBS)
+        assert time.monotonic() - began < 10  # it took minutes
 
     def test_no_offset_is_taken_where_two_do_as_well(self):
         lines, objs, transcribe, cues = self._song(self.STARTS)

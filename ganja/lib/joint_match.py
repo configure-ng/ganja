@@ -35,7 +35,8 @@ selected neighbours so the output is 1:1 with the lyric line list.
 """
 
 import logging
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
+from itertools import groupby
 
 from ganja.lib.candidate_match import (
     _build_line_object,
@@ -485,30 +486,36 @@ def _best_tiling_by_time(candidates: list[dict]) -> list[dict]:
     observed empirically on Hakuna Matata where the dialogue interlude
     creates that exact gap.
 
-    Sorted by (line_id, t0) so each candidate's predecessors in the
-    iteration order are exactly the candidates that could legally
-    precede it in the chain. O(M²) — well within budget for our M.
+    A line's candidates follow the best chain of earlier lines that is over by
+    their start. The best up to each end time is kept in a Fenwick tree, as a song
+    repeating one line has tens of thousands of candidates, too many to compare
+    with each other.
     """
     if not candidates:
         return []
     cands = sorted(candidates, key=lambda c: (c["line_id"], c["t0"]))
     m = len(cands)
     dp = [c["score"] for c in cands]
-    prev = [None] * m
-    for i in range(m):
-        ci = cands[i]
-        for j in range(i):
-            cj = cands[j]
-            if cj["line_id"] >= ci["line_id"]:
-                # Same line (can't double-count) or higher (sorted ascending,
-                # impossible). At-most-one candidate per line in the chain.
-                continue
-            if cj["t1"] > ci["t0"]:
-                continue
-            candidate_score = dp[j] + ci["score"]
-            if candidate_score > dp[i]:
-                dp[i] = candidate_score
-                prev[i] = j
+    prev: list[int | None] = [None] * m
+    ends = sorted({c["t1"] for c in cands})
+    # (score, -index) of the best chain: of equals, the first.
+    best: list[tuple[float, int]] = [(0.0, 0)] * (len(ends) + 1)
+    for _, line in groupby(range(m), key=lambda i: cands[i]["line_id"]):
+        of_line = list(line)
+        for i in of_line:
+            over = bisect_right(ends, cands[i]["t0"])
+            before = (0.0, 0)
+            while over:
+                before = max(before, best[over])
+                over &= over - 1
+            if before[0] > 0:
+                dp[i] += before[0]
+                prev[i] = -before[1]
+        for i in of_line:
+            at = bisect_left(ends, cands[i]["t1"]) + 1
+            while at < len(best):
+                best[at] = max(best[at], (dp[i], -i))
+                at += at & -at
     best_i = max(range(m), key=lambda i: dp[i])
     selected = []
     cur = best_i

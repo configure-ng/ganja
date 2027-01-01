@@ -1,5 +1,7 @@
 """Unit tests for the joint alignment DP matcher."""
 
+import time
+
 from ganja.lib.joint_match import (
     _align_agreement_for_window,
     _alpha_weight,
@@ -528,3 +530,16 @@ class TestInterpolation:
         # Interpolated line lives between line 0's end and line 2's start.
         assert objs[1]["start"] >= objs[0]["end"]
         assert objs[1]["end"] <= objs[2]["start"]
+
+
+def test_a_song_of_one_line_over_and_over_is_matched_in_good_time():
+    lines = ["around the world around the world"] * 60
+    sung = _aw_seq(*" ".join(lines).split(), dt=0.45, word_dur=0.4)
+    began = time.monotonic()
+
+    placed, _ = match_words_to_lines_joint_with_stats(
+        sung, sung, lines, lines, alpha=0.5, margin_s=0.5, max_edit_ratio=0.3
+    )
+
+    assert time.monotonic() - began < 20  # it took many minutes
+    assert [round(o["start"], 2) for o in placed] == [round(i * 2.7, 2) for i in range(60)]

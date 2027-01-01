@@ -33,6 +33,7 @@ audio placements are never blended toward cues.
 """
 
 import logging
+from collections import Counter
 from statistics import median
 
 import srt
@@ -352,16 +353,37 @@ def _residuals_by_vote(
             lid: lead for off, lid, lead in sorted(near, reverse=True) if off <= PRIOR_MAX_MAD_S
         }
 
-    counted = {lead: len(votes(lead)) for lead, _ in leads}
+    counted = _voters_near(leads)
     if not counted:
         return []
-    best = max(counted, key=lambda lead: counted[lead])
+    best = max((lead for lead, _ in leads), key=lambda lead: counted[lead])
     others = [n for lead, n in counted.items() if abs(lead - best) > SNAP_DISAGREE_S]
     if counted[best] < max(_VOTES_SHARE * len(voters), PRIOR_MIN_ANCHORS):
         return []
     if counted[best] < _VOTES_LEAD * max(others, default=0):
         return []
     return list(votes(best).values())
+
+
+def _voters_near(leads: list[tuple[float, int]]) -> dict[float, int]:
+    """How many lines have a lead near each of the leads. They are gone through once, in
+    order: a song of one line over and over has tens of thousands."""
+    ordered = sorted(leads)
+    near: Counter[int] = Counter()
+    counted = {}
+    first = after = 0
+    for lead, _ in ordered:
+        while after < len(ordered) and ordered[after][0] - lead <= PRIOR_MAX_MAD_S:
+            near[ordered[after][1]] += 1
+            after += 1
+        while lead - ordered[first][0] > PRIOR_MAX_MAD_S:
+            lid = ordered[first][1]
+            near[lid] -= 1
+            if not near[lid]:
+                del near[lid]
+            first += 1
+        counted[lead] = len(near)
+    return counted
 
 
 def fill_by_neighbours(
