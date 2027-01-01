@@ -78,6 +78,14 @@ class TestSearch:
 
         assert mock_get.call_args.kwargs["params"] == {"q": "Band Guest - Song"}
 
+    @patch("ganja.lib.lrclib.requests.get")
+    def test_a_band_called_feat_keeps_its_name(self, mock_get):
+        mock_get.return_value.json.return_value = []
+
+        lrclib.query_lrclib("Little Feat - Willin'")
+
+        assert mock_get.call_args.kwargs["params"] == {"q": "Little Feat - Willin'"}
+
     @patch("ganja.lib.lrclib.requests.get", side_effect=requests.RequestException("boom"))
     def test_network_error_returns_empty(self, _get):
         assert lrclib.search_track("T", "A") == []

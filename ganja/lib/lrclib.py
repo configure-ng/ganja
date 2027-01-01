@@ -33,7 +33,7 @@ _LRC_HEADER = re.compile(
 # Straight/curly apostrophes, backtick, acute accent.
 _APOSTROPHES = re.compile("['‘’`´]")
 _HTML_TAG = re.compile(r"<[^>]+>")
-_FEATURING = re.compile(r"\b(?:ft|feat|featuring)\b\.?", re.IGNORECASE)
+_FEATURING = re.compile(r"\b(?:ft|feat|featuring)\b\.?(?=\s+\w)", re.IGNORECASE)
 # Letters of any script survive: Japanese lines must still compare.
 _NON_WORD = re.compile(r"[^\w ]+")
 
@@ -201,7 +201,8 @@ def search_lrclib(query: str) -> list[dict]:
 def query_lrclib(query: str) -> list[dict]:
     """LRCLIB's matches for a free-text query, with timed lyrics only; raises
     LrclibUnavailable."""
-    # A guest's name is in the entry, but "ft." may be written "feat." there.
+    # A guest's name is in the entry, but "ft." may be written "feat." there. Nobody is
+    # named after the one in "Little Feat - Willin'".
     query = " ".join(_FEATURING.sub(" ", query).split())
     return [r for r in _search({"q": query}) if r.get("syncedLyrics") and not r.get("instrumental")]
 
