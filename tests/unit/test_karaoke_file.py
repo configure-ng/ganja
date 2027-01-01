@@ -223,6 +223,26 @@ def test_a_failed_write_leaves_the_song_and_its_stems(tmp_path, song, monkeypatc
     assert not library.files.failed and karaoke_file.read(song)
 
 
+def test_a_song_renamed_while_it_was_written_is_saved_under_its_new_name(
+    tmp_path, song, monkeypatch
+):
+    library = _Library(tmp_path, song)
+    renamed = str(tmp_path / "Renamed.mp4")
+    pack = karaoke_file.pack
+
+    def pack_then_rename(*args):
+        pack(*args)
+        if Path(song).exists():
+            Path(song).rename(renamed)
+            library.db.update_path(song, renamed)
+            library.events.emit("song_path_changed", song, renamed)
+
+    monkeypatch.setattr(karaoke_file, "pack", pack_then_rename)
+    library.process()
+
+    assert karaoke_file.read(renamed) and not Path(song).exists()
+
+
 def test_a_song_deleted_while_it_was_written_does_not_come_back(tmp_path, song, monkeypatch):
     library = _Library(tmp_path, song)
     pack = karaoke_file.pack

@@ -54,8 +54,18 @@ class KaraokeFiles:
         self._played: str | None = None
         events.on("song_processed", self.request)
         events.on("chart_made", self.request)
+        events.on("song_path_changed", self._on_path_changed)
         events.on("playback_started", self._on_playback_started)
         events.on("song_ended", lambda *_: self._on_song_ended())
+
+    def _on_path_changed(self, old_path: str, new_path: str) -> None:
+        """Keep what is waiting to be saved with a renamed song."""
+        self._pending = [new_path if song == old_path else song for song in self._pending]
+        if self._saving == old_path:
+            self._pending.append(new_path)  # What is being written is for the old name.
+        if old_path in self.failed:
+            self.failed.remove(old_path)
+            self.failed.add(new_path)
 
     def _on_playback_started(self) -> None:
         self._played = self._get_now_playing()
